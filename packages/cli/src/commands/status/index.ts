@@ -6,13 +6,13 @@
 
 import { buildRouteMap } from "../../lib/route-map.js";
 import { topLevelBrief } from "../../top-level-briefs.js";
-import { showCommand } from "./show.js";
+import { viewCommand } from "./view.js";
 
 export const statusRoute = buildRouteMap({
   routes: {
-    show: showCommand,
+    view: viewCommand,
   },
-  defaultCommand: "show",
+  defaultCommand: "view",
   docs: {
     brief: topLevelBrief("status"),
     fullDescription:

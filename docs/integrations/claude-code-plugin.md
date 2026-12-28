@@ -72,17 +72,17 @@ pnpm run --filter @sentry/mcp-core generate-definitions
 This script:
 
 1. Imports all tools from `packages/mcp-core/src/tools/index.ts`
-2. Imports all skills from `packages/mcp-core/src/skills.ts`
-3. Writes `toolDefinitions.json` and `skillDefinitions.json` to `packages/mcp-core/src/`
-4. Updates `allowedTools` in both `plugins/sentry-mcp/agents/sentry-mcp.md` and `plugins/sentry-mcp-experimental/agents/sentry-mcp.md`, using the default-grant direct surface for each plugin mode. Optional-skill tools remain reachable through `search_sentry_tools` and `execute_sentry_tool` when available.
+2. Imports all access from `packages/mcp-core/src/access.ts`
+3. Writes `toolDefinitions.json` and `accessDefinitions.json` to `packages/mcp-core/src/`
+4. Updates `allowedTools` in both `plugins/sentry-mcp/agents/sentry-mcp.md` and `plugins/sentry-mcp-experimental/agents/sentry-mcp.md`, using the default-grant direct surface for each plugin mode. Optional-access tools remain reachable through `search_sentry_tools` and `execute_sentry_tool` when available.
 
 The script runs automatically as a `prebuild` and `pretest` hook in `packages/mcp-core/package.json`. Run it explicitly after:
 
 - Adding, removing, or renaming tools
-- Changing tool skills assignments
+- Changing tool access assignments
 - Modifying agent prompts (to verify frontmatter stays valid)
 
-The script skips regeneration if all outputs are newer than all inputs (tool source files, `skills.ts`, and the script itself).
+The script skips regeneration if all outputs are newer than all inputs (tool source files, `access.ts`, and the script itself).
 
 ## Modifying the Agent Prompt
 

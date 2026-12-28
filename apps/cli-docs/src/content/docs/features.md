@@ -51,6 +51,8 @@ The CLI scans source files for DSN URLs (the `https://<key>@<host>/<project-id>`
 | Config files | `.json`, `.yaml`, `.yml`, `.toml`, `.xml`, `.properties`, `.config` |
 <!-- GENERATED:END dsn-extensions -->
 
+The scan skips tests, since their DSNs are fixtures: test and fixture directories (`test/`, `tests/`, `__tests__/`, `__mocks__/`, `fixtures/`) and test files by name (`*.test.ts`, `*.spec.js`, `*_test.go`, `*_spec.rb`, `test_*.py`, `fixtures.ts`). It also ignores commented-out lines and documentation placeholders such as `https://examplePublicKey@o0.ingest.sentry.io/0`.
+
 ### Caching
 
 To avoid scanning your codebase on every command, the CLI caches:

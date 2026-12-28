@@ -2,8 +2,14 @@ import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 import plugin from "../packages/cli/lint-rules/cli-oxlint-plugin.js";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
+// node:test tracks the promises its suite functions return; RuleTester only
+// needs void callbacks.
+RuleTester.describe = (text, fn) => {
+  void describe(text, fn);
+};
+RuleTester.it = (text, fn) => {
+  void it(text, fn);
+};
 
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "ts" } },
@@ -25,6 +31,12 @@ for (const [name, filename, valid, invalid] of [
     commands,
     "async function* run() { yield new CommandOutput(value); }",
     "stdout.write(value);",
+  ],
+  [
+    "no-help-argument-checks-in-commands",
+    commands,
+    "throwIfHelpMatchedNothing(filter, matches.length);",
+    'if (filter === "help") showHelp();',
   ],
   [
     "no-process-stdout-in-commands",
@@ -87,6 +99,18 @@ for (const [name, filename, valid, invalid] of [
     "import * as utilities from './utilities.js';",
   ],
   [
+    "no-ad-hoc-timestamp-parse",
+    commands,
+    "const started = parseTimestamp(raw);",
+    "const started = Date.parse(raw);",
+  ],
+  [
+    "no-ad-hoc-timestamp-parse",
+    commands,
+    "const now = new Date(Date.now() - 1000);",
+    "const started = new Date(flags.started);",
+  ],
+  [
     "no-skipped-tests",
     "/repo/packages/cli/test/example.test.ts",
     "it('works', () => {});",
@@ -98,6 +122,231 @@ for (const [name, filename, valid, invalid] of [
     invalid: [{ filename, code: invalid, errors: 1 }],
   });
 }
+
+tester.run("keep-api-error-reason", plugin.rules["keep-api-error-reason"], {
+  valid: [
+    {
+      filename: commands,
+      code: 'throw explainApiError(error, "Not allowed to delete this", advice);',
+    },
+    {
+      filename: commands,
+      code: "function f(error) { const detail = withHint(error.detail); return new ApiError(summary, 403, detail, error.endpoint); }",
+    },
+    // The branch knows the reason, so it can put it in its own words.
+    {
+      filename: commands,
+      code: 'if (error.detail?.includes("health data")) throw new ApiError(summary, 400, advice, error.endpoint);',
+    },
+    // Not another error's failure.
+    {
+      filename: commands,
+      code: "throw new ApiError(`Issue ${id} not found`, 404);",
+    },
+  ],
+  invalid: [
+    {
+      filename: commands,
+      code: "function f(error) { if (error.status !== 403) return error; return new ApiError(summary, 403, advice, error.endpoint); }",
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: "async function f(orgSlug) { return new ApiError(`Permission denied: ${orgSlug}`, 403); }",
+      errors: 1,
+    },
+    // A sibling branch that keeps the reason doesn't excuse this one.
+    {
+      filename: commands,
+      code: "function f(error) { if (error.status === 400) return new ValidationError(error.detail); if (error.status === 404) return new ApiError(summary, 404, advice, error.endpoint); }",
+      errors: 1,
+    },
+  ],
+});
+
+tester.run("no-dependent-flags", plugin.rules["no-dependent-flags"], {
+  valid: [
+    {
+      filename: commands,
+      code: 'const flags = { strip: { kind: "boolean", brief: "Strip names too (implies --strip)" } };',
+    },
+    {
+      filename: commands,
+      code: 'throw new ValidationError("--branch cannot be used with --snapshot-id", "branch");',
+    },
+    {
+      filename: commands,
+      code: 'throw new ValidationError("Specify --integration <id>.", "integration");',
+    },
+    {
+      filename: commands,
+      code: 'const flags = { url: { kind: "parsed", brief: "Required for self-hosted; defaults to SaaS" } };',
+    },
+    {
+      filename: commands,
+      code: 'const positional = { brief: "Trace ID (required)", kind: TRACE_TARGET, parse };',
+    },
+    {
+      filename: commands,
+      code: 'throw new ContextError("Team", `${usageHint} --team <team-slug>`, []);',
+    },
+  ],
+  invalid: [
+    {
+      filename: commands,
+      code: 'const flags = { dist: { kind: "parsed", brief: "Distribution (requires --release)" } };',
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: 'throw new ValidationError("--title is required", "title");',
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: 'throw new ValidationError("Specify --index or --title to pick a widget.", "index");',
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: 'const flags = { "github-org": { kind: "parsed", optional: true, brief: "Required: GitHub organization to connect" } };',
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: 'const FLAG = { kind: "parsed" as const, parse, brief: "Required: build to compare" as const };',
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: 'throw new ContextError("GitHub account (--github-org)", usageHint(), []);',
+      errors: 1,
+    },
+  ],
+});
+
+const words = (count) => "word ".repeat(count);
+tester.run("short-full-description", plugin.rules["short-full-description"], {
+  valid: [
+    {
+      filename: commands,
+      code: `const docs = { fullDescription: "${words(100)}" + "${words(100)}" };`,
+    },
+  ],
+  invalid: [
+    {
+      filename: commands,
+      code: `const docs = { fullDescription: "${words(100)}" + "${words(101)}" };`,
+      errors: 1,
+    },
+  ],
+});
+
+tester.run("no-git-host-regex", plugin.rules["no-git-host-regex"], {
+  valid: [
+    {
+      filename: commands,
+      code: 'const onGitHub = getRemoteHost(url) === "github.com";',
+    },
+    {
+      filename: commands,
+      code: 'const docs = "https://github.com/getsentry";',
+    },
+  ],
+  invalid: [
+    {
+      filename: commands,
+      code: "const REMOTE_RE = /(?:^|\\/\\/|@)github\\.com[:/]/i;",
+      errors: 1,
+    },
+    {
+      filename: source,
+      code: 'const re = new RegExp("gitlab\\\\.com/(.+)");',
+      errors: 1,
+    },
+  ],
+});
+
+tester.run("use-poll-helper", plugin.rules["use-poll-helper"], {
+  valid: [
+    {
+      filename: commands,
+      code: "await poll({ fetchState, shouldStop, getProgressMessage });",
+    },
+    // A bounded retry.
+    {
+      filename: commands,
+      code: "for (let i = 1; i <= 3; i++) { await attempt(); await sleep(i * 100); }",
+    },
+    // Streams until Ctrl+C.
+    {
+      filename: commands,
+      code: "while (!signal.aborted) { await next(); await abortableSleep(ms, signal); }",
+    },
+    {
+      filename: "/repo/packages/cli/src/commands/local/daemon.ts",
+      code: "while (!ready()) { await sleep(125); }",
+    },
+  ],
+  invalid: [
+    {
+      filename: commands,
+      code: "for (;;) { await sleep(Math.min(delay, remaining)); try { await getSession(); } catch {} }",
+      errors: 1,
+    },
+    {
+      filename: api,
+      code: "while (Date.now() < deadline) { await new Promise((r) => setTimeout(r, 1000)); }",
+      errors: 1,
+    },
+  ],
+});
+
+tester.run("use-shared-upload-flags", plugin.rules["use-shared-upload-flags"], {
+  valid: [
+    { filename: commands, code: "const flags = { wait: WAIT_FLAG };" },
+    {
+      filename: commands,
+      code: 'const flags = { "ignore-file": IGNORE_FILE_FLAG };',
+    },
+    {
+      filename: commands,
+      code: 'const flags = { wait: { ...WAIT_FLAG, brief: "Wait (on in CI)" } };',
+    },
+    { filename: commands, code: "upload({ wait, maxWaitMs });" },
+    {
+      filename: source,
+      code: 'export const WAIT_FLAG = { kind: "parsed", parse };',
+    },
+  ],
+  invalid: [
+    {
+      filename: commands,
+      code: 'const flags = { wait: { kind: "boolean", brief: "Wait" } };',
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: 'const flags = { "no-wait": { kind: "boolean", brief: "No wait" } };',
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: 'const flags = { "ignore-file": { kind: "parsed", parse: parseFilePath } };',
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: "const flags = { wait: { ...WAIT_FLAG, variadic: true } };",
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: 'const flags = { "ignore-file": { ...WAIT_FLAG } };',
+      errors: 1,
+    },
+  ],
+});
 
 tester.run("no-silent-catch", plugin.rules["no-silent-catch"], {
   valid: [
@@ -449,6 +698,16 @@ tester.run("no-raw-metadata-queries", plugin.rules["no-raw-metadata-queries"], {
     {
       filename: source,
       code: "runUpsert(db, 'metadata', data, keys);",
+      errors: 1,
+    },
+    {
+      filename: source,
+      code: "runUpsert(db, 'cache_metadata', data, keys);",
+      errors: 1,
+    },
+    {
+      filename: source,
+      code: "db.query('DELETE FROM cache_metadata WHERE key = ?');",
       errors: 1,
     },
   ],

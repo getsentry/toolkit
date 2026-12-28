@@ -145,6 +145,7 @@ test("moved or closed PRs are left untouched before publication", async (t) => {
     { base: { sha: "d".repeat(40) } },
     { state: "closed" },
   ]) {
+    // oxlint-disable-next-line no-await-in-loop -- subtests change the working directory and PR_NUMBER
     await t.test(JSON.stringify(pr), async () => {
       await withPR({ pr }, async ({ run, labels, writes }) => {
         await run();
@@ -176,6 +177,7 @@ test("movement or metadata edits during publication roll back the verdict", asyn
       },
     ],
   ]) {
+    // oxlint-disable-next-line no-await-in-loop -- subtests change the working directory and PR_NUMBER
     await t.test(name, async () => {
       await withPR({ afterAdd }, async ({ run, labels }) => {
         await run();
@@ -192,6 +194,7 @@ test("results for another PR or an invalid risk cannot publish", async (t) => {
     { risk_label: "critical" },
     { risk_label: "toString" },
   ]) {
+    // oxlint-disable-next-line no-await-in-loop -- subtests change the working directory and PR_NUMBER
     await t.test(JSON.stringify(result), async () => {
       await withPR({ result }, async ({ run, writes }) => {
         await assert.rejects(run, /does not match/);

@@ -18,7 +18,7 @@ import {
 import { toSearchQueryError } from "../../lib/errors.js";
 import { formatTraceTable } from "../../lib/formatters/index.js";
 import { filterFields } from "../../lib/formatters/json.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import {
   appendQueryHint,
   buildListCommand,
@@ -31,6 +31,7 @@ import {
   paginationHint,
   TARGET_PATTERN_NOTE,
 } from "../../lib/list-command.js";
+import { targetPrefix } from "../../lib/local-server.js";
 import type { ListEnvelope } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
 import { resolveLogProjectId } from "../../lib/resolve-target.js";
@@ -75,10 +76,10 @@ type TraceListResult = {
   /** Whether a previous page exists (for bidirectional hints) */
   hasPrev?: boolean;
   /** Opaque cursor for fetching the next page (null/undefined when no more) */
-  nextCursor?: string | null;
+  nextCursor?: string | null | undefined;
   /** Org slug (used by human formatter for display and next-page hint) */
   org: string;
-  /** Project slug (used by human formatter for display and next-page hint) */
+  /** Project slug for display and hints; empty for `@local/` */
   project: string;
 };
 
@@ -160,7 +161,10 @@ function formatTraceListHuman(result: TraceListResult): string {
     return hasMore ? "No traces on this page." : "No traces found.";
   }
 
-  return `Recent traces in ${org}/${project}:\n\n${formatTraceTable(traces)}`;
+  // `@local/` names no session, so say which ones the traces are from.
+  const shown =
+    project || [...new Set(traces.map((t) => t.project))].join(", ");
+  return `Recent traces in ${org}/${shown}:\n\n${formatTraceTable(traces)}`;
 }
 
 /**
@@ -195,6 +199,7 @@ function jsonTransformTraceList(
 }
 
 export const listCommand = buildListCommand("trace", {
+  supportsLocal: true,
   docs: {
     brief: "List recent traces in a project",
     fullDescription:
@@ -223,12 +228,21 @@ export const listCommand = buildListCommand("trace", {
         description: "Find a project across organizations",
         run: "trace list backend",
       },
+      {
+        description:
+          "List slow traces from the Sentry Local session 'web', with no login",
+        run: 'trace list @local/web -q "span.duration:>100ms"',
+      },
+      {
+        description: "List traces from the newest open Sentry Local session",
+        run: "trace list @local/",
+      },
     ],
   },
   output: {
     human: formatTraceListHuman,
     jsonTransform: jsonTransformTraceList,
-    schema: TransactionListItemSchema,
+    schema: listOf(TransactionListItemSchema),
   },
   parameters: {
     positional: {
@@ -332,10 +346,11 @@ export const listCommand = buildListCommand("trace", {
     if (traces.length === 0 && nav) {
       hint = `No traces on this page. ${nav}`;
     } else if (traces.length > 0) {
+      const viewCommand = sentry`trace view ${targetPrefix(org)}<TRACE_ID>`;
       const countText = `Showing ${traces.length} trace${traces.length === 1 ? "" : "s"}.`;
       hint = nav
         ? `${countText} ${nav}`
-        : `${countText} Use '${sentry`trace view <TRACE_ID>`}' to view the full span tree.`;
+        : `${countText} Use '${viewCommand}' to view the full span tree.`;
     }
 
     yield new CommandOutput({

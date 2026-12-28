@@ -18,7 +18,7 @@ const outputSchema = z.object({
 const base = {
   title: "Test Tool",
   description: "Test tool.",
-  skills: [],
+  access: [],
   requiredScopes: [],
   inputSchema: { id: z.string() },
   annotations: {

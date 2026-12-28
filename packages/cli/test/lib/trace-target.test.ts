@@ -7,16 +7,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { useEnvSandbox, useTestConfigDir } from "../helpers.js";
 
 vi.mock("../../src/lib/api-client.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../src/lib/api-client.js")>();
-  return Object.fromEntries(
-    Object.entries(actual).map(([key, value]) => [
-      key,
-      typeof value === "function" ? vi.fn(value) : value,
-    ]),
-  );
+  const { mockFunctionExports } = await import("../mock-exports.js");
+  return mockFunctionExports(actual);
 });
 
 vi.mock("../../src/lib/region.js", async (importOriginal) => {
@@ -53,6 +50,28 @@ const VALID_TRACE_ID = "aaaa1111bbbb2222cccc3333dddd4444";
 const defaultIdentity = getAppIdentity();
 
 /** The target {@link parseTraceTargetInput} parses `args` into. */
+describe("resolveTraceOrgOptionalProject auto-detect", () => {
+  useTestConfigDir("trace-target-auto-");
+  useEnvSandbox(["SENTRY_ORG", "SENTRY_PROJECT"]);
+
+  test("needs only the org", async () => {
+    process.env["SENTRY_ORG"] = "acme";
+    const parsed = parsedTraceTarget(
+      [VALID_TRACE_ID],
+      "sentry trace view <trace-id>",
+    );
+
+    expect(
+      await resolveTraceOrgOptionalProject(
+        parsed,
+        "/tmp",
+        "trace view",
+        "sentry trace view [<org>/<project>/]<trace-id>",
+      ),
+    ).toEqual({ traceId: VALID_TRACE_ID, org: "acme" });
+  });
+});
+
 function parsedTraceTarget(
   args: readonly string[],
   usageHint: string,
@@ -366,20 +385,20 @@ describe("trailing slashes and Sentry trace URLs (CLI-13F)", () => {
   let savedHost: string | undefined;
 
   beforeEach(() => {
-    savedUrl = process.env.SENTRY_URL;
-    savedHost = process.env.SENTRY_HOST;
+    savedUrl = process.env["SENTRY_URL"];
+    savedHost = process.env["SENTRY_HOST"];
   });
 
   afterEach(() => {
     if (savedUrl === undefined) {
-      delete process.env.SENTRY_URL;
+      delete process.env["SENTRY_URL"];
     } else {
-      process.env.SENTRY_URL = savedUrl;
+      process.env["SENTRY_URL"] = savedUrl;
     }
     if (savedHost === undefined) {
-      delete process.env.SENTRY_HOST;
+      delete process.env["SENTRY_HOST"];
     } else {
-      process.env.SENTRY_HOST = savedHost;
+      process.env["SENTRY_HOST"] = savedHost;
     }
   });
 
@@ -473,14 +492,14 @@ describe("parsing without side effects", () => {
   let savedUrl: string | undefined;
 
   beforeEach(() => {
-    savedUrl = process.env.SENTRY_URL;
+    savedUrl = process.env["SENTRY_URL"];
   });
 
   afterEach(() => {
     if (savedUrl === undefined) {
-      delete process.env.SENTRY_URL;
+      delete process.env["SENTRY_URL"];
     } else {
-      process.env.SENTRY_URL = savedUrl;
+      process.env["SENTRY_URL"] = savedUrl;
     }
   });
 
@@ -495,7 +514,7 @@ describe("parsing without side effects", () => {
       mode: "trace",
       trace: { baseUrl: "https://sentry.example.com" },
     });
-    expect(process.env.SENTRY_URL).toBe(savedUrl);
+    expect(process.env["SENTRY_URL"]).toBe(savedUrl);
   });
 
   test("ignored extra arguments are returned as a warning", () => {

@@ -5,6 +5,7 @@ import {
   isValidMaxEnvelopes,
   MAX_ENVELOPES,
 } from "../../../../packages/cli/src/commands/local/retention-limits.ts";
+import { isSessionStreamPath, sessionActionUrl } from "../lib/spotlight.ts";
 import { Button } from "./ui/button.tsx";
 import { Input } from "./ui/input.tsx";
 
@@ -13,7 +14,7 @@ type Props = {
   count: number;
   streamUrl: string;
   editable: boolean;
-  unavailableReason?: string;
+  unavailableReason?: string | undefined;
 };
 
 /** Changes the selected session's limit without replacing its live stream. */
@@ -47,10 +48,9 @@ export function RetentionSettings({
   });
   const save = form.handleSubmit(async ({ maxEnvelopes }) => {
     form.clearErrors("root");
-    const url = new URL(streamUrl);
-    url.pathname = /^\/_local\/v1\/sessions\/[^/]+\/stream$/.test(url.pathname)
-      ? url.pathname.replace(/\/stream$/, "/ui/retention")
-      : "/retention";
+    const url = isSessionStreamPath(new URL(streamUrl).pathname)
+      ? sessionActionUrl(streamUrl, "retention")
+      : new URL("/retention", streamUrl);
     try {
       const response = await fetch(url, {
         method: "POST",
@@ -88,7 +88,7 @@ export function RetentionSettings({
   });
   const error =
     form.formState.errors.maxEnvelopes?.message ??
-    form.formState.errors.root?.server?.message;
+    form.formState.errors.root?.["server"]?.message;
   return (
     <div className="space-y-4">
       <p className="text-xs leading-relaxed text-muted-foreground">
@@ -101,7 +101,13 @@ export function RetentionSettings({
         currently retained.
       </p>
       {editable ? (
-        <form noValidate onSubmit={save} className="space-y-4">
+        <form
+          noValidate
+          onSubmit={(event) => {
+            void save(event);
+          }}
+          className="space-y-4"
+        >
           <div className="space-y-2">
             <label htmlFor="retention-limit" className="text-sm font-medium">
               Envelope limit

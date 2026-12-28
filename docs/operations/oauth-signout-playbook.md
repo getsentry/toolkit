@@ -29,7 +29,8 @@ MCP client ──(tool call)──> /mcp ──> mcp-handler ──> tool handle
 | Mode                                                                   | Trigger                                              | Currently visible in telemetry                                       | Detected by                                                                                                                               |
 | ---------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | **Natural 30d expiry**                                                 | Upstream `expires_at` passes                         | Yes                                                                  | Probe path in `tokenExchangeCallback` → `upstream_rejected`                                                                               |
-| **Premature Sentry-side invalidation (SSO / org / password / admin)**  | Sentry revokes before `expires_at`                   | Yes                                                                  | Tool call surfaces 401 → `app.access.grant.revoked_reason:upstream_rejected_in_use` + grant revoked via `onUpstreamUnauthorized` callback |
+| **Premature Sentry-side invalidation (password / admin revoke)**       | Sentry revokes before `expires_at`                   | Yes                                                                  | Tool call surfaces 401 → `app.access.grant.revoked_reason:upstream_rejected_in_use` + grant revoked via `onUpstreamUnauthorized` callback |
+| **Sentry wants the user to act (2FA, member limit, ...)**              | Org-level check; the token is still valid            | No                                                                   | Structured 401 → `app.upstream.challenge` by `app.upstream.challenge_code`; no revocation, tool result says what to do in Sentry          |
 | **Stale grants from before `refreshToken` was stored in props**        | Old grants from pre-#537 deploys                     | Yes                                                                  | `mcp-handler` → `app.access.grant.revoked_reason:stale_props_no_refresh`                                                                  |
 | **Client-side state loss (DCR state reset, fresh install, reinstall)** | Client drops its stored `client_id`/`refresh_token`  | Indirectly                                                           | High `/oauth/register` volume and `register:callback` ratio per `app.client.family`                                                       |
 | **Invalid redirect URI at authorize**                                  | Client sends an `redirect_uri` that's not registered | Yes                                                                  | Log `OAuth authorization failed: Invalid redirect URI` with `clientId`/`redirectUri`/`registeredUris`/`clientName`                        |
@@ -73,7 +74,7 @@ Attributes:
 - `app.access.upstream.expires_in_bucket`
 - `user.id` (via Sentry user context)
 
-`upstream_rejected_in_use` indicates Sentry returned 401 to a tool call while the stored access token still looked locally valid — the sub-30d sign-out signal users typically report. The grant is revoked via `env.OAUTH_PROVIDER.revokeGrant` under `ctx.waitUntil`, short-circuiting the death-spiral where subsequent refreshes kept handing out wrapper tokens backed by a dead upstream token.
+`upstream_rejected_in_use` indicates Sentry rejected the token itself (a plain 401 such as "Invalid token") during a tool call while it still looked locally valid — the sub-30d sign-out signal users typically report. A structured 401 (`{"detail": {"code": "2fa-required", ...}}`, Sentry's `auth_challenge` errors) means the token is still valid and the user has to act in Sentry, in one organization; mcp-core doesn't call `onUpstreamUnauthorized` for those and counts `app.upstream.challenge` with the code in `app.upstream.challenge_code`. The grant is revoked via `env.OAUTH_PROVIDER.revokeGrant` under `ctx.waitUntil`, short-circuiting the death-spiral where subsequent refreshes kept handing out wrapper tokens backed by a dead upstream token.
 
 The handler also emits a low-volume Sentry Log message,
 `OAuth grant rejected for reauthorization`, when it decides to force a client
@@ -83,6 +84,20 @@ to reauthorize. This log carries the same `app.access.grant.revoked_reason`,
 `app.access.upstream.expires_in_bucket`.
 Use the hash to correlate one grant/session without logging raw bearer-token
 components.
+
+### `app.oauth.session_started` (counter) and `app.oauth.relogin_session_age` (distribution, seconds)
+
+Fired on a successful `/oauth/callback`. The worker keeps, per user and client family, when the last sign-in started and its grant (`session-history:*` in `OAUTH_KV`, 90 days). On the next sign-in in the same family it reports the previous session's age as `app.oauth.relogin_session_age`, and `app.access.previous_grant` on both metrics:
+
+- `none` — no sign-in in this family in the last 90 days
+- `ended` — the previous grant is gone: it expired, or something revoked it
+- `live` — the previous grant still exists: the client dropped working credentials (for example after an `invalid_grant` on refresh), or a second install signed in
+
+A grant lasts 30 days, so a session should end at about 30 days. `ended` or `live` ages well under that are sessions ending early; cross-check `app.oauth.grant_revoked` and the `/oauth/token` `invalid_grant` reasons for the cause.
+
+```
+metric app.oauth.relogin_session_age p50, p90 grouped by app.access.previous_grant, app.client.family over 7 days
+```
 
 ### `app.oauth.callback_completed` (counter)
 
@@ -193,7 +208,7 @@ Fixed alongside Gap #1. `ApiAuthenticationError` now propagates unwrapped and tr
 
 ### Gap #3 — tool-call `clientInfo` lost on stateless transport
 
-`app.client.name` is `null` on 100% of tool-call spans because `createMcpHandler` (from `agents@0.3.10`) creates a fresh `WorkerTransport` per request, and `clientInfo` is only captured during `initialize`. Closing this would require persisting `clientInfo` keyed by MCP session id (e.g., in `MCP_CACHE` KV) and reinjecting it per-request. Not blocking for OAuth diagnosis — user-agent family is an adequate substitute — but worth fixing for tool-level telemetry.
+`app.client.name` is `null` on 100% of tool-call spans because `createMcpHandler` (from `@modelcontextprotocol/server`) creates a fresh transport per request, and `clientInfo` is only captured during `initialize`. Closing this would require persisting `clientInfo` keyed by MCP session id (e.g., in `MCP_CACHE` KV) and reinjecting it per-request. Not blocking for OAuth diagnosis — user-agent family is an adequate substitute — but worth fixing for tool-level telemetry.
 
 ### Gap #4 — Same-user concurrent session interference — **closed**
 
@@ -208,7 +223,7 @@ Trade-off: KV storage holds extra grant entries (each up to 30d). Not a real con
 1. **Check `grant_revoked` for the user** over the relevant window:
    `metric app.oauth.grant_revoked filtered by user.id:"<id>" grouped by app.access.grant.revoked_reason over 30 days`
 2. **Interpret the `reason`:**
-   - `upstream_rejected_in_use` — Sentry invalidated the token mid-session (SSO / org / password / admin revocation). Most common for sub-30d sign-outs. The grant was revoked automatically; user should re-auth cleanly on next request.
+   - `upstream_rejected_in_use` — Sentry invalidated the token mid-session (password change, admin or user revocation). 2FA and member-limit 401s no longer revoke; see `app.upstream.challenge`. Most common for sub-30d sign-outs. The grant was revoked automatically; user should re-auth cleanly on next request.
    - `upstream_rejected` — refresh probing got an upstream 4xx. Use `app.access.grant.age_bucket` and `app.access.upstream.expires_in_bucket` to separate near-scheduled expiry from premature upstream rejection.
    - `stale_props_no_refresh` — legacy grant predating PR #537. Expected, one-time.
 3. **If no revocations are recorded** (reason counts are empty), the user hasn't been revoked server-side. Either they're still authenticated and the perception is wrong, OR the client lost local state and re-registered without going through `/oauth/callback`:

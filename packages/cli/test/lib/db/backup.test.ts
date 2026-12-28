@@ -119,6 +119,7 @@ describe("backupDatabase", () => {
   test("prunes the oldest backups", async () => {
     const files: string[] = [];
     for (let i = 0; i <= MAX_DATABASE_BACKUPS; i++) {
+      // oxlint-disable-next-line no-await-in-loop -- each backup must be newer than the last for pruning
       const { file } = await backupDatabase(
         getRawDatabase(),
         `1.0.${i}`,

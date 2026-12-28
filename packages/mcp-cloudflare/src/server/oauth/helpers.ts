@@ -1,6 +1,8 @@
-import type {
-  TokenExchangeCallbackOptions,
-  TokenExchangeCallbackResult,
+import {
+  GrantType,
+  OAuthError,
+  type TokenExchangeCallbackOptions,
+  type TokenExchangeCallbackResult,
 } from "@cloudflare/workers-oauth-provider";
 import * as Sentry from "@sentry/cloudflare";
 import {
@@ -14,6 +16,10 @@ import type { z } from "zod";
 import type { WorkerProps } from "../types";
 import { setSentryUserFromRequest } from "../utils/sentry-user";
 import { SUPPORTED_PROMPT_VALUES, TokenResponseSchema } from "./constants";
+import {
+  getGrantScopeViolation,
+  parseResourceMcpConstraints,
+} from "./resource-scope";
 import {
   getClientRegistrationMethodTelemetry,
   getOAuthGrantLifecycleTelemetry,
@@ -49,34 +55,6 @@ const systemFailure = (message: string, status = 502): OAuthFailureDetails => ({
   status,
   shouldLogIssue: true,
 });
-
-function isRetryableInvalidGrant(errorDescription?: string): boolean {
-  if (!errorDescription) {
-    return false;
-  }
-
-  const normalized = errorDescription.toLowerCase();
-  const userRetryablePatterns = [
-    "expired",
-    "already used",
-    "already been used",
-    "invalid or expired",
-    "authorization code expired",
-  ];
-  const systemMismatchPatterns = [
-    "redirect_uri",
-    "client_id",
-    "pkce",
-    "code verifier",
-    "code_verifier",
-    "mismatch",
-  ];
-
-  return (
-    userRetryablePatterns.some((pattern) => normalized.includes(pattern)) &&
-    !systemMismatchPatterns.some((pattern) => normalized.includes(pattern))
-  );
-}
 
 export function getOAuthCallbackFailureDetails({
   oauthError,
@@ -119,12 +97,49 @@ export function getOAuthCallbackFailureDetails({
   }
 }
 
+export const ACCESS_DENIED_DESCRIPTION =
+  "The user denied the authorization request";
+
+/**
+ * Maps an upstream authorization callback error to the RFC 6749 §4.1.2.1
+ * error relayed to the MCP client.
+ *
+ * Only codes that describe the user or the authorization server, not the
+ * client's own request, pass through: `access_denied`, `server_error`, and
+ * `temporarily_unavailable`. Every other code describes our upstream request
+ * (scopes, client credentials, response type), so relaying it would blame the
+ * MCP client for our configuration; those become `server_error`. Descriptions
+ * are fixed so upstream text never reaches the client.
+ */
+export function getClientAuthorizationError(upstreamError: string): {
+  code: string;
+  description: string;
+} {
+  switch (upstreamError) {
+    case "access_denied":
+      return {
+        code: "access_denied",
+        description: ACCESS_DENIED_DESCRIPTION,
+      };
+    case "temporarily_unavailable":
+      return {
+        code: "temporarily_unavailable",
+        description:
+          "The upstream authorization server is temporarily unavailable",
+      };
+    default:
+      return {
+        code: "server_error",
+        description: "The upstream authorization server returned an error",
+      };
+  }
+}
+
 export function getTokenExchangeFailureDetails({
   oauthError,
-  errorDescription,
 }: {
-  oauthError?: string;
-  errorDescription?: string;
+  // Forwarded from parsed upstream responses; undefined means absent.
+  oauthError?: string | undefined;
 }): OAuthFailureDetails {
   switch (oauthError) {
     case "access_denied":
@@ -145,14 +160,12 @@ export function getTokenExchangeFailureDetails({
         "The authorization request was rejected. Please try again.",
       );
     case "invalid_grant":
-      if (isRetryableInvalidGrant(errorDescription)) {
-        return userFailure(
-          "The authorization code was invalid or expired. Please try connecting your account again.",
-        );
-      }
-
-      return systemFailure(
-        "The authorization code could not be validated. Please try again.",
+      // Sentry's token endpoint returns only the error code, never an
+      // error_description, so an expired or replayed code cannot be told
+      // apart from a redirect_uri or PKCE mismatch. Treat all of them as a
+      // reconnect prompt; the warning log keeps the volume queryable.
+      return userFailure(
+        "The authorization code was invalid or expired. Please try connecting your account again.",
       );
     case "invalid_scope":
       return systemFailure(
@@ -182,8 +195,9 @@ export function createOAuthFailureResponse({
   title?: string;
   message: string;
   status: number;
-  oauthError?: string;
-  eventId?: string;
+  // Forwarded from upstream errors and logIssue(); undefined means absent.
+  oauthError?: string | undefined;
+  eventId?: string | undefined;
 }): Response {
   const details = [
     oauthError
@@ -274,11 +288,10 @@ function parseUpstreamOAuthError(
     };
 
     return {
-      error: typeof parsed.error === "string" ? parsed.error : undefined,
-      errorDescription:
-        typeof parsed.error_description === "string"
-          ? parsed.error_description
-          : undefined,
+      ...(typeof parsed.error === "string" && { error: parsed.error }),
+      ...(typeof parsed.error_description === "string" && {
+        errorDescription: parsed.error_description,
+      }),
     };
   } catch {
     return {};
@@ -304,11 +317,29 @@ export function promptRequestsAccountSelection(
     .some((value) => ACCOUNT_PROMPT_VALUES.has(value));
 }
 
+// An identity provider name, never a URL or free text.
+const IDP_HINT_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+
+/**
+ * Reads a client's `idp_hint` (sign in through this identity provider) for
+ * forwarding to Sentry, which decides what each value does. A missing,
+ * repeated (RFC 6749 §3.1) or malformed hint is dropped, so the flow runs as
+ * if the client sent none.
+ */
+export function parseIdpHint(values: string[]): string | undefined {
+  if (values.length !== 1) return undefined;
+  const value = values[0];
+  return value !== undefined && IDP_HINT_PATTERN.test(value)
+    ? value
+    : undefined;
+}
+
 /**
  * Constructs an authorization URL for Sentry.
  *
  * `force_prompt` makes Sentry show its consent step, with the signed-in user
  * and Switch account, even when this user already approved the app.
+ * `idp_hint` asks Sentry to sign the user in through that identity provider.
  */
 export function getUpstreamAuthorizeUrl({
   upstream_url,
@@ -317,6 +348,7 @@ export function getUpstreamAuthorizeUrl({
   redirect_uri,
   state,
   force_prompt = false,
+  idp_hint,
 }: {
   upstream_url: string;
   client_id: string;
@@ -324,6 +356,7 @@ export function getUpstreamAuthorizeUrl({
   redirect_uri: string;
   state?: string;
   force_prompt?: boolean;
+  idp_hint?: string | undefined;
 }) {
   const upstream = new URL(upstream_url);
   upstream.searchParams.set("client_id", client_id);
@@ -332,6 +365,7 @@ export function getUpstreamAuthorizeUrl({
   if (state) upstream.searchParams.set("state", state);
   upstream.searchParams.set("response_type", "code");
   if (force_prompt) upstream.searchParams.set("force_prompt", "1");
+  if (idp_hint) upstream.searchParams.set("idp_hint", idp_hint);
   return upstream.href;
 }
 
@@ -392,7 +426,6 @@ export async function exchangeCodeForAccessToken({
     const upstreamError = parseUpstreamOAuthError(responseText, contentType);
     const failure = getTokenExchangeFailureDetails({
       oauthError: upstreamError.error,
-      errorDescription: upstreamError.errorDescription,
     });
     const logOptions = {
       contexts: {
@@ -409,6 +442,11 @@ export async function exchangeCodeForAccessToken({
       },
       extra: {
         responseBodyPreview: responseText.slice(0, 1000),
+      },
+      fingerprint: ["oauth-token-exchange", upstreamError.error ?? "unknown"],
+      tags: {
+        oauth_error: upstreamError.error ?? "unknown",
+        oauth_status: String(resp.status),
       },
       loggerScope: ["cloudflare", "oauth", "callback"],
     } as const;
@@ -515,7 +553,8 @@ function buildInvalidGrantTokenExchangeResult(
 
 type ProbeResult = {
   outcome: TokenExchangeOutcome;
-  status?: number;
+  // ApiError.status may be undefined; readers check `typeof status`.
+  status?: number | undefined;
   reason?: "rate_limit" | "server_error" | "unknown";
 };
 
@@ -575,6 +614,44 @@ async function probeUpstreamAccessToken(
 }
 
 /**
+ * The provider sees every MCP URL as its one `/mcp` resource, so it cannot
+ * tell when a refresh names an org/project outside the grant's scope. Such a
+ * refresh would succeed and hand back a token that `/mcp` keeps rejecting, and
+ * MCP clients don't sign in again after a successful refresh. Answer
+ * `invalid_grant` instead (RFC 6749 §5.2), which makes the client discard its
+ * tokens and authorize the URL it is calling. The provider also revokes the
+ * grant, which this client was about to drop anyway.
+ */
+function assertRefreshWithinGrantScope(
+  resource: string | undefined,
+  props: StoredGrantProps,
+): void {
+  if (!resource) {
+    return;
+  }
+  const requested = parseResourceMcpConstraints(resource);
+  const violation = getGrantScopeViolation(
+    {
+      organizationSlug: props.constraintOrganizationSlug,
+      projectSlug: props.constraintProjectSlug,
+    },
+    {
+      organizationSlug: requested?.organizationSlug,
+      projectSlug: requested?.projectSlug,
+    },
+  );
+  if (violation) {
+    throw new OAuthError("invalid_grant", {
+      description: `This authorization is scoped to a single ${violation}. Authorize again for the MCP URL you are using.`,
+      internal: {
+        category: "token-exchange-callback",
+        reason: "resource_outside_grant_scope",
+      },
+    });
+  }
+}
+
+/**
  * Handles Sentry OAuth token refreshes without ever refreshing upstream
  * (Sentry rotates both tokens on refresh, and the 30-day access token
  * lifetime makes re-auth acceptable).
@@ -587,14 +664,17 @@ export async function tokenExchangeCallback(
   env: TokenExchangeEnv,
   request: Request,
   clientFamily: string,
+  { requestedResource }: { requestedResource?: string | undefined } = {},
 ): Promise<TokenExchangeCallbackResult | undefined> {
-  if (options.grantType !== "refresh_token") {
+  if (options.grantType !== GrantType.REFRESH_TOKEN) {
     return undefined;
   }
 
   const rawProps = options.props as StoredGrantProps;
 
   setSentryUserFromRequest(request, rawProps.id);
+
+  assertRefreshWithinGrantScope(requestedResource, rawProps);
 
   if (!rawProps.refreshToken) {
     // Stale grant from before refreshToken was stored in props.
@@ -605,17 +685,15 @@ export async function tokenExchangeCallback(
   const { upstreamTokenInvalid: _ignoredUpstreamTokenInvalid, ...baseProps } =
     rawProps;
 
+  // Optional fields (accessTokenExpiresAt, grantedScopes, upstreamScopes,
+  // grantedAccess) come through `baseProps` unchanged.
   const props = {
     ...baseProps,
     id: rawProps.id as string,
     accessToken: rawProps.accessToken as string,
     refreshToken: rawProps.refreshToken,
-    accessTokenExpiresAt: rawProps.accessTokenExpiresAt,
     clientId: rawProps.clientId as string,
     scope: rawProps.scope as string,
-    grantedScopes: rawProps.grantedScopes,
-    upstreamScopes: rawProps.upstreamScopes,
-    grantedSkills: rawProps.grantedSkills,
   } satisfies WorkerProps & Record<string, unknown>;
 
   const expiresAt = props.accessTokenExpiresAt;

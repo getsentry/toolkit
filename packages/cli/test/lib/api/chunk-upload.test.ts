@@ -3,7 +3,7 @@
  * assembly polling.
  *
  * Focuses on the optional `maxFileSize` / `maxWait` fields added for
- * `debug-files upload`: a server response that omits them must still parse
+ * `debug-file upload`: a server response that omits them must still parse
  * (backward compatibility), and present values must be carried through. The
  * request functions are exercised against a mocked `fetch`.
  */
@@ -17,6 +17,7 @@ import {
   ChunkServerOptionsSchema,
   getChunkUploadOptions,
   pollAssembly,
+  resolveChunkUploadUrl,
 } from "../../../src/lib/api/chunk-upload.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
@@ -94,6 +95,26 @@ describe("getChunkUploadOptions", () => {
     expect(result.url).toBe(BASE.url);
   });
 
+  test("resolves a URL relative to the API root against the org region", async () => {
+    respondWith({ ...BASE, url: "organizations/my-org/chunk-upload/" });
+
+    const result = await getChunkUploadOptions("my-org");
+
+    expect(result.url).toBe(
+      "https://us.sentry.io/api/0/organizations/my-org/chunk-upload/",
+    );
+  });
+
+  test("resolves a path-only URL against the org region", async () => {
+    respondWith({ ...BASE, url: "/api/0/organizations/my-org/chunk-upload/" });
+
+    const result = await getChunkUploadOptions("my-org");
+
+    expect(result.url).toBe(
+      "https://us.sentry.io/api/0/organizations/my-org/chunk-upload/",
+    );
+  });
+
   test("keeps maxWait, which the generated response type lacks", async () => {
     respondWith({ ...BASE, maxWait: 300 });
 
@@ -117,6 +138,44 @@ describe("getChunkUploadOptions", () => {
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(404);
     expect((error as ApiError).detail).toBe("Organization not found");
+  });
+});
+
+describe("resolveChunkUploadUrl", () => {
+  const SUBPATH = "https://sentry.example.com/sentry";
+
+  test("keeps the install prefix for a path-absolute URL", () => {
+    expect(
+      resolveChunkUploadUrl("/api/0/organizations/o/chunk-upload/", SUBPATH)
+        .href,
+    ).toBe(
+      "https://sentry.example.com/sentry/api/0/organizations/o/chunk-upload/",
+    );
+  });
+
+  test("does not duplicate a prefix the server already included", () => {
+    expect(
+      resolveChunkUploadUrl(
+        "/sentry/api/0/organizations/o/chunk-upload/",
+        `${SUBPATH}/`,
+      ).href,
+    ).toBe(
+      "https://sentry.example.com/sentry/api/0/organizations/o/chunk-upload/",
+    );
+  });
+
+  test("resolves an API-root-relative URL under the install prefix", () => {
+    expect(
+      resolveChunkUploadUrl("organizations/o/chunk-upload/", SUBPATH).href,
+    ).toBe(
+      "https://sentry.example.com/sentry/api/0/organizations/o/chunk-upload/",
+    );
+  });
+
+  test("leaves an absolute URL unchanged", () => {
+    expect(
+      resolveChunkUploadUrl("https://other.example.com/x/", SUBPATH).href,
+    ).toBe("https://other.example.com/x/");
   });
 });
 
@@ -191,7 +250,11 @@ describe("assemble requests", () => {
     respondWith({ state: "bogus", missingChunks: [] });
 
     await expect(
-      assembleArtifactBundle("my-org", { checksum: "abc", chunks: [] }),
+      assembleArtifactBundle("my-org", {
+        checksum: "abc",
+        chunks: [],
+        projects: ["my-project"],
+      }),
     ).rejects.toThrow("Unexpected response format");
   });
 });
@@ -253,5 +316,26 @@ describe("pollAssembly: waitForOk", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await expect(promise).resolves.toBeUndefined();
     expect(assemble).toHaveBeenCalledTimes(2);
+  });
+
+  test("throws a TimeoutError once timeoutMs has passed", async () => {
+    assemble.mockResolvedValue({ state: "assembling" });
+    const promise = expect(
+      pollAssembly({ ...params, timeoutMs: 3000 }),
+    ).rejects.toMatchObject({
+      name: "TimeoutError",
+      message: "Artifact bundle assembly did not complete within 3s",
+    });
+    await vi.advanceTimersByTimeAsync(3000);
+    await promise;
+    expect(assemble).toHaveBeenCalledTimes(3);
+  });
+
+  test("throws the server's reason when assembly fails", async () => {
+    assemble.mockResolvedValue({ state: "error", detail: "bad bundle" });
+    await expect(pollAssembly(params)).rejects.toMatchObject({
+      name: "ApiError",
+      detail: "bad bundle",
+    });
   });
 });

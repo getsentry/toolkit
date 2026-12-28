@@ -7,6 +7,7 @@
 
 import { inlineCode, text } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
+import { TokenCreateOutputSchema } from "../../generated/output-schemas/token.js";
 import { createOrgAuthToken } from "../../lib/api-client.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_TARGET } from "../../lib/completion-target.js";
@@ -18,13 +19,17 @@ import {
   type BoundPositional,
   boundPositional,
 } from "../../lib/positional-parse.js";
+import {
+  ID_KINDS,
+  type OrgNameInput,
+  parseOrgNameInput,
+} from "../../lib/id-arguments.js";
 import { resolveOrgInput } from "../../lib/target-positional.js";
 import type { OrgAuthToken } from "../../types/index.js";
 import {
   CREATE_SCOPES,
   ensureTokenScopes,
   explainTokenForbidden,
-  parseOrgScopedArg,
 } from "./shared.js";
 import { sentry } from "../../lib/app-identity.js";
 
@@ -42,7 +47,7 @@ type CreateResult =
 
 /** A token name bound to the organization where it will be created. */
 type TokenCreateTarget = BoundPositional<
-  ReturnType<typeof parseOrgScopedArg>,
+  OrgNameInput,
   { readonly name: string; readonly org: string }
 >;
 
@@ -75,9 +80,10 @@ export const createCommand = buildCommand({
       "The token value is printed once. Sentry doesn't store it, so save it now.\n\n" +
       "Use `org/name` to pick the org: everything before the first `/` is the org " +
       "slug. Add the org when the name itself contains a `/`.\n\n" +
-      "Needs a CLI login (`sentry auth login`). The first run asks you to " +
-      "re-authorize so the login can manage org auth tokens (interactive runs " +
-      "only; skipped with --json).",
+      "Needs a CLI login (`sentry auth login`). If your login predates org auth " +
+      "token support, the first run asks you to re-authorize (interactive runs " +
+      "only; skipped with --json). A coding agent gets an approval URL to pass " +
+      "on to its user instead.",
     examples: [
       {
         description: "Create a token (auto-detect org)",
@@ -95,6 +101,7 @@ export const createCommand = buildCommand({
   },
   output: {
     human: formatTokenCreated,
+    schema: TokenCreateOutputSchema,
   },
   parameters: {
     positional: {
@@ -105,10 +112,10 @@ export const createCommand = buildCommand({
           brief: "[<org>/]<name> - Name of the new token",
           parse: boundPositional(
             ORG_TARGET,
-            (raw) => parseOrgScopedArg(raw, "Token name", usageHint()),
-            async ({ value: name, orgSlug }, context: SentryContext) => {
+            (raw) => parseOrgNameInput(raw, ID_KINDS.newToken, usageHint()),
+            async ({ name, ...input }, context: SentryContext) => {
               const { org } = await resolveOrgInput(
-                { org: orgSlug },
+                input,
                 context.cwd,
                 usageHint(),
               );

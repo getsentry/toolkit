@@ -5,6 +5,7 @@
 
 import pLimit from "p-limit";
 import type { SentryContext } from "../../context.js";
+import { DsnListItemSchema } from "../../generated/output-schemas/dsn.js";
 import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
 import {
   listOrganizationDsns,
@@ -25,7 +26,7 @@ import {
 import { formatMultipleProjectsFooter } from "../../lib/dsn/index.js";
 import { ApiError, ContextError, withAuthGuard } from "../../lib/errors.js";
 import { type DsnListItem, formatDsnList } from "../../lib/formatters/dsn.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOrArrayOf } from "../../lib/formatters/output.js";
 import {
   buildListCommand,
   buildListLimitFlag,
@@ -50,9 +51,9 @@ import {
 } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
 import {
+  nameTargets,
   type ResolvedTarget,
   resolveProjectBoundTargets,
-  resolveTargetSlugs,
 } from "../../lib/resolve-target.js";
 import type { ListCommandTarget } from "../../lib/target-positional.js";
 
@@ -112,7 +113,7 @@ type DsnProjectPage = {
   /** Whether the project has another page. */
   hasMore: boolean;
   /** Server cursor, absent when the project is exhausted. */
-  nextCursor?: string;
+  nextCursor?: string | undefined;
 };
 
 /** Fetch a bounded project page, allowing callers to report partial failures. */
@@ -201,11 +202,9 @@ async function listForResolvedProjects<
 
   const limitRequests = pLimit(ORG_FANOUT_CONCURRENCY);
   // Canonical slugs keep both output and cursor identity stable as caches warm.
-  const targets = await Promise.all(
-    resolution.targets.map((target) =>
-      limitRequests(() => resolveTargetSlugs(target)),
-    ),
-  );
+  // A target that can't be named, such as a DSN of a deleted project, keeps its
+  // IDs, and fetching its DSNs then reports why.
+  const targets = resolution.targets.map(await nameTargets(resolution.targets));
   const { flags } = ctx;
   const firstTarget = targets[0];
   const contextKey =
@@ -268,7 +267,12 @@ async function listForResolvedProjects<
     nextHint: "-c next",
   });
   const footer = resolution.detectedDsns
-    ? formatMultipleProjectsFooter(targets)
+    ? formatMultipleProjectsFooter(
+        targets.filter(
+          (target) =>
+            !failures.some(({ project }) => project === targetKey(target)),
+        ),
+      )
     : resolution.footer;
   const higherLimit = Math.min(flags.limit * 2, LIST_MAX_LIMIT);
   return {
@@ -339,6 +343,7 @@ export const listCommand = buildListCommand("dsn", {
     human: formatDsnList,
     jsonTransform: (result: ListResult<DsnListItem>, fields?: string[]) =>
       jsonTransformListResult(result, fields),
+    schema: listOrArrayOf(DsnListItemSchema),
   },
   parameters: {
     positional: LIST_TARGET_POSITIONAL,

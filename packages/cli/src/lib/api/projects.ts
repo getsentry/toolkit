@@ -6,14 +6,19 @@
 
 import {
   createOrganizationProject,
+  createProjectKey,
   createTeamProject,
   listOrganizationProjectKeys,
   listOrganizationProjects,
   listProjectKeys,
   resolveOrganizationDsn,
   type ProjectKey as SdkProjectKey,
+  type UpdateProjectKeyData,
+  updateProjectKey,
   deleteProject as sdkDeleteProject,
   getProject as sdkGetProject,
+  updateProject as sdkUpdateProject,
+  type UpdateProjectData,
 } from "@sentry/api";
 
 import pLimit from "p-limit";
@@ -52,6 +57,7 @@ import {
   unwrapValidatedResult,
 } from "./infrastructure.js";
 import { listOrganizations } from "./organizations.js";
+import { omitUndefined } from "../omit-undefined.js";
 
 const log = logger.withTag("api.projects");
 
@@ -82,7 +88,7 @@ export async function listProjects(orgSlug: string): Promise<SentryProject[]> {
     const result = await listOrganizationProjects({
       ...config,
       path: { organization_id_or_slug: orgSlug },
-      query: { cursor, per_page: API_MAX_PER_PAGE },
+      query: omitUndefined({ cursor, per_page: API_MAX_PER_PAGE }),
     });
     return unwrapPaginatedResult<SentryProject[]>(
       result,
@@ -121,7 +127,11 @@ export async function listProjects(orgSlug: string): Promise<SentryProject[]> {
  */
 export async function listProjectsPaginated(
   orgSlug: string,
-  options: { cursor?: string; perPage?: number; query?: string } = {},
+  options: {
+    cursor?: string | undefined;
+    perPage?: number | undefined;
+    query?: string | undefined;
+  } = {},
 ): Promise<PaginatedResponse<SentryProject[]>> {
   const config = getOrgSdkConfig();
   const perPage = Math.min(
@@ -132,11 +142,11 @@ export async function listProjectsPaginated(
   const result = await listOrganizationProjects({
     ...config,
     path: { organization_id_or_slug: orgSlug },
-    query: {
+    query: omitUndefined({
       cursor: options.cursor,
       per_page: perPage,
       query: options.query,
-    },
+    }),
   });
 
   return unwrapPaginatedResult<SentryProject[]>(
@@ -184,7 +194,7 @@ export async function searchProjects(
  */
 export function listProjectsAllPages(
   orgSlug: string,
-  options: { limit: number; cursor?: string },
+  options: { limit: number; cursor?: string | undefined },
 ): Promise<PaginatedResponse<SentryProject[]>> {
   return paginate(options, (perPage, cursor) =>
     listProjectsPaginated(orgSlug, { cursor, perPage }),
@@ -200,6 +210,8 @@ export type ProjectWithOrg = SentryProject & {
 /** Request body for creating a new project */
 type CreateProjectBody = {
   name: string;
+  /** Project slug; Sentry derives one from the name when omitted. */
+  slug?: string;
   platform?: string;
   default_rules?: boolean;
 };
@@ -640,8 +652,8 @@ export async function findProjectByDsn(
 ): Promise<SentryProject | null> {
   const orgs = await listOrganizations();
   const limit = pLimit(ORG_FANOUT_CONCURRENCY);
-  let project: SentryProject | null = null;
-  let unsupported = false;
+  let project = null as SentryProject | null;
+  let unsupported = false as boolean;
   await Promise.all(
     orgs.map((org) =>
       limit(async () => {
@@ -760,13 +772,13 @@ function toProjectDsn(key: SdkProjectKey): ProjectDsn {
 export async function listProjectDsns(
   orgSlug: string,
   projectSlug: string,
-  options: { limit?: number; cursor?: string } = {},
+  options: { limit?: number | undefined; cursor?: string | undefined } = {},
 ): Promise<PaginatedResponse<ProjectDsn[]>> {
   const config = getOrgSdkConfig();
 
   return await paginate(options, async (perPage, cursor) => {
     // The SDK omits the shared per_page parameter supported by this endpoint.
-    const query = { cursor, per_page: perPage };
+    const query = omitUndefined({ cursor, per_page: perPage });
     const result = await listProjectKeys({
       ...config,
       path: {
@@ -794,7 +806,7 @@ export async function listProjectDsns(
  */
 export async function listOrganizationDsns(
   orgSlug: string,
-  options: { limit?: number; cursor?: string } = {},
+  options: { limit?: number | undefined; cursor?: string | undefined } = {},
 ): Promise<PaginatedResponse<(ProjectDsn & { project: string })[]>> {
   const config = getOrgSdkConfig();
   const projectLookups = new Map<number, Promise<string>>();
@@ -803,7 +815,7 @@ export async function listOrganizationDsns(
   return await paginate(options, async (perPage, cursor) => {
     // These shared query parameters are supported by the backend but absent
     // from the SDK type. -1 includes accessible projects outside the user's teams.
-    const query = { cursor, per_page: perPage, project: -1 };
+    const query = omitUndefined({ cursor, per_page: perPage, project: -1 });
     const result = await listOrganizationProjectKeys({
       ...config,
       path: { organization_id_or_slug: orgSlug },
@@ -860,6 +872,60 @@ export async function getProjectKeys(
 }
 
 /**
+ * Create a client key (DSN) for a project.
+ *
+ * @param orgSlug - Organization slug
+ * @param projectSlug - Project slug
+ * @param name - Key name
+ * @returns The created key
+ */
+export async function createProjectDsn(
+  orgSlug: string,
+  projectSlug: string,
+  name: string,
+): Promise<SdkProjectKey> {
+  const result = await createProjectKey({
+    ...getOrgSdkConfig(),
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+    },
+    body: { name },
+  });
+  return unwrapResult<SdkProjectKey>(result, "Failed to create DSN");
+}
+
+/** Settings `updateProjectDsn` changes; omitted fields stay as they are. */
+export type ProjectDsnUpdate = NonNullable<UpdateProjectKeyData["body"]>;
+
+/**
+ * Update a project's client key (DSN).
+ *
+ * @param orgSlug - Organization slug
+ * @param projectSlug - Project slug
+ * @param keyId - Client key ID, which is the key's public key
+ * @param body - Settings to change
+ * @returns The key as Sentry saved it
+ */
+export async function updateProjectDsn(
+  orgSlug: string,
+  projectSlug: string,
+  keyId: string,
+  body: ProjectDsnUpdate,
+): Promise<SdkProjectKey> {
+  const result = await updateProjectKey({
+    ...getOrgSdkConfig(),
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+      key_id: keyId,
+    },
+    body,
+  });
+  return unwrapResult<SdkProjectKey>(result, "Failed to update DSN");
+}
+
+/**
  * Fetch the primary DSN for a project.
  * Returns the public DSN of the first active key, or null on any error.
  *
@@ -885,4 +951,33 @@ export async function tryGetPrimaryDsn(
     );
     return null;
   }
+}
+
+/** Project fields `updateProject` can change. */
+export type ProjectUpdate = Pick<
+  NonNullable<UpdateProjectData["body"]>,
+  "name" | "slug" | "platform"
+>;
+
+/**
+ * Update a project's name, slug, or platform.
+ *
+ * @returns The updated project; after a slug change, under the new slug
+ * @throws {ApiError} 400 if the slug is taken or invalid
+ */
+export async function updateProject(
+  orgSlug: string,
+  projectSlug: string,
+  update: ProjectUpdate,
+): Promise<SentryProject> {
+  const config = getOrgSdkConfig();
+  const result = await sdkUpdateProject({
+    ...config,
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+    },
+    body: update,
+  });
+  return unwrapResult<SentryProject>(result, "Failed to update project");
 }

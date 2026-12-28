@@ -13,8 +13,8 @@ export async function validateAlertRuleProjectScope(
   params: {
     organizationSlug: string;
     ruleId: string;
-    projectSlug?: string | null;
-    scopedProjectSlug?: string | null;
+    projectSlug?: string | null | undefined;
+    scopedProjectSlug?: string | null | undefined;
   },
 ): Promise<{ id: string; slug: string } | undefined> {
   if (params.projectSlug) {
@@ -61,11 +61,11 @@ export async function resolveAlertRuleConnections(
   params: {
     organizationSlug: string;
     currentDetectorIds: readonly (string | number)[];
-    addProjectSlugs?: readonly string[];
-    removeProjectSlugs?: readonly string[];
-    addDetectorIds?: readonly string[];
-    removeDetectorIds?: readonly string[];
-    scopedProject?: { id: string; slug: string };
+    addProjectSlugs?: readonly string[] | undefined;
+    removeProjectSlugs?: readonly string[] | undefined;
+    addDetectorIds?: readonly string[] | undefined;
+    removeDetectorIds?: readonly string[] | undefined;
+    scopedProject?: { id: string; slug: string } | undefined;
   },
 ): Promise<string[]> {
   const additions = new Set<string>();
@@ -76,6 +76,7 @@ export async function resolveAlertRuleConnections(
     [params.removeProjectSlugs, params.removeDetectorIds, removals],
   ] as const) {
     for (const projectSlug of new Set(projectSlugs ?? [])) {
+      // oxlint-disable-next-line no-await-in-loop -- the project scope check must stop before more lookups go out
       const project = await api.getProject({
         organizationSlug: params.organizationSlug,
         projectSlugOrId: projectSlug,
@@ -87,6 +88,7 @@ export async function resolveAlertRuleConnections(
         hasEvidence: projectId === params.scopedProject?.id,
       });
 
+      // oxlint-disable-next-line no-await-in-loop -- the project scope check must stop before more lookups go out
       const detectors = await fetchEveryPage(async (cursor) => {
         const page = await api.listDetectorsPage({
           organizationSlug: params.organizationSlug,
@@ -128,6 +130,7 @@ export async function resolveAlertRuleConnections(
         removals.add(detectorId);
         continue;
       }
+      // oxlint-disable-next-line no-await-in-loop -- the project scope check must stop before more lookups go out
       const detector = await api.getDetector({
         organizationSlug: params.organizationSlug,
         detectorId,

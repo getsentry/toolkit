@@ -74,7 +74,7 @@ COOKIE_SECRET=dev-cookie-secret
 The MCP handler uses a stateless architecture with closure-captured context:
 
 ```typescript
-import { experimental_createMcpHandler as createMcpHandler } from "agents/mcp";
+import { createMcpHandler } from "@modelcontextprotocol/server";
 import { buildServer } from "@sentry/mcp-core/server";
 
 const mcpHandler: ExportedHandler<Env> = {
@@ -91,17 +91,17 @@ const mcpHandler: ExportedHandler<Env> = {
       userId: oauthCtx.props.userId,
       clientId: oauthCtx.props.clientId,
       accessToken: oauthCtx.props.accessToken,
-      grantedSkills, // Primary authorization method
+      grantedAccess, // Primary authorization method
       constraints: verification.constraints,
       sentryHost,
       mcpUrl: oauthCtx.props.mcpUrl,
     };
 
-    // Build server with context - context is captured in tool handler closures
-    const server = buildServer({ context: serverContext });
-
-    // Run MCP handler - context already available via closures
-    return createMcpHandler(server, { route: "/mcp" })(request, env, ctx);
+    // The factory builds a fresh server per request; context is captured in
+    // tool handler closures
+    return createMcpHandler(() =>
+      buildServer({ context: serverContext }),
+    ).fetch(request);
   },
 };
 ```

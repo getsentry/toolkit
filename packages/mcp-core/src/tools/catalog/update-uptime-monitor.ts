@@ -21,8 +21,10 @@ import {
   ParamUptimeTimeoutMs,
   toUptimeHeaderPairs,
   toUptimeMonitorSummary,
+  UPTIME_SEAT_REMEDY,
   uptimeMonitorSummarySchema,
 } from "./support/uptime-monitors";
+import { omitUndefined } from "../../internal/type-guards";
 
 export const updateUptimeMonitorOutputSchema = z.object({
   monitor: uptimeMonitorSummarySchema,
@@ -52,10 +54,10 @@ function hasDefinedUpdate(
 export default defineTool({
   name: "update_uptime_monitor",
   title: "Update Uptime Monitor",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["project:write"],
   description: [
-    "Update a Sentry uptime monitor: URL, interval, timeout, HTTP method, headers, body, status, owner, environment, or failure thresholds. Omitted fields stay unchanged.",
+    "Update a Sentry uptime monitor: URL, interval, timeout, HTTP method, headers, body, status, owner, environment, or failure thresholds. Omitted fields other than status stay unchanged.",
     "Scheduled jobs (cron): find_monitors. Metric thresholds: find_metric_monitors.",
   ].join("\n"),
   inputSchema: {
@@ -78,7 +80,9 @@ export default defineTool({
       .nullable()
       .optional()
       .describe("Request body. Null clears it."),
-    status: ParamUptimeMonitorStatus.optional(),
+    status: ParamUptimeMonitorStatus.optional().describe(
+      "`disabled` stops checks and frees its seat. Omitting it enables a disabled monitor; pass `disabled` to keep one off.",
+    ),
     owner: ParamUptimeOwner.nullable()
       .optional()
       .describe("Owner as `user:ID` or `team:ID`. Null clears it."),
@@ -95,6 +99,7 @@ export default defineTool({
     recoveryThreshold: z.number().int().min(1).optional(),
     downtimeThreshold: z.number().int().min(1).optional(),
   },
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,
@@ -133,36 +138,46 @@ export default defineTool({
       hasDefinedUpdate(params.downtimeThreshold);
 
     if (!hasUpdate) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- Sentry's partial PUT accepts {} as a no-op write with an audit entry
       throw new UserInputError(
         "Provide at least one field to update on the uptime monitor.",
       );
     }
 
     const monitor = await apiService
-      .updateUptimeMonitor({
-        organizationSlug,
-        projectSlug: params.projectSlug,
-        uptimeMonitorId: params.uptimeMonitorId,
-        name: params.name,
-        url: params.url,
-        intervalSeconds: params.intervalSeconds,
-        timeoutMs: params.timeoutMs,
-        method: params.method,
-        headers: params.headers && toUptimeHeaderPairs(params.headers),
-        body: params.body,
-        status: params.status,
-        owner: params.owner,
-        environment: params.environment,
-        traceSampling: params.traceSampling,
-        responseCaptureEnabled: params.responseCaptureEnabled,
-        recoveryThreshold: params.recoveryThreshold,
-        downtimeThreshold: params.downtimeThreshold,
-      })
+      .updateUptimeMonitor(
+        omitUndefined({
+          organizationSlug,
+          projectSlug: params.projectSlug,
+          uptimeMonitorId: params.uptimeMonitorId,
+          name: params.name,
+          url: params.url,
+          intervalSeconds: params.intervalSeconds,
+          timeoutMs: params.timeoutMs,
+          method: params.method,
+          headers: params.headers && toUptimeHeaderPairs(params.headers),
+          body: params.body,
+          status: params.status,
+          owner: params.owner,
+          environment: params.environment,
+          traceSampling: params.traceSampling,
+          responseCaptureEnabled: params.responseCaptureEnabled,
+          recoveryThreshold: params.recoveryThreshold,
+          downtimeThreshold: params.downtimeThreshold,
+        }),
+      )
       .catch((error: unknown) => {
-        const reason = params.status === "active" && getSeatErrorReason(error);
+        const reason = getSeatErrorReason(error);
+        if (reason && params.status === "active") {
+          throw new UserInputError(
+            `Could not enable this uptime monitor: ${reason}. The monitor is still disabled. Do not retry until ${UPTIME_SEAT_REMEDY}.`,
+            { cause: error },
+          );
+        }
+        // Sentry re-enables a disabled monitor on any update that omits status.
         if (reason) {
           throw new UserInputError(
-            `Could not enable this uptime monitor: ${reason}. The monitor is still disabled. Do not retry until a billing admin raises the organization's pay-as-you-go budget in Sentry's billing settings, or another uptime monitor is disabled.`,
+            `Could not update this uptime monitor: ${reason}. It is disabled, and an update without \`status\` tries to enable it. Retry with \`status: "disabled"\` to keep it off.`,
             { cause: error },
           );
         }

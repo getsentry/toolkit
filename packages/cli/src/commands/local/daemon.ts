@@ -17,7 +17,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import type { Server } from "node:http";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { isSea } from "../../lib/react-native/wrap-call.js";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -32,17 +32,24 @@ import {
 } from "./control-plane.js";
 import {
   DEFAULT_PORT,
+  isConnectionRefused,
   isLoopbackHost,
   PORT_RETRY_TIMEOUT_MS,
   probeLocalHealth,
   portInUseError,
+  shutdownServer,
   tryListen,
 } from "./server.js";
 import {
   removeLocalSessionSnapshot,
   writeLocalSessionSnapshot,
 } from "./session-snapshot.js";
-import { createLocalSessionStore, type LocalSession } from "./session-store.js";
+import {
+  createLocalSessionStore,
+  type LocalSession,
+  type LocalSessionStore,
+} from "./session-store.js";
+import type { LocalProcess } from "../../output-schemas/local.js";
 
 export const LOCAL_DAEMON_STATE_FILENAME = "local-control-plane.json";
 export const LOCAL_DAEMON_PROTOCOL_VERSION = 1;
@@ -66,15 +73,21 @@ export type LocalDaemonState = {
   readonly version: number;
 };
 
-/** Session identifiers and explicitly returned SDK/viewer capabilities. */
+/** Session identifiers and the URLs that SDKs and viewers connect to. */
 export type LocalDaemonSession = {
   readonly cwd: string;
   readonly id: string;
   readonly ingestUrl: string;
   readonly label: string;
   readonly streamUrl: string;
-  /** Older daemon versions do not advertise browser discovery. */
-  readonly directoryUrl?: string;
+  /** DSN for SDKs without Spotlight support; older daemons omit it. */
+  readonly dsn?: string;
+  /** Set when `reuse` joined a session that was already open. */
+  readonly reused?: boolean;
+  /** The run's hold on a session joined with `reuse`; older daemons omit it. */
+  readonly leaseId?: string;
+  /** Whether the daemon takes {@link processSessionUrls}; older ones don't. */
+  readonly processUrls?: boolean;
 };
 
 function statePath(directory: string): string {
@@ -83,13 +96,6 @@ function statePath(directory: string): string {
 
 function startupLockPath(directory: string): string {
   return join(directory, "local-control-plane.lock");
-}
-
-function shutdownServer(server: Server): Promise<void> {
-  return new Promise((resolve) => {
-    server.close(() => resolve());
-    server.closeAllConnections?.();
-  });
 }
 
 /** Read daemon discovery metadata, treating absent or malformed files as stale. */
@@ -171,12 +177,7 @@ async function probeLocalDaemon(
     return Array.isArray(data.sessions) ? "ok" : "failed";
   } catch (error) {
     logger.debug("Local daemon identity check failed", error);
-    const cause = error instanceof Error ? error.cause : undefined;
-    return cause instanceof Error &&
-      "code" in cause &&
-      cause.code === "ECONNREFUSED"
-      ? "refused"
-      : "failed";
+    return isConnectionRefused(error) ? "refused" : "failed";
   }
 }
 
@@ -191,20 +192,27 @@ function isSameDaemonState(a: LocalDaemonState, b: LocalDaemonState): boolean {
   );
 }
 
-/** Arguments for re-executing this CLI as a native binary or Node entrypoint. */
-export function buildLocalDaemonArgs(host: string, port: number): string[] {
+/**
+ * Arguments that make `process.execPath` run this CLI again with `args`, as a
+ * native binary or a Node entrypoint.
+ */
+export function selfArgs(args: readonly string[]): string[] {
   const prefix: string[] = [];
   if (!isSea()) {
     const entrypoint = process.argv[1];
     if (!entrypoint) {
       throw new Error(
-        "Could not determine the Sentry CLI entrypoint for Local daemon startup.",
+        "Could not determine the Sentry CLI entrypoint to start it in the background.",
       );
     }
     prefix.push(...process.execArgv, entrypoint);
   }
-  return [
-    ...prefix,
+  return [...prefix, ...args];
+}
+
+/** Arguments that start the daemon in the foreground of a new process. */
+export function buildLocalDaemonArgs(host: string, port: number): string[] {
+  return selfArgs([
     "local",
     "daemon",
     "start",
@@ -213,7 +221,7 @@ export function buildLocalDaemonArgs(host: string, port: number): string[] {
     host,
     "--port",
     String(port),
-  ];
+  ]);
 }
 
 /** Serialize ownership creation, stale recovery and release across processes. */
@@ -222,6 +230,7 @@ async function withDaemonOwnershipGuard<T>(
   action: () => Promise<T>,
 ): Promise<T> {
   const path = join(directory, "local-control-plane.owner.guard");
+  // oxlint-disable no-await-in-loop -- retries the guard file until it is free; each attempt waits for the one before
   for (let attempt = 0; attempt < 40; attempt += 1) {
     let guard: Awaited<ReturnType<typeof open>>;
     try {
@@ -250,6 +259,7 @@ async function withDaemonOwnershipGuard<T>(
       await rm(path, { force: true });
     }
   }
+  // oxlint-enable no-await-in-loop
   throw new Error(
     "Timed out waiting for Local daemon ownership arbitration; active ownership has been preserved.",
   );
@@ -281,6 +291,7 @@ export async function claimDaemonOwnership(
       });
   };
   for (let attempt = 0; attempt < 40; attempt += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- retries the ownership claim until it is free; each attempt waits for the one before
     const release = await withDaemonOwnershipGuard(directory, async () => {
       const claimed = await tryClaim();
       if (claimed) return claimed;
@@ -289,9 +300,12 @@ export async function claimDaemonOwnership(
         const owner = Number(ownerText);
         const snapshot = await stat(path);
         const validPid = Number.isInteger(owner) && owner > 0;
-        if (validPid && isProcessRunning(owner)) {
-          throw new Error(
-            "The Sentry Local control-plane daemon is already running.",
+        if (
+          validPid &&
+          (await isOwnerLockLive(directory, owner, snapshot.mtimeMs))
+        ) {
+          throw new CliError(
+            `The Sentry Local daemon is already running (PID ${owner}). Run '${sentry`local daemon stop`}' first to run it in the foreground.`,
           );
         }
         if (validPid || Date.now() - snapshot.mtimeMs > 5000) {
@@ -302,7 +316,8 @@ export async function claimDaemonOwnership(
             current.ino === snapshot.ino &&
             current.dev === snapshot.dev &&
             current.mtimeMs === snapshot.mtimeMs &&
-            (!validPid || !isProcessRunning(owner))
+            (!validPid ||
+              !(await isOwnerLockLive(directory, owner, snapshot.mtimeMs)))
           ) {
             await rm(path, { force: true });
             // Claim while the guard is still held, even on the final recovery attempt.
@@ -323,6 +338,7 @@ export async function claimDaemonOwnership(
       return undefined;
     });
     if (release) return release;
+    // oxlint-disable-next-line no-await-in-loop -- waits between checks of the daemon state until the deadline
     await sleep(125);
   }
   throw new Error("Timed out waiting for Sentry Local daemon ownership.");
@@ -349,6 +365,7 @@ function isProcessRunning(pid: number): boolean {
 async function readOwnerPid(path: string): Promise<number> {
   for (let attempt = 0; ; attempt += 1) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- retries the read only while Windows briefly denies it
       return Number(await readFile(path, "utf8"));
     } catch (error) {
       if (error instanceof Error && "code" in error) {
@@ -356,6 +373,7 @@ async function readOwnerPid(path: string): Promise<number> {
         // Windows may briefly deny reads while the previous owner removes its
         // file. Retry without interpreting an unreadable owner as absent.
         if (error.code === "EPERM" && attempt < 4) {
+          // oxlint-disable-next-line no-await-in-loop -- waits between checks of the daemon state until the deadline
           await sleep(125);
           continue;
         }
@@ -363,6 +381,36 @@ async function readOwnerPid(path: string): Promise<number> {
       logger.debug("Could not read Local startup ownership", error);
       throw error;
     }
+  }
+}
+
+/**
+ * Whether the owner lock still belongs to a live daemon. A daemon publishes
+ * discovery within {@link LOCAL_DAEMON_START_TIMEOUT_MS} of taking the lock,
+ * so an older lock whose PID has no discovery was left by a daemon that exited
+ * uncleanly, and that PID now belongs to another process. Without this check,
+ * every command waits for that process to start a daemon and times out.
+ */
+async function isOwnerLockLive(
+  directory: string,
+  owner: number,
+  lockMtimeMs: number,
+): Promise<boolean> {
+  if (!isProcessRunning(owner)) return false;
+  if (Date.now() - lockMtimeMs < LOCAL_DAEMON_START_TIMEOUT_MS) return true;
+  return (await readLocalDaemonState(directory))?.pid === owner;
+}
+
+/** {@link isOwnerLockLive} for the current owner lock; absent means not live. */
+async function isOwnerLockFileLive(directory: string): Promise<boolean> {
+  const path = join(directory, "local-control-plane.owner");
+  const owner = await readOwnerPid(path);
+  try {
+    return await isOwnerLockLive(directory, owner, (await stat(path)).mtimeMs);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return false;
+    throw error;
   }
 }
 
@@ -376,10 +424,9 @@ async function isStaleProbe(
   probe: "ok" | "refused" | "failed",
 ): Promise<boolean> {
   if (probe === "refused") return true;
-  return (
-    probe === "failed" &&
-    (await probeLocalHealth(daemonBaseUrl(state), 500)) === "other"
-  );
+  if (probe !== "failed") return false;
+  const holder = await probeLocalHealth(daemonBaseUrl(state), 500);
+  return holder === "receiver" || holder === "foreign";
 }
 
 /**
@@ -439,6 +486,45 @@ async function releaseStaleLocalDaemon(
   });
 }
 
+/** The control plane that this process hosts itself, in place of the daemon. */
+let hosted: LocalDaemonState | undefined;
+
+/**
+ * Hold sessions in this command instead of the daemon, until `close`. Every
+ * session request of this process then goes there. Nothing is written to disk,
+ * so other commands can't find them.
+ */
+export async function hostLocalSessions(): Promise<{
+  sessionStore: LocalSessionStore;
+  close: () => Promise<void>;
+}> {
+  const host = "localhost";
+  const token = randomBytes(32).toString("base64url");
+  const port = await findFreePort(host);
+  const { app, sessionStore } = createLocalControlPlane({
+    controlToken: token,
+    host,
+    port,
+  });
+  const { server } = await tryListen(app, port, host, { retries: 0 });
+  // A command that fails before it closes this must still exit.
+  server.unref();
+  hosted = {
+    host,
+    pid: process.pid,
+    port,
+    token,
+    version: LOCAL_DAEMON_PROTOCOL_VERSION,
+  };
+  return {
+    sessionStore,
+    close: async () => {
+      hosted = undefined;
+      await shutdownServer(server);
+    },
+  };
+}
+
 /**
  * Find the running daemon. Discovery stays in place for a live process that
  * may be busy; it is cleared only when it is proven stale.
@@ -446,6 +532,7 @@ async function releaseStaleLocalDaemon(
 async function discoverLocalDaemon(
   waitForResponse = false,
 ): Promise<LocalDaemonState | undefined> {
+  if (hosted) return hosted;
   const directory = getConfigDir();
   const state = await readLocalDaemonState(directory);
   if (!state) return;
@@ -490,7 +577,9 @@ export async function waitForLocalDaemonShutdown(
   const directory = getConfigDir();
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const current = await readLocalDaemonState(directory);
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const owner = await readOwnerPid(
       join(directory, "local-control-plane.owner"),
     );
@@ -498,6 +587,7 @@ export async function waitForLocalDaemonShutdown(
       current?.pid === state.pid && current.token === state.token;
     if ((!ownsState && owner !== state.pid) || !isProcessRunning(state.pid))
       return;
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await sleep(125);
   }
   throw new Error(
@@ -511,25 +601,81 @@ async function waitForLocalDaemon(
   startupError?: () => Error | undefined,
 ): Promise<LocalDaemonState | undefined> {
   while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await sleep(125);
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const state = await discoverLocalDaemon(true);
     if (state) return state;
     const error = startupError?.();
     if (error) {
-      const owner = await readOwnerPid(
-        join(getConfigDir(), "local-control-plane.owner"),
-      );
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
+      const ownerLive = await isOwnerLockFileLive(getConfigDir());
       // A foreground owner can win after our spawn decision but still be binding.
-      if (!isProcessRunning(owner)) throw error;
+      if (!ownerLive) throw error;
     }
   }
+  return undefined;
 }
 
-/** Start the daemon child and wait until its authenticated discovery state is available. */
+/**
+ * Pick a port the OS reports free on `host`. Another process can take it
+ * before the daemon binds it; the daemon then fails with a port-in-use error.
+ */
+function findFreePort(host: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, host, () => {
+      const address = server.address();
+      server.close(() => {
+        if (address && typeof address === "object") resolve(address.port);
+        else
+          reject(new Error("Could not find a free port for the Local daemon."));
+      });
+    });
+  });
+}
+
+/**
+ * The port for a daemon started without `--port`: {@link DEFAULT_PORT}, or a
+ * free port when something that is not a Local daemon holds it, such as an
+ * older Spotlight or a plain `local serve`. Commands find the daemon through
+ * its discovery state, so it needs no fixed port.
+ */
+async function defaultDaemonPort(host: string): Promise<number> {
+  const holder = await probeLocalHealth(
+    formatLocalServerUrl(host, DEFAULT_PORT),
+    500,
+  );
+  if (
+    holder !== "foreign" &&
+    holder !== "receiver" &&
+    holder !== "unresponsive"
+  ) {
+    return DEFAULT_PORT;
+  }
+  const port = await findFreePort(host);
+  logger.info(
+    `Port ${DEFAULT_PORT} is held by another process, so the Local daemon listens on port ${port} instead.`,
+  );
+  return port;
+}
+
+/**
+ * Start the daemon child and wait until its authenticated discovery state is
+ * available.
+ *
+ * Without a `port`, the daemon starts on {@link defaultDaemonPort}. An
+ * explicit `port` that another server holds fails.
+ */
 export async function ensureLocalDaemon({
   host = "localhost",
-  port = DEFAULT_PORT,
-}: { host?: string; port?: number } = {}): Promise<LocalDaemonState> {
+  port,
+}: {
+  host?: string | undefined;
+  /** The port the user chose with `--port`; omitted when they chose none. */
+  port?: number | undefined;
+} = {}): Promise<LocalDaemonState> {
   if (!isLoopbackHost(host))
     throw new Error("The Local control-plane host must be loopback-only.");
   if (port === 0)
@@ -569,23 +715,27 @@ export async function ensureLocalDaemon({
       return runningAfterLock;
     }
     let startupError: Error | undefined;
-    const owner = await readOwnerPid(
-      join(directory, "local-control-plane.owner"),
-    );
-    if (!isProcessRunning(owner)) {
+    if (!(await isOwnerLockFileLive(directory))) {
       // A daemon child would only wait out the listener retries behind a
       // server that is not a Local daemon. A Local daemon there may be a
       // foreground owner still publishing discovery, so startup waits for it.
-      if (
-        (await probeLocalHealth(formatLocalServerUrl(host, port), 500)) ===
-        "other"
-      ) {
-        throw portInUseError(
-          port,
-          `another server, such as a foreground '${sentry`local serve`}'`,
+      const daemonPort = port ?? (await defaultDaemonPort(host));
+      if (port !== undefined) {
+        const holder = await probeLocalHealth(
+          formatLocalServerUrl(host, port),
+          500,
         );
+        if (holder === "foreign") throw portInUseError(port);
+        if (holder === "receiver") {
+          // A plain receiver answers /health like Spotlight's sidecar does, so
+          // the probe cannot tell `local serve` from `local run`; name both.
+          throw portInUseError(
+            port,
+            `another server, such as '${sentry`local serve`}' or '${sentry`local run`}' with this --port`,
+          );
+        }
       }
-      child = spawn(process.execPath, buildLocalDaemonArgs(host, port), {
+      child = spawn(process.execPath, buildLocalDaemonArgs(host, daemonPort), {
         detached: true,
         env: process.env,
         stdio: "ignore",
@@ -602,9 +752,9 @@ export async function ensureLocalDaemon({
         const hostFlag = host === "localhost" ? "" : ` --host ${host}`;
         startupError =
           code === EXIT.VALIDATION
-            ? portInUseError(port)
+            ? portInUseError(daemonPort)
             : new CliError(
-                `Local daemon exited before startup (status ${code ?? signal}). Run '${sentry`local daemon start --foreground${hostFlag} --port ${port}`}' to see why.`,
+                `Local daemon exited before startup (status ${code ?? signal}). Run '${sentry`local daemon start --foreground${hostFlag} --port ${daemonPort}`}' to see why.`,
               );
       });
       child.unref();
@@ -628,13 +778,17 @@ export async function ensureLocalDaemon({
   }
 }
 
-/** Run the daemon until an explicit control-plane stop request or process signal arrives. */
+/**
+ * Run the daemon until an explicit control-plane stop request or process
+ * signal arrives. Without a `port`, it listens on {@link defaultDaemonPort}.
+ */
 export async function runLocalDaemonForeground({
   host = "localhost",
-  port = DEFAULT_PORT,
+  port,
 }: {
   host?: string;
-  port?: number;
+  /** The port the user chose with `--port`; omitted when they chose none. */
+  port?: number | undefined;
 } = {}): Promise<void> {
   if (!isLoopbackHost(host)) {
     throw new Error("The Local control-plane host must be loopback-only.");
@@ -654,6 +808,7 @@ export async function runLocalDaemonForeground({
     }
   };
   try {
+    const listenPort = port ?? (await defaultDaemonPort(host));
     const token = randomBytes(32).toString("base64url");
     let stop: (() => void) | undefined;
     const stopRequested = new Promise<void>((resolve) => {
@@ -662,12 +817,12 @@ export async function runLocalDaemonForeground({
     const controlPlane = createLocalControlPlane({
       controlToken: token,
       host,
-      port,
+      port: listenPort,
       onStop: () => stop?.(),
       // For shell completion, which cannot ask the daemon
       sessionStore: createLocalSessionStore({ onChange: snapshotSessions }),
     });
-    listening = await tryListen(controlPlane.app, port, host);
+    listening = await tryListen(controlPlane.app, listenPort, host);
     const state: LocalDaemonState = {
       host,
       pid: process.pid,
@@ -755,7 +910,7 @@ export function requestLocalDaemon(
   });
 }
 
-/** Create a session and return its separate ingestion and read capabilities. */
+/** Create a session and return its ingest and stream URLs. */
 export async function createLocalDaemonSession({
   clientId,
   cwd,
@@ -763,17 +918,24 @@ export async function createLocalDaemonSession({
   label,
   port,
   maxEnvelopes,
+  reuse,
 }: {
   readonly clientId?: string;
-  readonly maxEnvelopes?: number;
+  readonly maxEnvelopes?: number | undefined;
   readonly cwd: string;
-  readonly host?: string;
+  readonly host?: string | undefined;
   readonly label: string;
-  readonly port?: number;
+  /** The port the user chose with `--port`; see {@link ensureLocalDaemon}. */
+  readonly port?: number | undefined;
+  /**
+   * Join the open session with this label instead of creating another; give
+   * it back with {@link releaseLocalDaemonSession}.
+   */
+  readonly reuse?: boolean;
 }): Promise<LocalDaemonSession> {
   const state = await ensureLocalDaemon({ host, port });
   const response = await requestLocalDaemon(state, "/sessions", {
-    body: JSON.stringify({ clientId, cwd, label, maxEnvelopes }),
+    body: JSON.stringify({ clientId, cwd, label, maxEnvelopes, reuse }),
     headers: { "Content-Type": "application/json" },
     method: "POST",
   });
@@ -800,4 +962,112 @@ export async function retainLocalDaemonSession(
       method: "POST",
     },
   );
+}
+
+/**
+ * Warn that `--max-envelopes` was ignored because the command joined a
+ * session that was already open, and say how to change its limit.
+ */
+export function warnMaxEnvelopesIgnoredOnJoin(
+  session: Pick<LocalDaemonSession, "id" | "reused">,
+  maxEnvelopes: number | undefined,
+): void {
+  if (!session.reused || maxEnvelopes === undefined) {
+    return;
+  }
+  logger.warn(
+    `--max-envelopes doesn't change a session that is already open. Use ${sentry`local session retention ${session.id} --max-envelopes ${String(maxEnvelopes)}`}.`,
+  );
+}
+
+/**
+ * The stream URL a run tails a joined session through. It names the run's
+ * lease, so the daemon releases the lease when this connection ends, even when
+ * the run is killed before it can call {@link releaseLocalDaemonSession}.
+ */
+export function leasedStreamUrl(session: LocalDaemonSession): string {
+  if (!session.leaseId) {
+    return session.streamUrl;
+  }
+  const url = new URL(session.streamUrl);
+  url.searchParams.set("lease", session.leaseId);
+  return url.href;
+}
+
+/**
+ * Give back a session joined with `reuse`. The daemon closes it once no run
+ * holds it, unless it was created on its own; with `discardIfEmpty` a session
+ * that closes without telemetry is removed. Daemons without leases close the
+ * session instead.
+ */
+export async function releaseLocalDaemonSession(
+  session: Pick<LocalDaemonSession, "id" | "leaseId">,
+  { discardIfEmpty = false }: { discardIfEmpty?: boolean } = {},
+): Promise<void> {
+  const state = await getRunningLocalDaemon();
+  if (!state) {
+    return;
+  }
+  if (!session.leaseId) {
+    await retainLocalDaemonSession(session.id);
+    return;
+  }
+  const response = await requestLocalDaemon(
+    state,
+    `/sessions/${encodeURIComponent(session.id)}/release`,
+    {
+      body: JSON.stringify({ leaseId: session.leaseId, discardIfEmpty }),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+    },
+  );
+  await response.body?.cancel();
+}
+
+/**
+ * Where one process of a run sends: its own URL and DSN under the session's,
+ * so the daemon knows which process sent what. The session's own from a daemon
+ * that takes no process URLs.
+ */
+export function processSessionUrls(
+  session: Pick<LocalDaemonSession, "ingestUrl" | "dsn" | "processUrls">,
+  name: string,
+): { ingestUrl: string; dsn: string | undefined } {
+  if (!session.processUrls) {
+    return { ingestUrl: session.ingestUrl, dsn: session.dsn };
+  }
+  const suffix = `/process/${encodeURIComponent(name)}`;
+  return {
+    ingestUrl: `${session.ingestUrl}${suffix}`,
+    // A session DSN ends with its project ID, `/stream/<id>/0`.
+    dsn: session.dsn?.replace(/\/0$/, `${suffix}/0`),
+  };
+}
+
+/**
+ * Tell the daemon what the processes of this run are doing, so
+ * `local session restart` can find them. `unsupported` is a daemon from
+ * before `local session restart` (HTTP 404), and `unavailable` a run with no lease or
+ * a request that failed otherwise.
+ */
+export async function reportLocalDaemonProcesses(
+  session: Pick<LocalDaemonSession, "id" | "leaseId">,
+  processes: readonly LocalProcess[],
+): Promise<"reported" | "unsupported" | "unavailable"> {
+  const state = await getRunningLocalDaemon();
+  if (!(state && session.leaseId)) {
+    return "unavailable";
+  }
+  const response = await requestLocalDaemon(
+    state,
+    `/sessions/${encodeURIComponent(session.id)}/processes`,
+    {
+      body: JSON.stringify({ leaseId: session.leaseId, processes }),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+    },
+  );
+  await response.body?.cancel();
+  if (response.ok) return "reported";
+  return response.status === 404 ? "unsupported" : "unavailable";
 }

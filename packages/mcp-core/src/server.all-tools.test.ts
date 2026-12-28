@@ -1,9 +1,11 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { mswServer } from "@sentry/mcp-server-mocks";
+import { HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { buildServer } from "./server";
 import { MAX_SERVER_INSTRUCTIONS_LENGTH } from "./server-instructions";
-import type { Skill } from "./skills";
+import type { Access } from "./access";
 import { getStructuredContent } from "./test-utils/structured-content";
 import tools from "./tools/index";
 import { EXPOSE_ALL_TOOLS } from "./tools/exposure";
@@ -15,7 +17,7 @@ vi.mock("@sentry/core/server", () => ({
   wrapMcpServerWithSentry: vi.fn((server) => server),
 }));
 
-const ALL_SKILLS = new Set<Skill>([
+const ALL_ACCESS = new Set<Access>([
   "inspect",
   "triage",
   "project-management",
@@ -25,7 +27,7 @@ const ALL_SKILLS = new Set<Skill>([
 function getContext(overrides: Partial<ServerContext> = {}): ServerContext {
   return {
     accessToken: "test-token",
-    grantedSkills: ALL_SKILLS,
+    grantedAccess: ALL_ACCESS,
     constraints: { organizationSlug: null, projectSlug: null },
     sentryHost: "sentry.io",
     ...overrides,
@@ -78,8 +80,10 @@ function findArraysWithoutItemSchema(
   }
 
   const record = schema as Record<string, unknown>;
-  const types = Array.isArray(record.type) ? record.type : [record.type];
-  const items = record.items;
+  const types = Array.isArray(record["type"])
+    ? record["type"]
+    : [record["type"]];
+  const items = record["items"];
   const violations =
     types.includes("array") &&
     (!items || typeof items !== "object" || Array.isArray(items))
@@ -94,16 +98,35 @@ function findArraysWithoutItemSchema(
   ];
 }
 
+/** Paths of nodes that list `additionalProperties: false`. */
+function findClosedObjects(schema: unknown, path: string[] = []): string[] {
+  if (!schema || typeof schema !== "object") {
+    return [];
+  }
+  const entries = Object.entries(schema);
+  const closed =
+    !Array.isArray(schema) &&
+    (schema as Record<string, unknown>)["additionalProperties"] === false
+      ? [path.join(".") || "(root)"]
+      : [];
+  return [
+    ...closed,
+    ...entries.flatMap(([key, value]) =>
+      findClosedObjects(value, [...path, key]),
+    ),
+  ];
+}
+
 // server.test.ts covers the gateway surface used when the flag is off.
 describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
-  it("lists every skill-granted tool and drops the catalog gateway", async () => {
+  it("lists every access-granted tool and drops the catalog gateway", async () => {
     const toolNames = await listToolNames(getContext());
 
     const expected = Object.values(tools)
       .filter(
         (tool) =>
           isToolVisibleInMode(tool, false) &&
-          tool.skills.some((skill) => ALL_SKILLS.has(skill)) &&
+          tool.access.some((access) => ALL_ACCESS.has(access)) &&
           tool.name !== "search_sentry_tools" &&
           tool.name !== "execute_sentry_tool" &&
           !tool.deprecated &&
@@ -154,6 +177,27 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     },
   );
 
+  // A client validates results against the tools/list it cached, so a closed
+  // object breaks it as soon as a later deploy adds a field (#2293).
+  it.each([false, true])(
+    "lists output schemas with open objects (experimentalMode=%s)",
+    async (experimentalMode) => {
+      const listed = await withClient(
+        getContext(),
+        async (client) => (await client.listTools()).tools,
+        experimentalMode,
+      );
+
+      expect(listed.some((tool) => tool.outputSchema)).toBe(true);
+      const violations = listed.flatMap((tool) =>
+        findClosedObjects(tool.outputSchema).map(
+          (path) => `${tool.name}: ${path}`,
+        ),
+      );
+      expect(violations).toEqual([]);
+    },
+  );
+
   it("lists the replacements of deprecated tools instead of the tools", async () => {
     const toolNames = await listToolNames(getContext());
     const deprecatedTools = Object.values(tools).filter(
@@ -182,10 +226,13 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
       MAX_SERVER_INSTRUCTIONS_LENGTH,
     );
     expect(instructions).toMatchInlineSnapshot(`
-      "Use Sentry tools for questions about the user's production apps or Sentry account: errors, crashes, issues, stack traces, traces, spans, slow requests, logs, metrics, replays, profiles, releases, monitors, alert rules, and Sentry SDK setup and docs.
-      - For a Sentry URL or an issue, event, trace, or replay ID, call get_sentry_resource first.
-      - Do not look up the organization first; tools default to it when the user has one. Read \`org/project\` notation as the organization and project slugs. If a tool asks for organizationSlug, call find_organizations and pass the slug and regionUrl it returns.
-      - search_issues finds grouped problems ("what's broken", "top issues"); search_errors, search_logs, search_traces, search_metrics, search_profiles, search_replays find individual events, counts, and aggregates."
+      "Use Sentry tools for the user's production apps (errors, crashes, issues, traces, slow requests, logs, metrics, replays, profiles, releases, monitors, alerts), their Sentry account, and adding Sentry or error monitoring to an app.
+      - User is new, unsure what to do, or getting empty results: call find_projects. No projects: offer to set up their app. Has projects: offer to review top issues with search_issues.
+      - App setup: reuse the app's project (find_dsns) or offer to create one (create_project), install the SDK per search_docs, then confirm a test error with search_errors. No code access: give the user the steps.
+      - Set up errors, tracing, and logs together unless told otherwise; each has its own included quota.
+      - Sentry URL, or issue, event, trace, or replay ID: call get_sentry_resource first.
+      - Don't look up the org first; tools default to the user's only org. If a tool asks for one, call find_organizations. \`org/project\` means org and project slugs.
+      - search_issues finds grouped problems ("what's broken"); search_errors, search_logs, search_traces, search_metrics, search_profiles, and search_replays find events, counts, and aggregates."
     `);
   });
 
@@ -211,12 +258,15 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     });
   });
 
-  it("still gates tools by granted skills", async () => {
+  it("still gates tools by granted access", async () => {
     const toolNames = await listToolNames(
-      getContext({ grantedSkills: new Set<Skill>(["inspect"]) }),
+      getContext({ grantedAccess: new Set<Access>(["inspect"]) }),
     );
 
     expect(toolNames).toContain("get_issue_details");
+    expect(toolNames).toContain("get_explore_saved_query");
+    expect(toolNames).not.toContain("create_explore_saved_query");
+    expect(toolNames).not.toContain("update_explore_saved_query");
     expect(toolNames).not.toContain("create_project");
     expect(toolNames).not.toContain("update_issue");
     expect(toolNames).not.toContain("search_sentry_tools");
@@ -225,7 +275,7 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
 
   it("calls a formerly catalog-only tool directly", async () => {
     const result = await withClient(
-      getContext({ grantedSkills: new Set<Skill>(["inspect"]) }),
+      getContext({ grantedAccess: new Set<Access>(["inspect"]) }),
       (client) => client.callTool({ name: "whoami", arguments: {} }),
     );
 
@@ -233,6 +283,327 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     expect(getStructuredContent<{ user: { id: string } }>(result).user.id).toBe(
       "123456",
     );
+  });
+
+  it.each([
+    ["search_errors", "count()"],
+    ["search_logs", "count()"],
+    ["search_traces", "count()"],
+    ["search_metrics", "sum(value,checkout.requests,counter,none)"],
+  ])("rejects a top-level interval for %s", async (name, yAxis) => {
+    const intervals: (string | null)[] = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events-timeseries/",
+        ({ request }) => {
+          intervals.push(new URL(request.url).searchParams.get("interval"));
+          return HttpResponse.json({ timeSeries: [] });
+        },
+      ),
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events-dropped/",
+        ({ request }) =>
+          HttpResponse.json({
+            meta: {
+              dataset: new URL(request.url).searchParams.get("dataset"),
+              start: 0,
+              end: 3_600_000,
+              interval: 3_600_000,
+            },
+            droppedEvents: [],
+            acceptedEvents: [],
+          }),
+      ),
+    );
+
+    await withClient(getContext(), async (client) => {
+      const timeSeries = { axes: [{ yAxis }] };
+      const args = { organizationSlug: "test-org", period: "24h", timeSeries };
+      const invalid = await client.callTool({
+        name,
+        arguments: { ...args, interval: "1h" },
+      });
+      expect(invalid.isError).toBe(true);
+      expect(invalid.content).toContainEqual({
+        type: "text",
+        text: expect.stringContaining("timeSeries.interval"),
+      });
+      expect(intervals).toEqual([]);
+
+      const valid = await client.callTool({
+        name,
+        arguments: { ...args, timeSeries: { ...timeSeries, interval: "1h" } },
+      });
+      expect(valid.isError).toBeFalsy();
+      expect(intervals).toEqual(["1h"]);
+    });
+  });
+
+  it("advertises transformed traces and returns a transformed series", async () => {
+    const org = "test-org";
+    const yAxis = "avg(span.duration)";
+    const interval = 3_600_000;
+    const timestamp = Date.UTC(2025, 0, 15);
+    mswServer.use(
+      http.get(
+        `https://sentry.io/api/0/organizations/${org}/events-timeseries/`,
+        () =>
+          HttpResponse.json({
+            timeSeries: [
+              {
+                yAxis,
+                meta: { interval, valueUnit: "millisecond" },
+                values: [
+                  {
+                    timestamp,
+                    value: 7,
+                    incomplete: false,
+                    filled: true,
+                    smoothed: false,
+                  },
+                ],
+              },
+            ],
+          }),
+      ),
+      http.get(
+        `https://sentry.io/api/0/organizations/${org}/events-dropped/`,
+        () =>
+          HttpResponse.json({
+            meta: {
+              dataset: "spans",
+              start: timestamp,
+              end: timestamp + interval,
+              interval,
+            },
+            droppedEvents: [],
+            acceptedEvents: [],
+          }),
+      ),
+    );
+
+    const result = await withClient(getContext(), async (client) => {
+      const { tools: listed } = await client.listTools();
+      const traces = listed.find((tool) => tool.name === "search_traces");
+      expect(traces?.inputSchema).toMatchObject({
+        properties: {
+          timeSeries: {
+            properties: {
+              axes: {
+                items: {
+                  properties: {
+                    yAxis: {
+                      description:
+                        expect.stringContaining("p95(span.duration)"),
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      return await client.callTool({
+        name: "search_traces",
+        arguments: {
+          organizationSlug: org,
+          period: "24h",
+          timeSeries: { axes: [{ yAxis, transformations: ["fill(locf)"] }] },
+        },
+      });
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchInlineSnapshot(`
+      {
+        "executedSearch": {
+          "dataset": "spans",
+          "fields": [
+            "avg(span.duration)",
+          ],
+          "query": "",
+          "sort": null,
+          "timeRange": {
+            "end": null,
+            "start": null,
+            "statsPeriod": "24h",
+          },
+        },
+        "notes": [],
+        "presentationHint": "Please tell the user this dashboard link is available if they want to open the results in Sentry.",
+        "query": "",
+        "resultType": "timeSeries",
+        "results": [],
+        "suggestedActions": [],
+        "timeSeries": {
+          "ingestion": null,
+          "requestedInterval": null,
+          "series": [
+            {
+              "bucketCount": 1,
+              "buckets": [
+                {
+                  "filled": true,
+                  "incomplete": false,
+                  "lowConfidence": false,
+                  "smoothed": false,
+                  "time": "2025-01-15T00:00:00.000Z",
+                  "value": 7,
+                },
+              ],
+              "intervalMs": 3600000,
+              "lowConfidenceBucketCount": 0,
+              "maximumBucket": {
+                "derivedFromTransformedValues": true,
+                "lowConfidence": false,
+                "time": "2025-01-15T00:00:00.000Z",
+                "value": 7,
+              },
+              "transformations": [
+                "fill(locf)",
+              ],
+              "valueUnit": "millisecond",
+              "yAxis": "avg(span.duration)",
+            },
+          ],
+        },
+        "url": "https://test-org.sentry.io/explore/traces/?query=&project=-1&aggregateField=%7B%22yAxes%22%3A%5B%22avg%28span.duration%29%22%5D%2C%22transformations%22%3A%5B%22fill%28locf%29%22%5D%7D&mode=aggregate&aggregateSort=-avg%28span.duration%29&statsPeriod=24h&interval=1h&table=span",
+      }
+    `);
+  });
+
+  it("advertises the metric identity format and returns a transformed series", async () => {
+    const org = "test-org";
+    const yAxis = "sum(value,requests,counter,none)";
+    const interval = 3_600_000;
+    const timestamp = Date.UTC(2025, 0, 15);
+    mswServer.use(
+      http.get(
+        `https://sentry.io/api/0/organizations/${org}/events-timeseries/`,
+        () =>
+          HttpResponse.json({
+            timeSeries: [
+              {
+                yAxis,
+                meta: { interval },
+                values: [
+                  {
+                    timestamp,
+                    value: 7,
+                    incomplete: false,
+                    filled: true,
+                    smoothed: false,
+                  },
+                ],
+              },
+            ],
+          }),
+      ),
+      http.get(
+        `https://sentry.io/api/0/organizations/${org}/events-dropped/`,
+        () =>
+          HttpResponse.json({
+            meta: {
+              dataset: "tracemetrics",
+              start: timestamp,
+              end: timestamp + interval,
+              interval,
+            },
+            droppedEvents: [],
+            acceptedEvents: [],
+          }),
+      ),
+    );
+
+    const result = await withClient(getContext(), async (client) => {
+      const { tools: listed } = await client.listTools();
+      const metrics = listed.find((tool) => tool.name === "search_metrics");
+      expect(metrics?.inputSchema).toMatchObject({
+        properties: {
+          timeSeries: {
+            properties: {
+              axes: {
+                items: {
+                  properties: {
+                    yAxis: {
+                      description: expect.stringContaining(
+                        "sum(value,request.count,counter,none)",
+                      ),
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      return await client.callTool({
+        name: "search_metrics",
+        arguments: {
+          organizationSlug: org,
+          period: "24h",
+          timeSeries: { axes: [{ yAxis, transformations: ["fill(locf)"] }] },
+        },
+      });
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchInlineSnapshot(`
+      {
+        "executedSearch": {
+          "dataset": "metrics",
+          "fields": [
+            "sum(value,requests,counter,none)",
+          ],
+          "query": "",
+          "sort": null,
+          "timeRange": {
+            "end": null,
+            "start": null,
+            "statsPeriod": "24h",
+          },
+        },
+        "notes": [],
+        "presentationHint": "Please tell the user this dashboard link is available if they want to open the results in Sentry.",
+        "query": "",
+        "resultType": "timeSeries",
+        "results": [],
+        "suggestedActions": [],
+        "timeSeries": {
+          "ingestion": null,
+          "requestedInterval": null,
+          "series": [
+            {
+              "bucketCount": 1,
+              "buckets": [
+                {
+                  "filled": true,
+                  "incomplete": false,
+                  "lowConfidence": false,
+                  "smoothed": false,
+                  "time": "2025-01-15T00:00:00.000Z",
+                  "value": 7,
+                },
+              ],
+              "intervalMs": 3600000,
+              "lowConfidenceBucketCount": 0,
+              "maximumBucket": {
+                "derivedFromTransformedValues": true,
+                "lowConfidence": false,
+                "time": "2025-01-15T00:00:00.000Z",
+                "value": 7,
+              },
+              "transformations": [
+                "fill(locf)",
+              ],
+              "valueUnit": null,
+              "yAxis": "sum(value,requests,counter,none)",
+            },
+          ],
+        },
+        "url": "https://test-org.sentry.io/explore/metrics/?project=-1&statsPeriod=24h&interval=1h&metric=%7B%22metric%22%3A%7B%22name%22%3A%22requests%22%2C%22type%22%3A%22counter%22%2C%22unit%22%3A%22none%22%7D%2C%22query%22%3A%22%22%2C%22aggregateFields%22%3A%5B%7B%22yAxes%22%3A%5B%22sum%28value%2Crequests%2Ccounter%2Cnone%29%22%5D%2C%22transformations%22%3A%5B%22fill%28locf%29%22%5D%7D%5D%2C%22aggregateSortBys%22%3A%5B%5D%2C%22mode%22%3A%22aggregate%22%7D",
+      }
+    `);
   });
 
   it("tells clients that the gateway tools were removed", async () => {
@@ -260,5 +631,76 @@ it("keeps the SDK's not-found error for other unknown tools", async () => {
   expect(error).toMatchObject({
     code: -32602,
     message: "MCP error -32602: Tool not_a_sentry_tool not found",
+  });
+});
+
+describe("get_transaction_profile", () => {
+  const profileArguments = {
+    organizationSlug: "sentry-mcp-evals",
+    projectSlugOrId: "cloudflare-mcp",
+    transactionName: "/api/users",
+  };
+
+  async function callProfileTool(name: string, args: Record<string, unknown>) {
+    return await withClient(getContext(), (client) =>
+      client.callTool({ name, arguments: args }),
+    );
+  }
+
+  it("is listed without its old name, which OpenAI hosts call with no arguments", async () => {
+    const toolNames = await listToolNames(getContext());
+
+    expect(toolNames).toContain("get_transaction_profile");
+    expect(toolNames).not.toContain("get_profile");
+  });
+
+  it("returns the same result under its old name", async () => {
+    const result = await callProfileTool(
+      "get_transaction_profile",
+      profileArguments,
+    );
+
+    expect(result.isError).toBeFalsy();
+    expect(getStructuredContent(result)).toMatchObject({
+      transactionName: "/api/users",
+      period: "7d",
+      hasCurrentData: true,
+    });
+    expect(await callProfileTool("get_profile", profileArguments)).toEqual(
+      result,
+    );
+  });
+
+  it.each([
+    ["get_profile", {}],
+    ["get_transaction_profile", {}],
+    ["get_transaction_profile", { ...profileArguments, transactionName: null }],
+    ["get_transaction_profile", { ...profileArguments, transactionName: " " }],
+  ])("%s says what to pass for transactionName in %j", async (name, args) => {
+    const result = await callProfileTool(name, args);
+
+    expect(result).toMatchObject({
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: "Input validation error: Invalid arguments for tool get_transaction_profile: transactionName: Pass the exact transaction name, such as `/api/users`. Find profiled transactions with search_profiles.",
+        },
+      ],
+    });
+  });
+
+  it("keeps the old name unknown when the session has no profile tool", async () => {
+    const error = await withClient(
+      getContext(),
+      (client) =>
+        client.callTool({ name: "get_profile", arguments: profileArguments }),
+      true,
+    ).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({
+      code: -32602,
+      message: "MCP error -32602: Tool get_profile not found",
+    });
   });
 });

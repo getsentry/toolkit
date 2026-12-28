@@ -29,7 +29,7 @@ import {
 import * as Sentry from "@sentry/node";
 import { type GenericSchema, safeParse } from "valibot";
 
-import { extractRequiredScopes, SENTRY_SCOPES } from "../api-scope.js";
+import { extractRequiredScopes, leastPrivilegedScope } from "../api-scope.js";
 import { getUrlLoginCommand, sentry } from "../app-identity.js";
 import {
   type CredentialContext,
@@ -58,9 +58,10 @@ import {
 } from "../sentry-client.js";
 import { getSdkClientConfig } from "../sentry-sdk-client.js";
 import { isSentrySaasUrl } from "../sentry-urls.js";
-import { OAUTH_SCOPES } from "../oauth.js";
+import { loginWithScopesCommand, OAUTH_SCOPES } from "../oauth.js";
 import { parseSntrysClaim } from "../token-claims.js";
 import { classifySentryToken } from "../token-type.js";
+import { omitUndefined } from "../omit-undefined.js";
 
 /** User-facing detail for a 401/403, and the reason to record for it. */
 type EnrichedDetail = {
@@ -141,9 +142,8 @@ function acceptedScopeLines(acceptedScopes: string[]): string[] {
   // even when an env var also holds a token.
   const credential = getCredentialContext();
   if (credential?.refreshable) {
-    // `auth refresh --scope` grants exactly the listed scopes, so never name
-    // one scope alone: that would take the rest of the login's access away.
-    // Same rule as the elevation in `scope-recovery.ts`.
+    // Same rule as the elevation in `scope-recovery.ts`: never name one scope
+    // alone (see `loginWithScopesCommand`).
     const lines = [
       `Your login lacks the scope this request needs. Any one of these works: ${scopeList}.`,
     ];
@@ -153,13 +153,10 @@ function acceptedScopeLines(acceptedScopes: string[]): string[] {
       );
       return lines;
     }
-    // Sentry lists accepted scopes alphabetically, so `admin` comes before
-    // `write`. SENTRY_SCOPES orders each namespace read, write, admin, so its
-    // first match is the least privileged scope `auth refresh` accepts.
-    const extra = SENTRY_SCOPES.find((s) => acceptedScopes.includes(s));
+    const extra = leastPrivilegedScope(acceptedScopes);
     if (extra) {
       lines.push(
-        `Log in again with the default scopes plus ${extra}: ${sentry`auth refresh --scope ${[...OAUTH_SCOPES, extra].join(",")}`}`,
+        `Log in again with the default scopes plus ${extra}: ${loginWithScopesCommand([extra])}`,
       );
     }
     return lines;
@@ -180,6 +177,28 @@ function acceptedScopeLines(acceptedScopes: string[]): string[] {
     "Check token scopes at: https://sentry.io/settings/account/api/auth-tokens/",
   );
   return lines;
+}
+
+/**
+ * Scope guidance for a raw 403 response, which `sentry api` shows next to the
+ * server's body. Names the scopes the endpoint accepts when the response has
+ * an `insufficient_scope` challenge; otherwise points at the token's own
+ * scopes, since a 403 without one can also be a role or org policy.
+ */
+export function rawForbiddenHint(
+  status: number,
+  headers: Headers,
+): string | undefined {
+  if (status !== 403) {
+    return;
+  }
+  const acceptedScopes = parseInsufficientScopeChallenge(
+    headers.get("www-authenticate"),
+  );
+  if (acceptedScopes.length > 0) {
+    return acceptedScopeLines(acceptedScopes).join("\n  ");
+  }
+  return `The server named no missing scope. Run '${sentry`auth status`}' to see the scopes your token has.`;
 }
 
 /**
@@ -413,6 +432,8 @@ export type ApiRequestOptions<T = unknown> = {
    * dedupes (see `idempotent` in sentry-client.ts).
    */
   idempotent?: boolean;
+  /** Aborts the request, including its retries */
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -435,7 +456,7 @@ const SEER_DENIAL_REASONS: Record<
  * `invalid_function_argument`).
  */
 function readErrorFields(body: unknown): {
-  code?: string;
+  code?: string | undefined;
   denialReason?: ApiDenialReason;
   functionArgument?: FunctionArgument;
 } {
@@ -443,27 +464,27 @@ function readErrorFields(body: unknown): {
     return {};
   }
   const fields = body as Record<string, unknown>;
-  const code = typeof fields.code === "string" ? fields.code : undefined;
+  const code = typeof fields["code"] === "string" ? fields["code"] : undefined;
   // Leave the key out otherwise, so it can't clear the 401/403 denial reason.
   const seerDenialReason = lookupKnownKey(
     SEER_DENIAL_REASONS,
-    fields.denialReason,
+    fields["denialReason"],
   );
   const denialReason: { denialReason?: ApiDenialReason } = seerDenialReason
     ? { denialReason: seerDenialReason }
     : {};
   if (
-    typeof fields.function !== "string" ||
-    typeof fields.argument !== "string"
+    typeof fields["function"] !== "string" ||
+    typeof fields["argument"] !== "string"
   ) {
     return { code, ...denialReason };
   }
   const functionArgument: FunctionArgument = {
-    function: fields.function,
-    argument: fields.argument,
+    function: fields["function"],
+    argument: fields["argument"],
   };
-  if (typeof fields.hint === "string") {
-    functionArgument.hint = fields.hint;
+  if (typeof fields["hint"] === "string") {
+    functionArgument.hint = fields["hint"];
   }
   return { code, ...denialReason, functionArgument };
 }
@@ -520,7 +541,9 @@ function findNetworkCause(
  */
 function describeUrlSource(): string {
   if (getConfiguredSentryUrl()) {
-    const urlVar = getEnv().SENTRY_HOST?.trim() ? "SENTRY_HOST" : "SENTRY_URL";
+    const urlVar = getEnv()["SENTRY_HOST"]?.trim()
+      ? "SENTRY_HOST"
+      : "SENTRY_URL";
     return `This URL comes from ${urlVar}. If it is not your Sentry server, set ${urlVar} to the right URL.`;
   }
   return `This URL comes from your login. To use another server, run: ${getUrlLoginCommand()} <url>`;
@@ -596,14 +619,19 @@ export function throwApiError(
     : stringifyUnknown(error);
 
   const enriched = enrichDetail(response, detail, hasUsableDetail);
+  // SDK calls pass no endpoint, so take it from the response URL. Without it,
+  // the `cli_error.api_endpoint` grouping tag is missing and failures from
+  // different endpoints with the same status share one issue (CLI-5W8).
+  const endpoint = response.url ? new URL(response.url).pathname : undefined;
   throw new ApiError(
-    `${context}: ${status} ${response.statusText ?? "Unknown"}`,
+    `${context}: ${status} ${response.statusText}`,
     status,
     enriched.detail,
-    undefined,
+    endpoint,
     {
       enriched403: status === 403,
       denialReason: enriched.denialReason,
+      reason: hasUsableDetail ? detail : undefined,
       ...readErrorFields(error),
     },
   );
@@ -770,7 +798,7 @@ export function getOrgSdkConfig(
  */
 export const MAX_PAGINATION_PAGES = Math.max(
   1,
-  Number(getEnv().SENTRY_MAX_PAGINATION_PAGES) || 50,
+  Number(getEnv()["SENTRY_MAX_PAGINATION_PAGES"]) || 50,
 );
 
 /**
@@ -811,6 +839,19 @@ export type PaginatedResponse<T> = {
 };
 
 /**
+ * Build a {@link PaginatedResponse}, leaving `nextCursor` out on the last page.
+ *
+ * @param data - The page's data
+ * @param nextCursor - Cursor for the next page, if any
+ */
+export function paginatedResponse<T>(
+  data: T,
+  nextCursor: string | undefined,
+): PaginatedResponse<T> {
+  return nextCursor === undefined ? { data } : { data, nextCursor };
+}
+
+/**
  * Auto-paginate across multiple API pages, accumulating results up to `limit`.
  *
  * Calls `fetchPage` repeatedly until enough rows are collected or pages are
@@ -840,6 +881,7 @@ export async function autoPaginate<T>(
   let cursor: string | undefined = initialCursor;
 
   for (let page = 0; page < MAX_PAGINATION_PAGES; page += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const result = await fetchPage(cursor);
     allRows.push(...result.data);
 
@@ -848,7 +890,7 @@ export async function autoPaginate<T>(
       if (allRows.length > limit) {
         return { data: allRows.slice(0, limit) };
       }
-      return { data: allRows, nextCursor: result.nextCursor };
+      return paginatedResponse(allRows, result.nextCursor);
     }
 
     cursor = result.nextCursor;
@@ -866,7 +908,7 @@ export async function autoPaginate<T>(
  * Fetch up to `limit` rows and a cursor that resumes after the last one.
  *
  * This is the only supported way to build a limit-bounded list; the
- * `sentry-cli/no-manual-pagination` lint rule rejects hand-written loops
+ * `toolkit/no-manual-pagination` lint rule rejects hand-written loops
  * (#1458, #1608). Page sizing and resume-safe cursors live in
  * `@sentry/api/client`, shared with the MCP; this wrapper sets
  * the CLI's page cap and default limit and logs the CLI's warnings.
@@ -880,7 +922,7 @@ export async function autoPaginate<T>(
  * @returns Up to `limit` items with optional nextCursor
  */
 export async function paginate<T>(
-  options: { limit?: number; cursor?: string },
+  options: { limit?: number | undefined; cursor?: string | undefined },
   fetchPage: (
     perPage: number,
     cursor: string | undefined,
@@ -888,12 +930,12 @@ export async function paginate<T>(
   defaultLimit = 10,
 ): Promise<PaginatedResponse<T[]>> {
   const { data, nextCursor, stoppedAtPageCap } = await paginateFrom(
-    {
+    omitUndefined({
       limit: options.limit ?? defaultLimit,
       cursor: options.cursor,
       maxPages: MAX_PAGINATION_PAGES,
-      warn: (message) => logger.warn(message),
-    },
+      warn: (message: string) => logger.warn(message),
+    }),
     fetchPage,
   );
   if (stoppedAtPageCap) {
@@ -902,7 +944,7 @@ export async function paginate<T>(
         "Use the returned cursor to continue.",
     );
   }
-  return nextCursor === undefined ? { data } : { data, nextCursor };
+  return paginatedResponse(data, nextCursor);
 }
 
 /** Error message for each way {@link fetchAllPages} can fail. */
@@ -973,6 +1015,7 @@ export async function apiRequestToRegion<T>(
     credential,
     validatedRedirects,
     idempotent,
+    signal,
   } = options;
   const config = getSdkConfig(regionUrl, {
     credential,
@@ -991,7 +1034,8 @@ export async function apiRequestToRegion<T>(
   const response = await fetchFn(url, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+    ...(signal && { signal }),
   });
 
   if (!response.ok) {
@@ -1157,6 +1201,7 @@ export async function throwRawApiError(
     {
       enriched403: response.status === 403,
       denialReason: enriched.denialReason,
+      reason: detail,
       ...readErrorFields(body.json),
     },
   );
@@ -1185,7 +1230,7 @@ export async function apiRequestToRegionNoContent(
   const response = await fetchFn(url, {
     method,
     headers,
-    body: body ? JSON.stringify(body) : undefined,
+    ...(body ? { body: JSON.stringify(body) } : {}),
   });
 
   if (!response.ok) {
@@ -1261,9 +1306,9 @@ export function isTextualContentType(contentType: string | null): boolean {
 /** Options for a raw request, retaining the CLI's transport and body policies. */
 type RawApiRequestOptions = ApiRequestOptions & {
   /** Explicit caller headers, before authentication and proxy headers. */
-  headers?: Record<string, string>;
+  headers?: Record<string, string> | undefined;
   /** Caller-selected Sentry origin or instance prefix, checked at dispatch. */
-  baseUrl?: string;
+  baseUrl?: string | undefined;
 };
 
 /** A request snapshot and the CLI transport that will authenticate it. */
@@ -1299,7 +1344,7 @@ export async function prepareRawApiRequest(
     method,
     // Relative to the API base path, which the client adds.
     url: `/${appendSearchParams(endpoint, params).replace(/^\/+/, "")}`,
-    query,
+    ...(query !== undefined && { query }),
     body,
     headers: isStringBody ? { "Content-Type": null, ...headers } : headers,
     ...(isStringBody ? { bodySerializer: null } : {}),

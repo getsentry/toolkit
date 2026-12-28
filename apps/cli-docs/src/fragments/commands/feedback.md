@@ -16,22 +16,9 @@ Navigate pages in either direction with `--cursor next` and `--cursor prev`.
 `@latest` selects the most recently active unresolved Feedback. `view` is the
 default command, and `show` is an alias.
 
-The detail view includes the complete message and, when available, its latest
-event, linked error, Session Replays, and attachment metadata. If the supplied
-ID belongs to another issue category, use `sentry issue view` instead.
-
 ## Updating Feedback
 
-`resolve` accepts the same IDs and URLs as `view` and reads the current state
-before selecting a Feedback item. It rejects other issue categories before
-making changes. JSON output contains the updated Feedback issue from Sentry.
-
-`unresolve` (alias `reopen`) marks Feedback as `unresolved`, reopening resolved
-Feedback or returning spam to the inbox. It uses the same identifier resolution
-and category check as `resolve`. Other issue categories are rejected before
-making changes. JSON output contains the updated Feedback issue from Sentry.
-
-`spam` checks that the target is Feedback before updating it. Sentry stores spam
-with status `ignored`, which is also the value returned in JSON output. Use
-`unresolve` to return it to the inbox; this sets the status to `unresolved`
-regardless of its status before being marked as spam.
+`resolve`, `unresolve` (alias `reopen`), and `spam` read the current state before
+they change anything. JSON output contains the updated Feedback issue from
+Sentry; spam has the status `ignored`. `unresolve` sets the status to
+`unresolved` whatever it was before the Feedback was marked as spam.

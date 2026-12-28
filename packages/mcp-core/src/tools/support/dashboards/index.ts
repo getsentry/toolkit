@@ -1,5 +1,10 @@
 import { API_MAX_PER_PAGE } from "@sentry/api/client";
+import { readDashboardFilters } from "@sentry/toolkit-core/dashboard-filters";
 import { listSavedAggregateTransformations } from "@sentry/toolkit-core/dashboard-transformations";
+import {
+  dashboardDroppedEventsDatasets,
+  summarizeDroppedEvents,
+} from "@sentry/toolkit-core/dropped-events";
 import { z } from "zod";
 import type {
   Dashboard,
@@ -10,6 +15,8 @@ import type {
 } from "../../../api-client";
 import { fetchEveryPage } from "../../../api-client/pagination";
 import { UserInputError } from "../../../errors";
+import { logWarn } from "../../../telem/logging";
+import { DROPPED_EVENTS_DATASETS } from "../../../utils/events-datasets";
 import { isNumericId } from "../../../utils/slug-validation";
 import { isPlainObject } from "../../../internal/type-guards";
 import {
@@ -49,7 +56,7 @@ export async function resolveDashboardProjectConstraint({
 }: {
   apiService: SentryApiService;
   organizationSlug: string;
-  scopedProjectSlug?: string | null;
+  scopedProjectSlug?: string | null | undefined;
 }): Promise<Project | null> {
   if (!scopedProjectSlug) {
     return null;
@@ -67,7 +74,7 @@ export function filterDashboardsByProjectConstraint({
   projectId,
 }: {
   dashboards: DashboardListItem[];
-  projectId?: string | number | null;
+  projectId?: string | number | null | undefined;
 }): DashboardListItem[] {
   return dashboards.filter((dashboard) =>
     dashboardIncludesProject(dashboard, projectId ?? null),
@@ -81,8 +88,8 @@ export function assertDashboardWithinProjectConstraint({
   projectId,
 }: {
   dashboard: Dashboard;
-  scopedProjectSlug?: string | null;
-  projectId?: string | number | null;
+  scopedProjectSlug?: string | null | undefined;
+  projectId?: string | number | null | undefined;
 }): void {
   if (
     scopedProjectSlug &&
@@ -190,12 +197,6 @@ function formatCreator(createdBy: unknown): string | null {
   return name === "unknown" ? null : name;
 }
 
-function readStringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-}
-
 function withTransformations(
   query: DashboardWidget["queries"][number],
 ): Pick<
@@ -242,25 +243,6 @@ function toWidget(
   };
 }
 
-function toFilters(
-  filters: Record<string, unknown>,
-): DashboardDetails["filters"] {
-  const globalFilters = Array.isArray(filters.globalFilter)
-    ? filters.globalFilter.filter(isPlainObject).map((filter) => ({
-        dataset: readString(filter, "dataset"),
-        tagKey: isPlainObject(filter.tag)
-          ? readString(filter.tag, "key")
-          : null,
-        value: readString(filter, "value"),
-      }))
-    : [];
-  return {
-    releases: readStringArray(filters.release),
-    releaseIds: readStringArray(filters.releaseId),
-    globalFilters,
-  };
-}
-
 /** Maps saved dashboard metadata, filters, widgets, and query definitions. */
 export function toDashboardDetails({
   dashboard,
@@ -293,9 +275,36 @@ export function toDashboardDetails({
         ? null
         : String(dashboard.prebuiltId),
     isFavorited: dashboard.isFavorited ?? false,
-    filters: toFilters(dashboard.filters),
+    filters: readDashboardFilters(dashboard.filters),
     widgets: dashboard.widgets.map(toWidget),
   };
+}
+
+/** Maps a dashboard to its details, with a link that opens it in the right project and period. */
+export function toDashboardDetailsWithUrl({
+  apiService,
+  organizationSlug,
+  dashboard,
+  scopedProject,
+}: {
+  apiService: SentryApiService;
+  organizationSlug: string;
+  dashboard: Dashboard;
+  scopedProject: Project | null;
+}): DashboardDetails {
+  return toDashboardDetails({
+    dashboard,
+    dashboardUrl: apiService.getDashboardUrl(
+      organizationSlug,
+      String(dashboard.id),
+      {
+        projectId:
+          scopedProject?.id ??
+          (dashboard.projects.length === 1 ? dashboard.projects[0] : null),
+        statsPeriod: dashboard.period ?? null,
+      },
+    ),
+  });
 }
 
 function formatCandidates(candidates: DashboardListItem[]): string {
@@ -315,7 +324,7 @@ export async function resolveDashboardId({
   apiService: SentryApiService;
   organizationSlug: string;
   dashboardIdOrTitle: string;
-  projectId?: string | number | null;
+  projectId?: string | number | null | undefined;
 }): Promise<string> {
   const ref = dashboardIdOrTitle.trim();
   if (isNumericId(ref)) {
@@ -339,8 +348,9 @@ export async function resolveDashboardId({
     (dashboard) => dashboard.title.toLowerCase() === ref.toLowerCase(),
   );
 
-  if (exactMatches.length === 1) {
-    return String(exactMatches[0].id);
+  const [exactMatch] = exactMatches;
+  if (exactMatches.length === 1 && exactMatch) {
+    return String(exactMatch.id);
   }
 
   if (exactMatches.length > 1) {
@@ -355,4 +365,70 @@ export async function resolveDashboardId({
   throw new UserInputError(
     `No dashboard with title "${ref}" found in "${organizationSlug}".${candidateText}`,
   );
+}
+
+export const dashboardDroppedDataSchema = z.object({
+  dataset: z.enum(DROPPED_EVENTS_DATASETS),
+  totalDropped: z
+    .number()
+    .describe("Events Sentry dropped unintentionally over the period."),
+  share: z
+    .number()
+    .describe("Dropped share of accepted plus dropped events, from 0 to 1."),
+  dominantReasons: z
+    .array(z.string())
+    .describe("Up to three drop reasons, highest volume first."),
+});
+
+export type DashboardDroppedData = z.infer<typeof dashboardDroppedDataSchema>;
+
+/**
+ * Material unintentional drops behind a dashboard's time-series widgets, one
+ * entry per dataset over the dashboard's projects, environments, and period.
+ * Datasets whose request fails are left out.
+ */
+export async function fetchDashboardDroppedData({
+  apiService,
+  organizationSlug,
+  dashboard,
+  projectIds,
+}: {
+  apiService: SentryApiService;
+  organizationSlug: string;
+  dashboard: Dashboard;
+  projectIds: string[];
+}): Promise<DashboardDroppedData[]> {
+  const timeParams =
+    dashboard.start && dashboard.end
+      ? { start: dashboard.start, end: dashboard.end }
+      : { statsPeriod: dashboard.period || "24h" };
+  const results = await Promise.all(
+    dashboardDroppedEventsDatasets(dashboard.widgets).map(
+      async (dataset): Promise<DashboardDroppedData | null> => {
+        try {
+          const response = await apiService.getDroppedEvents({
+            organizationSlug,
+            dataset,
+            projectId: projectIds,
+            environment: dashboard.environment,
+            ...timeParams,
+          });
+          const summary = summarizeDroppedEvents(response);
+          return summary
+            ? {
+                dataset: dataset === "tracemetrics" ? "metrics" : dataset,
+                ...summary,
+              }
+            : null;
+        } catch (error) {
+          logWarn(error, {
+            loggerScope: ["tools", "get-dashboard-details", "dropped-data"],
+            extra: { dataset },
+          });
+          return null;
+        }
+      },
+    ),
+  );
+  return results.filter((result) => result !== null);
 }

@@ -19,6 +19,28 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 // barrel dsn/index.js), then pass it through the mock below so the mocked
 // barrel still returns the real implementation for this export.
 import { formatMultipleProjectsFooter } from "../../src/lib/dsn/errors.js";
+import type {
+  findProjectByDsn,
+  findProjectsByPattern,
+  findRepositoryProjects,
+  listOrganizations,
+  listOrganizationsUncached,
+} from "../../src/lib/api-client.js";
+import type {
+  getWorkTreePrefix,
+  inferRepositoryName,
+} from "../../src/lib/git.js";
+import type {
+  getDefaultOrganization,
+  getDefaultProject,
+} from "../../src/lib/db/defaults.js";
+import type { getCachedDsn } from "../../src/lib/db/dsn-cache.js";
+import type { getCachedRepoProjects } from "../../src/lib/db/repo-project-cache.js";
+import type {
+  getCachedProject,
+  getCachedProjectByDsnKey,
+} from "../../src/lib/db/project-cache.js";
+import type { detectAllDsns, detectDsn } from "../../src/lib/dsn/index.js";
 
 // ============================================================================
 // Mock Setup - All dependency modules mocked before importing resolve-target
@@ -43,11 +65,18 @@ const {
   mockFindProjectsByPattern,
   mockListOrganizationsUncached,
   mockGetOrgByNumericId,
+  mockListOrganizations,
+  mockFindRepositoryProjects,
+  mockInferRepositoryName,
+  mockGetWorkTreePrefix,
+  mockGetCachedRepoProjects,
+  mockSetCachedRepoProjects,
+  mockSaveRepositoryLink,
 } = vi.hoisted(() => ({
-  mockGetDefaultOrganization: vi.fn(() => null),
-  mockGetDefaultProject: vi.fn(() => null),
-  mockDetectDsn: vi.fn(() => Promise.resolve(null)),
-  mockDetectAllDsns: vi.fn(() =>
+  mockGetDefaultOrganization: vi.fn<typeof getDefaultOrganization>(() => null),
+  mockGetDefaultProject: vi.fn<typeof getDefaultProject>(() => null),
+  mockDetectDsn: vi.fn<typeof detectDsn>(() => Promise.resolve(null)),
+  mockDetectAllDsns: vi.fn<typeof detectAllDsns>(() =>
     Promise.resolve({
       primary: null,
       all: [],
@@ -62,25 +91,65 @@ const {
     }),
   ),
   mockGetDsnSourceDescription: vi.fn(() => "SENTRY_DSN environment variable"),
-  mockGetCachedProject: vi.fn(() => null),
+  mockGetCachedProject: vi.fn<typeof getCachedProject>(() => undefined),
   mockSetCachedProject: vi.fn(() => {
     /* no-op */
   }),
-  mockGetCachedProjectByDsnKey: vi.fn(() => null),
+  mockGetCachedProjectByDsnKey: vi.fn<typeof getCachedProjectByDsnKey>(
+    () => undefined,
+  ),
   mockSetCachedProjectByDsnKey: vi.fn(() => {
     /* no-op */
   }),
-  mockGetCachedDsn: vi.fn(() => null),
+  mockGetCachedDsn: vi.fn<typeof getCachedDsn>(() => undefined),
   mockSetCachedDsn: vi.fn(() => {
     /* no-op */
   }),
   mockGetProject: vi.fn(() => Promise.resolve({ slug: "test", name: "Test" })),
-  mockFindProjectByDsn: vi.fn(() => Promise.resolve(null)),
-  mockFindProjectsByPattern: vi.fn(() => Promise.resolve([])),
-  mockListOrganizationsUncached: vi.fn(() => Promise.resolve([])),
+  mockFindProjectByDsn: vi.fn<typeof findProjectByDsn>(() =>
+    Promise.resolve(null),
+  ),
+  mockFindProjectsByPattern: vi.fn<typeof findProjectsByPattern>(() =>
+    Promise.resolve([]),
+  ),
+  mockListOrganizationsUncached: vi.fn<typeof listOrganizationsUncached>(() =>
+    Promise.resolve([]),
+  ),
   mockGetOrgByNumericId: vi.fn(
     () => undefined as { slug: string; regionUrl: string } | undefined,
   ),
+  mockListOrganizations: vi.fn<typeof listOrganizations>(() =>
+    Promise.resolve([]),
+  ),
+  mockFindRepositoryProjects: vi.fn<typeof findRepositoryProjects>(() =>
+    Promise.resolve([]),
+  ),
+  mockInferRepositoryName: vi.fn<typeof inferRepositoryName>(() => undefined),
+  mockGetWorkTreePrefix: vi.fn<typeof getWorkTreePrefix>(() => undefined),
+  mockGetCachedRepoProjects: vi.fn<typeof getCachedRepoProjects>(
+    () => undefined,
+  ),
+  mockSetCachedRepoProjects: vi.fn(() => {
+    /* no-op */
+  }),
+  mockSaveRepositoryLink: vi.fn(async () => {
+    /* no-op */
+  }),
+}));
+
+vi.mock("../../src/lib/repository-link.js", () => ({
+  saveRepositoryLink: mockSaveRepositoryLink,
+}));
+
+vi.mock("../../src/lib/db/repo-project-cache.js", () => ({
+  getCachedRepoProjects: mockGetCachedRepoProjects,
+  setCachedRepoProjects: mockSetCachedRepoProjects,
+}));
+
+vi.mock("../../src/lib/git.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/git.js")>()),
+  inferRepositoryName: mockInferRepositoryName,
+  getWorkTreePrefix: mockGetWorkTreePrefix,
 }));
 
 // Mock all dependency modules
@@ -146,9 +215,11 @@ vi.mock("../../src/lib/api-client.js", () => ({
   findProjectByDsn: mockFindProjectByDsn,
   findProjectsByPattern: mockFindProjectsByPattern,
   findProjectsBySlug: vi.fn(() => Promise.resolve({ projects: [], orgs: [] })),
-  listOrganizations: vi.fn(() => Promise.resolve([])),
+  findRepositoryProjects: mockFindRepositoryProjects,
+  listOrganizations: mockListOrganizations,
   listOrganizationsUncached: mockListOrganizationsUncached,
   listProjects: vi.fn(() => Promise.resolve([])),
+  ORG_FANOUT_CONCURRENCY: 5,
   resolveOrgDisplayName: vi.fn((slug: string, name?: string) => name ?? slug),
 }));
 
@@ -161,6 +232,7 @@ import {
   resolveOrgAndProject,
   resolveOrgsForListing,
 } from "../../src/lib/resolve-target.js";
+import { at } from "../helpers.js";
 
 /** Reset all mocks between tests */
 function resetAllMocks() {
@@ -181,6 +253,13 @@ function resetAllMocks() {
   mockFindProjectsByPattern.mockReset();
   mockListOrganizationsUncached.mockReset();
   mockGetOrgByNumericId.mockReset();
+  mockListOrganizations.mockReset();
+  mockFindRepositoryProjects.mockReset();
+  mockInferRepositoryName.mockReset();
+  mockGetWorkTreePrefix.mockReset();
+  mockGetCachedRepoProjects.mockReset();
+  mockSetCachedRepoProjects.mockReset();
+  mockSaveRepositoryLink.mockClear();
 
   // Set sensible defaults
   mockGetDefaultOrganization.mockReturnValue(null);
@@ -199,12 +278,56 @@ function resetAllMocks() {
   mockGetDsnSourceDescription.mockReturnValue(
     "SENTRY_DSN environment variable",
   );
-  mockGetCachedProject.mockReturnValue(null);
-  mockGetCachedProjectByDsnKey.mockReturnValue(null);
-  mockGetCachedDsn.mockReturnValue(null);
+  mockGetCachedProject.mockReturnValue(undefined);
+  mockGetCachedProjectByDsnKey.mockReturnValue(undefined);
+  mockGetCachedDsn.mockReturnValue(undefined);
   mockFindProjectsByPattern.mockResolvedValue([]);
   mockListOrganizationsUncached.mockResolvedValue([]);
   mockGetOrgByNumericId.mockReturnValue(undefined);
+  mockListOrganizations.mockResolvedValue([]);
+  mockFindRepositoryProjects.mockResolvedValue([]);
+  mockInferRepositoryName.mockReturnValue(undefined);
+  mockGetWorkTreePrefix.mockReturnValue(undefined);
+  mockGetCachedRepoProjects.mockReturnValue(undefined);
+}
+
+/** A DSN found in the checkout's code, already resolved to its project. */
+function checkoutDsn(projectId: string) {
+  return {
+    raw: `https://abc@o123.ingest.sentry.io/${projectId}`,
+    protocol: "https",
+    publicKey: "abc",
+    host: "o123.ingest.sentry.io",
+    projectId,
+    orgId: "123",
+    source: "code" as const,
+    resolved: {
+      orgSlug: "acme",
+      orgName: "Acme",
+      projectSlug: `project-${projectId}`,
+      projectName: `Project ${projectId}`,
+    },
+  };
+}
+
+/** Links `acme/web` to projects in two organizations. */
+function linkRepositoryToProjects() {
+  mockInferRepositoryName.mockReturnValue({
+    name: "acme/web",
+    remote: "origin",
+  });
+  mockListOrganizations.mockResolvedValue([
+    { id: "1", slug: "acme", name: "Acme" },
+    { id: "2", slug: "acme-eu", name: "Acme EU" },
+  ] as Awaited<ReturnType<typeof listOrganizations>>);
+  mockFindRepositoryProjects.mockImplementation(async (orgSlug) =>
+    orgSlug === "acme"
+      ? [
+          { id: "10", slug: "web", source: "scm_onboarding" },
+          { id: "11", slug: "web-legacy", source: "auto_name_match" },
+        ]
+      : [{ id: "20", slug: "web-eu", source: "manual" }],
+  );
 }
 
 // ============================================================================
@@ -253,6 +376,7 @@ describe("resolveOrg", () => {
       orgName: "Cached Organization",
       projectSlug: "project",
       projectName: "Project",
+      cachedAt: Date.now(),
     });
 
     const result = await resolveOrg({ cwd: "/test" });
@@ -275,7 +399,7 @@ describe("resolveOrg", () => {
       orgId: "123",
       source: "env",
     });
-    mockGetCachedProject.mockReturnValue(null);
+    mockGetCachedProject.mockReturnValue(undefined);
     mockListOrganizationsUncached.mockResolvedValue([]);
 
     const result = await resolveOrg({ cwd: "/test" });
@@ -298,7 +422,7 @@ describe("resolveOrg", () => {
       orgId: "1169445",
       source: "env",
     });
-    mockGetCachedProject.mockReturnValue(null);
+    mockGetCachedProject.mockReturnValue(undefined);
     mockGetOrgByNumericId.mockReturnValue(undefined);
     mockListOrganizationsUncached.mockResolvedValue([
       { id: "1169445", slug: "my-org", name: "My Org" },
@@ -320,7 +444,7 @@ describe("resolveOrg", () => {
       orgId: "123",
       source: "env",
     });
-    mockGetCachedProject.mockReturnValue(null);
+    mockGetCachedProject.mockReturnValue(undefined);
     mockListOrganizationsUncached.mockRejectedValue(new Error("offline"));
 
     const result = await resolveOrg({ cwd: "/test" });
@@ -340,7 +464,7 @@ describe("resolveOrg", () => {
       orgId: "1169445",
       source: "env",
     });
-    mockGetCachedProject.mockReturnValue(null);
+    mockGetCachedProject.mockReturnValue(undefined);
     mockGetOrgByNumericId.mockReturnValue({
       slug: "my-org",
       regionUrl: "https://us.sentry.io",
@@ -364,7 +488,7 @@ describe("resolveOrg", () => {
       orgId: "1169445",
       source: "env",
     });
-    mockGetCachedProject.mockReturnValue(null);
+    mockGetCachedProject.mockReturnValue(undefined);
 
     // First call returns undefined (cache miss), second call returns slug
     // (after listOrganizationsUncached populates the cache)
@@ -401,6 +525,7 @@ describe("resolveOrg", () => {
       orgName: "Cached Organization",
       projectSlug: "project",
       projectName: "Project",
+      cachedAt: Date.now(),
     });
 
     const result = await resolveOrg({ cwd: "/test" });
@@ -464,15 +589,47 @@ describe("resolveFromDsn", () => {
     expect(result).toBeNull();
   });
 
-  test("returns null when DSN has no orgId", async () => {
+  test("looks up a DSN without orgId by its public key", async () => {
     mockDetectDsn.mockResolvedValue({
-      raw: "https://abc@sentry.io/456",
+      raw: "https://abc@sentry.example.com/456",
       protocol: "https",
       publicKey: "abc",
-      host: "sentry.io",
+      host: "sentry.example.com",
       projectId: "456",
       source: "env",
     });
+    mockGetCachedProjectByDsnKey.mockReturnValue(undefined);
+    mockFindProjectByDsn.mockResolvedValue({
+      id: "456",
+      slug: "web",
+      name: "Web",
+      organization: { id: "1", slug: "acme", name: "Acme" },
+    });
+
+    const result = await resolveFromDsn("/test");
+
+    expect(mockFindProjectByDsn).toHaveBeenCalledWith(
+      "https://abc@sentry.example.com/456",
+      "abc",
+    );
+    expect(result).toMatchObject({
+      org: "acme",
+      project: "web",
+      projectId: 456,
+    });
+  });
+
+  test("returns null when a DSN without orgId matches no project", async () => {
+    mockDetectDsn.mockResolvedValue({
+      raw: "https://abc@sentry.example.com/456",
+      protocol: "https",
+      publicKey: "abc",
+      host: "sentry.example.com",
+      projectId: "456",
+      source: "env",
+    });
+    mockGetCachedProjectByDsnKey.mockReturnValue(undefined);
+    mockFindProjectByDsn.mockResolvedValue(null);
 
     const result = await resolveFromDsn("/test");
 
@@ -485,6 +642,7 @@ describe("resolveFromDsn", () => {
       protocol: "https",
       publicKey: "abc",
       host: "o123.ingest.sentry.io",
+      projectId: "",
       orgId: "123",
       source: "env",
     });
@@ -510,6 +668,7 @@ describe("resolveFromDsn", () => {
       orgName: "Cached Organization",
       projectSlug: "cached-project",
       projectName: "Cached Project",
+      cachedAt: Date.now(),
     });
 
     const result = await resolveFromDsn("/test");
@@ -561,16 +720,38 @@ describe("resolveFromDsn", () => {
       source: "env",
       sourcePath: "/test/.env",
     });
-    mockGetCachedProject.mockReturnValue(null);
+    mockGetCachedProject.mockReturnValue(undefined);
+    mockListOrganizationsUncached.mockResolvedValue([
+      { id: "123", slug: "acme", name: "Acme" },
+    ]);
 
     const result = await resolveFromDsn("/test");
 
-    // No getProject discovery call — the numeric IDs from the DSN are used
-    // directly (the API accepts them as org/project identifiers).
+    // No getProject discovery call: the org ID maps to a slug through the
+    // org list, and the DSN's project ID is used directly.
     expect(mockGetProject).not.toHaveBeenCalled();
-    expect(result?.org).toBe("123");
+    expect(result?.org).toBe("acme");
     expect(result?.project).toBe("456");
     expect(result?.projectId).toBe(456);
+  });
+
+  test("drops a DSN whose org is none of the user's", async () => {
+    mockDetectDsn.mockResolvedValue({
+      raw: "https://abc@o123.ingest.sentry.io/456",
+      protocol: "https",
+      publicKey: "abc",
+      host: "o123.ingest.sentry.io",
+      projectId: "456",
+      orgId: "123",
+      source: "env",
+    });
+    mockGetCachedProject.mockReturnValue(undefined);
+    mockGetOrgByNumericId.mockReturnValue(undefined);
+    mockListOrganizationsUncached.mockResolvedValue([
+      { id: "999", slug: "other", name: "Other" },
+    ]);
+
+    expect(await resolveFromDsn("/test")).toBeNull();
   });
 
   test("enriches org slug from the local regions cache without an API call", async () => {
@@ -583,7 +764,7 @@ describe("resolveFromDsn", () => {
       orgId: "1169445",
       source: "env",
     });
-    mockGetCachedProject.mockReturnValue(null);
+    mockGetCachedProject.mockReturnValue(undefined);
     mockGetOrgByNumericId.mockReturnValue({
       slug: "my-org",
       regionUrl: "https://us.sentry.io",
@@ -646,8 +827,35 @@ describe("resolveOrgAndProject", () => {
     expect(result).not.toBeNull();
     expect(result?.org).toBe("default-org");
     expect(result?.project).toBe("default-project");
+    expect(result?.detectedFrom).toContain("saved defaults");
     expect(mockGetDefaultOrganization).toHaveBeenCalled();
     expect(mockGetDefaultProject).toHaveBeenCalled();
+  });
+
+  test("prefers a DSN in the project over saved defaults", async () => {
+    mockGetDefaultOrganization.mockReturnValue("default-org");
+    mockGetDefaultProject.mockReturnValue("default-project");
+    mockDetectDsn.mockResolvedValue({
+      raw: "https://abc@o123.ingest.sentry.io/456",
+      protocol: "https",
+      publicKey: "abc",
+      host: "o123.ingest.sentry.io",
+      projectId: "456",
+      orgId: "123",
+      source: "env",
+    });
+    mockGetCachedProject.mockReturnValue({
+      orgSlug: "dsn-org",
+      orgName: "DSN Org",
+      projectSlug: "dsn-project",
+      projectName: "DSN Project",
+      cachedAt: Date.now(),
+    });
+
+    const result = await resolveOrgAndProject({ cwd: "/test" });
+
+    expect(result?.org).toBe("dsn-org");
+    expect(result?.project).toBe("dsn-project");
   });
 
   test("falls back to DSN detection when no flags or defaults", async () => {
@@ -667,6 +875,7 @@ describe("resolveOrgAndProject", () => {
       orgName: "DSN Org",
       projectSlug: "dsn-project",
       projectName: "DSN Project",
+      cachedAt: Date.now(),
     });
 
     const result = await resolveOrgAndProject({ cwd: "/test" });
@@ -674,6 +883,16 @@ describe("resolveOrgAndProject", () => {
     expect(result).not.toBeNull();
     expect(result?.org).toBe("dsn-org");
     expect(result?.project).toBe("dsn-project");
+  });
+
+  test("links the project of a DSN in the checkout, without waiting for it", async () => {
+    mockDetectDsn.mockResolvedValue(checkoutDsn("456"));
+    mockSaveRepositoryLink.mockReturnValueOnce(new Promise(() => {}));
+
+    const result = await resolveOrgAndProject({ cwd: "/test" });
+
+    expect(result?.projectId).toBe(456);
+    expect(mockSaveRepositoryLink.mock.calls).toEqual([["/test", result]]);
   });
 
   test("falls back to directory inference when DSN detection fails", async () => {
@@ -698,6 +917,50 @@ describe("resolveOrgAndProject", () => {
 
     expect(result).not.toBeNull();
     expect(result?.org).toBe("inferred-org");
+    expect(result?.project).toBe("my-project");
+    expect(mockSaveRepositoryLink).not.toHaveBeenCalled();
+  });
+
+  test("uses the strongest project linked to the git remote's repository", async () => {
+    linkRepositoryToProjects();
+
+    const result = await resolveOrgAndProject({ cwd: "/home/user/my-project" });
+
+    expect(result).toMatchObject({
+      org: "acme",
+      project: "web",
+      projectId: 10,
+      orgDisplay: "Acme",
+      detectedFrom: 'repository "acme/web" (1 of 3 linked projects)',
+    });
+    expect(mockFindProjectsByPattern).not.toHaveBeenCalled();
+  });
+
+  test("falls back to directory inference when the repository has no linked project", async () => {
+    mockInferRepositoryName.mockReturnValue({
+      name: "acme/web",
+      remote: "origin",
+    });
+    mockListOrganizations.mockResolvedValue([
+      { id: "1", slug: "acme", name: "Acme" },
+    ] as Awaited<ReturnType<typeof listOrganizations>>);
+    mockFindRepositoryProjects.mockRejectedValue(new Error("network down"));
+    mockFindProjectRoot.mockResolvedValue({
+      projectRoot: "/home/user/my-project",
+      detectedFrom: "package.json",
+    });
+    mockFindProjectsByPattern.mockResolvedValue([
+      {
+        id: "789",
+        slug: "my-project",
+        name: "My Project",
+        orgSlug: "inferred-org",
+        organization: { id: "1", slug: "inferred-org", name: "Inferred Org" },
+      },
+    ]);
+
+    const result = await resolveOrgAndProject({ cwd: "/home/user/my-project" });
+
     expect(result?.project).toBe("my-project");
   });
 
@@ -727,6 +990,27 @@ describe("resolveAllTargets", () => {
     resetAllMocks();
   });
 
+  test.each([
+    { name: "links a sole project", all: [checkoutDsn("456")], links: 1 },
+    {
+      name: "links none of several",
+      all: [checkoutDsn("456"), checkoutDsn("789")],
+      links: 0,
+    },
+  ])("$name", async ({ all, links }) => {
+    mockDetectAllDsns.mockResolvedValue({
+      primary: at(all, 0),
+      all,
+      hasMultiple: all.length > 1,
+      fingerprint: "",
+    });
+
+    const { targets } = await resolveAllTargets({ cwd: "/test" });
+
+    expect(targets).toHaveLength(all.length);
+    expect(mockSaveRepositoryLink).toHaveBeenCalledTimes(links);
+  });
+
   test("returns single target from CLI flags", async () => {
     const result = await resolveAllTargets({
       org: "my-org",
@@ -735,8 +1019,8 @@ describe("resolveAllTargets", () => {
     });
 
     expect(result.targets).toHaveLength(1);
-    expect(result.targets[0].org).toBe("my-org");
-    expect(result.targets[0].project).toBe("my-project");
+    expect(at(result.targets, 0).org).toBe("my-org");
+    expect(at(result.targets, 0).project).toBe("my-project");
   });
 
   test("throws ContextError when only org provided", async () => {
@@ -752,8 +1036,43 @@ describe("resolveAllTargets", () => {
     const result = await resolveAllTargets({ cwd: "/test" });
 
     expect(result.targets).toHaveLength(1);
-    expect(result.targets[0].org).toBe("default-org");
-    expect(result.targets[0].project).toBe("default-project");
+    expect(at(result.targets, 0).org).toBe("default-org");
+    expect(at(result.targets, 0).project).toBe("default-project");
+    expect(at(result.targets, 0).detectedFrom).toContain("saved defaults");
+  });
+
+  test("prefers DSNs in the project over saved defaults", async () => {
+    mockGetDefaultOrganization.mockReturnValue("default-org");
+    mockGetDefaultProject.mockReturnValue("default-project");
+    const dsn = {
+      raw: "https://abc@o123.ingest.sentry.io/456",
+      protocol: "https",
+      publicKey: "abc",
+      host: "o123.ingest.sentry.io",
+      projectId: "456",
+      orgId: "123",
+      source: "env_file" as const,
+      sourcePath: "/test/.env",
+    };
+    mockDetectAllDsns.mockResolvedValue({
+      primary: dsn,
+      all: [dsn],
+      hasMultiple: false,
+      fingerprint: "abc",
+    });
+    mockGetCachedProject.mockReturnValue({
+      orgSlug: "dsn-org",
+      orgName: "DSN Org",
+      projectSlug: "dsn-project",
+      projectName: "DSN Project",
+      cachedAt: Date.now(),
+    });
+
+    const result = await resolveAllTargets({ cwd: "/test" });
+
+    expect(result.targets).toHaveLength(1);
+    expect(at(result.targets, 0).org).toBe("dsn-org");
+    expect(at(result.targets, 0).project).toBe("dsn-project");
   });
 
   test("resolves multiple DSNs in monorepo", async () => {
@@ -767,7 +1086,7 @@ describe("resolveAllTargets", () => {
         host: "o123.ingest.sentry.io",
         projectId: "456",
         orgId: "123",
-        source: "env-file",
+        source: "env_file",
         sourcePath: "/test/monorepo/packages/frontend/.env",
       },
       all: [
@@ -778,7 +1097,7 @@ describe("resolveAllTargets", () => {
           host: "o123.ingest.sentry.io",
           projectId: "456",
           orgId: "123",
-          source: "env-file",
+          source: "env_file",
           sourcePath: "/test/monorepo/packages/frontend/.env",
         },
         {
@@ -788,7 +1107,7 @@ describe("resolveAllTargets", () => {
           host: "o123.ingest.sentry.io",
           projectId: "789",
           orgId: "123",
-          source: "env-file",
+          source: "env_file",
           sourcePath: "/test/monorepo/packages/backend/.env",
         },
       ],
@@ -801,12 +1120,14 @@ describe("resolveAllTargets", () => {
         orgName: "My Org",
         projectSlug: "frontend",
         projectName: "Frontend",
+        cachedAt: Date.now(),
       })
       .mockReturnValueOnce({
         orgSlug: "my-org",
         orgName: "My Org",
         projectSlug: "backend",
         projectName: "Backend",
+        cachedAt: Date.now(),
       });
     mockGetDsnSourceDescription
       .mockReturnValueOnce("packages/frontend/.env")
@@ -815,10 +1136,10 @@ describe("resolveAllTargets", () => {
     const result = await resolveAllTargets({ cwd: "/test/monorepo" });
 
     expect(result.targets).toHaveLength(2);
-    expect(result.targets[0].org).toBe("my-org");
-    expect(result.targets[0].project).toBe("frontend");
-    expect(result.targets[1].org).toBe("my-org");
-    expect(result.targets[1].project).toBe("backend");
+    expect(at(result.targets, 0).org).toBe("my-org");
+    expect(at(result.targets, 0).project).toBe("frontend");
+    expect(at(result.targets, 1).org).toBe("my-org");
+    expect(at(result.targets, 1).project).toBe("backend");
   });
 
   test("deduplicates targets with same org+project", async () => {
@@ -832,7 +1153,7 @@ describe("resolveAllTargets", () => {
         host: "o123.ingest.sentry.io",
         projectId: "456",
         orgId: "123",
-        source: "env-file",
+        source: "env_file",
         sourcePath: "/test/.env",
       },
       all: [
@@ -843,7 +1164,7 @@ describe("resolveAllTargets", () => {
           host: "o123.ingest.sentry.io",
           projectId: "456",
           orgId: "123",
-          source: "env-file",
+          source: "env_file",
           sourcePath: "/test/.env",
         },
         {
@@ -865,6 +1186,7 @@ describe("resolveAllTargets", () => {
       orgName: "My Org",
       projectSlug: "my-project",
       projectName: "My Project",
+      cachedAt: Date.now(),
     });
 
     const result = await resolveAllTargets({ cwd: "/test" });
@@ -899,8 +1221,129 @@ describe("resolveAllTargets", () => {
     const result = await resolveAllTargets({ cwd: "/home/user/my-app" });
 
     expect(result.targets).toHaveLength(1);
-    expect(result.targets[0].org).toBe("inferred-org");
-    expect(result.targets[0].project).toBe("my-app");
+    expect(at(result.targets, 0).org).toBe("inferred-org");
+    expect(at(result.targets, 0).project).toBe("my-app");
+  });
+
+  test("returns every project linked to the git remote's repository", async () => {
+    linkRepositoryToProjects();
+
+    const result = await resolveAllTargets({ cwd: "/home/user/my-app" });
+
+    expect(result.targets.map((t) => `${t.org}/${t.project}`)).toEqual([
+      "acme/web",
+      "acme-eu/web-eu",
+      "acme/web-legacy",
+    ]);
+    expect(result.footer).toBe(
+      'Found 3 projects linked to repository "acme/web"',
+    );
+    expect(mockFindProjectsByPattern).not.toHaveBeenCalled();
+  });
+
+  test("caches the linked projects of every organization, strongest link first", async () => {
+    linkRepositoryToProjects();
+
+    await resolveAllTargets({ cwd: "/home/user/my-app" });
+
+    expect(mockSetCachedRepoProjects).toHaveBeenCalledWith("acme/web", [
+      expect.objectContaining({ orgSlug: "acme", slug: "web" }),
+      expect.objectContaining({ orgSlug: "acme-eu", slug: "web-eu" }),
+      expect.objectContaining({ orgSlug: "acme", slug: "web-legacy" }),
+    ]);
+  });
+
+  test("does not cache the lookup when an organization's search fails", async () => {
+    linkRepositoryToProjects();
+    mockFindRepositoryProjects.mockImplementation(async (orgSlug) => {
+      if (orgSlug === "acme-eu") {
+        throw new Error("network down");
+      }
+      return [{ id: "10", slug: "web", source: "manual" }];
+    });
+
+    const result = await resolveAllTargets({ cwd: "/home/user/my-app" });
+
+    expect(result.targets.map((t) => t.project)).toEqual(["web"]);
+    expect(mockSetCachedRepoProjects).not.toHaveBeenCalled();
+  });
+
+  test("uses the cached lookup without searching the organizations", async () => {
+    mockInferRepositoryName.mockReturnValue({
+      name: "acme/web",
+      remote: "origin",
+    });
+    mockGetCachedRepoProjects.mockReturnValue([
+      {
+        orgSlug: "acme",
+        orgName: "Acme",
+        id: "10",
+        slug: "web",
+        source: "manual",
+      },
+    ]);
+
+    const result = await resolveAllTargets({ cwd: "/home/user/my-app" });
+
+    expect(result.targets.map((t) => `${t.org}/${t.project}`)).toEqual([
+      "acme/web",
+    ]);
+    expect(mockListOrganizations).not.toHaveBeenCalled();
+  });
+
+  test("falls through to directory inference when the cache says the repository has no link", async () => {
+    mockInferRepositoryName.mockReturnValue({
+      name: "acme/web",
+      remote: "origin",
+    });
+    mockGetCachedRepoProjects.mockReturnValue([]);
+    mockFindProjectRoot.mockResolvedValue({
+      projectRoot: "/home/user/my-app",
+      detectedFrom: "package.json",
+    });
+    mockFindProjectsByPattern.mockResolvedValue([
+      {
+        id: "789",
+        slug: "my-app",
+        name: "My App",
+        orgSlug: "inferred-org",
+        organization: { id: "1", slug: "inferred-org", name: "Inferred Org" },
+      },
+    ]);
+
+    const result = await resolveAllTargets({ cwd: "/home/user/my-app" });
+
+    expect(result.targets.map((t) => t.project)).toEqual(["my-app"]);
+    expect(mockListOrganizations).not.toHaveBeenCalled();
+  });
+
+  test("keeps the linked projects whose code mappings cover the current directory", async () => {
+    linkRepositoryToProjects();
+    mockFindRepositoryProjects.mockImplementation(async (orgSlug) =>
+      orgSlug === "acme"
+        ? [
+            {
+              id: "10",
+              slug: "web",
+              source: "manual",
+              sourceRoots: ["apps/web/"],
+            },
+            {
+              id: "11",
+              slug: "api",
+              source: "manual",
+              sourceRoots: ["apps/api/"],
+            },
+          ]
+        : [],
+    );
+    mockGetWorkTreePrefix.mockReturnValue("apps/web/src/");
+
+    const result = await resolveAllTargets({
+      cwd: "/home/user/mono/apps/web/src",
+    });
+
+    expect(result.targets.map((t) => t.project)).toEqual(["web"]);
   });
 
   test("returns empty targets when a public-key DSN cannot be resolved", async () => {
@@ -930,7 +1373,7 @@ describe("resolveAllTargets", () => {
       hasMultiple: false,
       fingerprint: "",
     });
-    mockGetCachedProjectByDsnKey.mockReturnValue(null);
+    mockGetCachedProjectByDsnKey.mockReturnValue(undefined);
     // findProjectByDsn returns null (project not found)
     mockFindProjectByDsn.mockResolvedValue(null);
     mockFindProjectRoot.mockResolvedValue({
@@ -970,13 +1413,16 @@ describe("resolveAllTargets", () => {
       hasMultiple: false,
       fingerprint: "",
     });
-    mockGetCachedProject.mockReturnValue(null);
+    mockGetCachedProject.mockReturnValue(undefined);
+    mockListOrganizationsUncached.mockResolvedValue([
+      { id: "123", slug: "acme", name: "Acme" },
+    ]);
 
     const result = await resolveAllTargets({ cwd: "/test" });
 
     expect(result.targets).toHaveLength(1);
-    expect(result.targets[0].org).toBe("123");
-    expect(result.targets[0].project).toBe("456");
+    expect(at(result.targets, 0).org).toBe("acme");
+    expect(at(result.targets, 0).project).toBe("456");
     // The DSN already identifies the target — no discovery API call.
     expect(mockGetProject).not.toHaveBeenCalled();
   });
@@ -992,14 +1438,14 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   });
 
   afterEach(() => {
-    delete process.env.SENTRY_ORG;
-    delete process.env.SENTRY_PROJECT;
+    delete process.env["SENTRY_ORG"];
+    delete process.env["SENTRY_PROJECT"];
   });
 
   // --- resolveOrg ---
 
   test("resolveOrg: returns org from SENTRY_ORG when no CLI flag", async () => {
-    process.env.SENTRY_ORG = "env-org";
+    process.env["SENTRY_ORG"] = "env-org";
 
     const result = await resolveOrg({ cwd: "/test" });
 
@@ -1010,7 +1456,7 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   });
 
   test("resolveOrg: CLI flag takes priority over env var", async () => {
-    process.env.SENTRY_ORG = "env-org";
+    process.env["SENTRY_ORG"] = "env-org";
 
     const result = await resolveOrg({ org: "flag-org", cwd: "/test" });
 
@@ -1018,7 +1464,7 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   });
 
   test("resolveOrg: SENTRY_PROJECT=org/project combo provides org", async () => {
-    process.env.SENTRY_PROJECT = "combo-org/combo-project";
+    process.env["SENTRY_PROJECT"] = "combo-org/combo-project";
 
     const result = await resolveOrg({ cwd: "/test" });
 
@@ -1026,8 +1472,8 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   });
 
   test("resolveOrg: combo SENTRY_PROJECT overrides SENTRY_ORG", async () => {
-    process.env.SENTRY_ORG = "env-org";
-    process.env.SENTRY_PROJECT = "combo-org/combo-project";
+    process.env["SENTRY_ORG"] = "env-org";
+    process.env["SENTRY_PROJECT"] = "combo-org/combo-project";
 
     const result = await resolveOrg({ cwd: "/test" });
 
@@ -1038,8 +1484,8 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   // --- resolveOrgAndProject ---
 
   test("resolveOrgAndProject: uses SENTRY_ORG + SENTRY_PROJECT", async () => {
-    process.env.SENTRY_ORG = "env-org";
-    process.env.SENTRY_PROJECT = "env-project";
+    process.env["SENTRY_ORG"] = "env-org";
+    process.env["SENTRY_PROJECT"] = "env-project";
 
     const result = await resolveOrgAndProject({ cwd: "/test" });
 
@@ -1053,7 +1499,7 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   });
 
   test("resolveOrgAndProject: SENTRY_PROJECT=org/project combo works", async () => {
-    process.env.SENTRY_PROJECT = "my-org/my-project";
+    process.env["SENTRY_PROJECT"] = "my-org/my-project";
 
     const result = await resolveOrgAndProject({ cwd: "/test" });
 
@@ -1064,8 +1510,8 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   });
 
   test("resolveOrgAndProject: CLI flags take priority over env vars", async () => {
-    process.env.SENTRY_ORG = "env-org";
-    process.env.SENTRY_PROJECT = "env-project";
+    process.env["SENTRY_ORG"] = "env-org";
+    process.env["SENTRY_PROJECT"] = "env-project";
 
     const result = await resolveOrgAndProject({
       org: "flag-org",
@@ -1078,7 +1524,7 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   });
 
   test("resolveOrgAndProject: SENTRY_ORG alone (no project) falls through", async () => {
-    process.env.SENTRY_ORG = "env-org";
+    process.env["SENTRY_ORG"] = "env-org";
     // No SENTRY_PROJECT — resolveFromEnvVars returns org-only, but
     // resolveOrgAndProject requires project, so it falls through
 
@@ -1089,8 +1535,8 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   });
 
   test("resolveOrgAndProject: env vars beat config defaults", async () => {
-    process.env.SENTRY_ORG = "env-org";
-    process.env.SENTRY_PROJECT = "env-project";
+    process.env["SENTRY_ORG"] = "env-org";
+    process.env["SENTRY_PROJECT"] = "env-project";
     mockGetDefaultOrganization.mockReturnValue("default-org");
     mockGetDefaultProject.mockReturnValue("default-project");
 
@@ -1105,8 +1551,8 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   // --- resolveAllTargets ---
 
   test("resolveAllTargets: uses SENTRY_ORG + SENTRY_PROJECT", async () => {
-    process.env.SENTRY_ORG = "env-org";
-    process.env.SENTRY_PROJECT = "env-project";
+    process.env["SENTRY_ORG"] = "env-org";
+    process.env["SENTRY_PROJECT"] = "env-project";
 
     const result = await resolveAllTargets({ cwd: "/test" });
 
@@ -1117,7 +1563,7 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   });
 
   test("resolveAllTargets: SENTRY_PROJECT=org/project combo", async () => {
-    process.env.SENTRY_PROJECT = "combo-org/combo-proj";
+    process.env["SENTRY_PROJECT"] = "combo-org/combo-proj";
 
     const result = await resolveAllTargets({ cwd: "/test" });
 
@@ -1127,8 +1573,8 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   });
 
   test("resolveAllTargets: env vars beat config defaults", async () => {
-    process.env.SENTRY_ORG = "env-org";
-    process.env.SENTRY_PROJECT = "env-project";
+    process.env["SENTRY_ORG"] = "env-org";
+    process.env["SENTRY_PROJECT"] = "env-project";
     mockGetDefaultOrganization.mockReturnValue("default-org");
     mockGetDefaultProject.mockReturnValue("default-project");
 
@@ -1141,7 +1587,7 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   // --- resolveOrgsForListing ---
 
   test("resolveOrgsForListing: returns org from SENTRY_ORG when no flag or defaults", async () => {
-    process.env.SENTRY_ORG = "env-org";
+    process.env["SENTRY_ORG"] = "env-org";
 
     const result = await resolveOrgsForListing(undefined, "/test");
 
@@ -1151,8 +1597,8 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   // --- Edge cases ---
 
   test("whitespace-only env vars are ignored", async () => {
-    process.env.SENTRY_ORG = "  ";
-    process.env.SENTRY_PROJECT = "  ";
+    process.env["SENTRY_ORG"] = "  ";
+    process.env["SENTRY_PROJECT"] = "  ";
 
     const result = await resolveOrgAndProject({ cwd: "/test" });
 
@@ -1161,7 +1607,7 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   });
 
   test("SENTRY_PROJECT with trailing slash is treated as invalid combo", async () => {
-    process.env.SENTRY_PROJECT = "my-org/";
+    process.env["SENTRY_PROJECT"] = "my-org/";
 
     const result = await resolveOrgAndProject({ cwd: "/test" });
 
@@ -1170,7 +1616,7 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   });
 
   test("SENTRY_PROJECT with leading slash is treated as invalid combo", async () => {
-    process.env.SENTRY_PROJECT = "/my-project";
+    process.env["SENTRY_PROJECT"] = "/my-project";
 
     const result = await resolveOrgAndProject({ cwd: "/test" });
 
@@ -1182,8 +1628,11 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
     // Regression: SENTRY_PROJECT="org/" + SENTRY_ORG="my-org" must NOT
     // produce project="org/" — the malformed combo should be discarded
     // and only the org from SENTRY_ORG should be returned.
-    process.env.SENTRY_ORG = "my-org";
-    process.env.SENTRY_PROJECT = "other-org/";
+    // Regression: SENTRY_PROJECT="org/" + SENTRY_ORG="my-org" must NOT
+    // produce project="org/" — the malformed combo should be discarded
+    // and only the org from SENTRY_ORG should be returned.
+    process.env["SENTRY_ORG"] = "my-org";
+    process.env["SENTRY_PROJECT"] = "other-org/";
 
     const result = await resolveOrgAndProject({ cwd: "/test" });
 
@@ -1194,8 +1643,8 @@ describe("env var resolution: SENTRY_ORG + SENTRY_PROJECT", () => {
   });
 
   test("malformed SENTRY_PROJECT with slash still provides org via SENTRY_ORG", async () => {
-    process.env.SENTRY_ORG = "my-org";
-    process.env.SENTRY_PROJECT = "other-org/";
+    process.env["SENTRY_ORG"] = "my-org";
+    process.env["SENTRY_PROJECT"] = "other-org/";
 
     const result = await resolveOrg({ cwd: "/test" });
 

@@ -226,11 +226,11 @@ up front, refresh it, or revoke a grant when Sentry later rejects it.
 `Authorization: Bearer ...` remains the MCP OAuth token format. A malformed
 `Sentry-Bearer` header returns `401` directly instead of falling back to OAuth.
 
-Direct-token sessions default to all active skills. Narrow the exposed tools
+Direct-token sessions default to all active access. Narrow the exposed tools
 with query parameters:
 
 ```bash
-curl "http://localhost:5173/mcp?skills=inspect,triage" \
+curl "http://localhost:5173/mcp?access=inspect,triage" \
   -H "Authorization: Sentry-Bearer $SENTRY_ACCESS_TOKEN" \
   -H "Accept: application/json, text/event-stream" \
   -H "Content-Type: application/json" \
@@ -275,7 +275,7 @@ pnpm -w run cli --mcp-host=http://localhost:5173/mcp/sentry "find_projects(organ
 **Verify OAuth consent shows the constraint:**
 
 - Start a fresh OAuth flow against a constrained MCP URL such as `http://localhost:5173/mcp/sentry` or `http://localhost:5173/mcp/sentry/javascript`
-- On the approval page, confirm the "Session scope" banner matches the constrained organization or project before approving
+- On the approval page, confirm the "Scoped to" line under the heading matches the constrained organization or project before approving
 
 **Note:** When testing with constraints, some tools are automatically filtered:
 
@@ -305,7 +305,7 @@ The web UI provides a chat interface for testing the MCP server.
 
 - Click "Connect to Sentry"
 - Authorize the application
-- Grant permissions (select skills)
+- Grant permissions (select access)
 
 **2. Basic Queries:**
 
@@ -433,11 +433,11 @@ ls -la ~/.sentry-mcp-tokens.json
 pnpm -w run cli "list organizations"
 ```
 
-### 2. Test Skills Permissions
+### 2. Test Access Permissions
 
 **In OAuth approval screen, test:**
 
-- Default selection: all active skills (inspect, seer, triage, project-management)
+- Default selection: all active access (inspect, seer, triage, project-management)
 - Minimal custom selection (inspect only)
 - Write-capable custom selection (triage, project-management)
 
@@ -561,16 +561,16 @@ cat packages/mcp-cloudflare/.env | grep SENTRY_CLIENT
 
 ### "Permission denied" errors
 
-**Cause:** Insufficient skills granted during OAuth.
+**Cause:** Insufficient access granted during OAuth.
 
 **Solution:**
 
 ```bash
-# Force re-authorization with more skills
+# Force re-authorization with more access
 rm ~/.sentry-mcp-tokens.json
 pnpm -w run cli "who am I?"
 
-# In OAuth approval screen, select all needed skills
+# In OAuth approval screen, select all needed access
 ```
 
 ### "Tool not found" errors
@@ -659,7 +659,7 @@ Before deploying changes:
 pnpm -w run build
 
 # 2. Type check
-pnpm -w run tsc
+pnpm -w run typecheck
 
 # 3. Lint
 pnpm -w run lint

@@ -16,7 +16,11 @@ class OpeningEventSource extends EventTarget {
 
 describe("LocalRouter", () => {
   beforeEach(() => {
-    window.history.replaceState(null, "", "/");
+    window.history.replaceState(
+      null,
+      "",
+      `/#stream=${encodeURIComponent("http://localhost:8969/stream")}`,
+    );
     vi.stubGlobal("EventSource", OpeningEventSource);
   });
 

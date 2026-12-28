@@ -4,7 +4,10 @@
  * Remove stored authentication credentials.
  */
 
+import type { InferOutput } from "valibot";
 import type { SentryContext } from "../../context.js";
+import { AuthLogoutOutputSchema } from "../../generated/output-schemas/auth.js";
+import type { AuthLogoutOutputSchema as AuthLogoutOutputSchemaSource } from "../../output-schemas/auth.js";
 import {
   pointDefaultUrlAtAccount,
   resolveAccountSelector,
@@ -38,20 +41,7 @@ import { CommandOutput } from "../../lib/formatters/output.js";
 import { parseLoginUrl } from "./login.js";
 
 /** Structured result of the logout operation */
-export type LogoutResult = {
-  /** Whether logout actually cleared credentials */
-  loggedOut: boolean;
-  /** Informational message when no action was taken */
-  message?: string;
-  /** Path where credentials were stored (when loggedOut is true) */
-  configPath?: string;
-  /** Accounts that were removed */
-  removed?: AccountSummary[];
-  /** Account that is active after logout, if any remain */
-  activeAccount?: AccountSummary;
-  /** Set when `all` was requested */
-  all?: boolean;
-};
+export type LogoutResult = InferOutput<typeof AuthLogoutOutputSchemaSource>;
 
 type LogoutFlags = {
   readonly url?: string;
@@ -121,7 +111,7 @@ export const logoutCommand = buildCommand({
       },
     ],
   },
-  output: { human: formatLogoutResult },
+  output: { human: formatLogoutResult, schema: AuthLogoutOutputSchema },
   parameters: {
     flags: {
       url: {
@@ -204,6 +194,7 @@ async function removeAccounts(accounts: AccountSummary[]): Promise<void> {
     (a, b) => Number(a.active) - Number(b.active),
   );
   for (const account of ordered) {
+    // oxlint-disable-next-line no-await-in-loop -- each removal promotes the next account, so accounts are removed in order
     await removeAccount(account.id, { promoteNext: true });
   }
 }

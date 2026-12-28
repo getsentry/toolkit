@@ -21,7 +21,7 @@ import {
 } from "../../lib/db/pagination.js";
 import { toSearchQueryError } from "../../lib/errors.js";
 import { formatFeedbackList } from "../../lib/formatters/feedback.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import {
   appendQueryHint,
   buildListCommand,
@@ -33,7 +33,10 @@ import {
   paginationHint,
   targetPatternExplanation,
 } from "../../lib/list-command.js";
-import { jsonTransformListResult, type ListJson } from "../../lib/org-list.js";
+import {
+  jsonTransformListResult,
+  type ListEnvelope,
+} from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
 import {
   type ResolvedOrgOptionalTarget,
@@ -120,7 +123,7 @@ function pageHint(
 function jsonTransformFeedbackList(
   result: FeedbackListResult,
   fields?: string[],
-): ListJson<SentryFeedback> {
+): ListEnvelope<SentryFeedback> {
   return jsonTransformListResult(
     {
       items: result.feedback,
@@ -181,7 +184,7 @@ export const listCommand = buildListCommand("feedback", {
   output: {
     human: formatFeedbackList,
     jsonTransform: jsonTransformFeedbackList,
-    schema: SentryFeedbackSchema,
+    schema: listOf(SentryFeedbackSchema),
   },
   parameters: {
     positional: {

@@ -11,6 +11,7 @@ import {
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { validateResourceId } from "../../utils/slug-validation";
+import { omitUndefined } from "../../internal/type-guards";
 
 export const updateDsnOutputSchema = z.object({
   dsn: z.object({
@@ -41,7 +42,7 @@ export const updateDsnOutputSchema = z.object({
 export default defineTool({
   name: "update_dsn",
   title: "Update DSN",
-  skills: ["project-management"], // DSN management is part of project setup
+  access: ["project-management"], // DSN management is part of project setup
   requiredScopes: ["project:write"],
   description:
     "Update a DSN (client key) on a Sentry project: rename it, activate or deactivate it, set or remove its rate limit, or change JavaScript Loader Script options. Returns the settings Sentry saved; tell the user if any requested setting did not change.",
@@ -109,6 +110,7 @@ export default defineTool({
       .optional(),
   },
   outputSchema: updateDsnOutputSchema,
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,
@@ -137,6 +139,7 @@ export default defineTool({
       params.loaderHasLogsAndMetrics !== undefined;
 
     if (!hasUpdates) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- Sentry accepts an empty key PUT and writes a no-op audit entry
       throw new UserInputError(
         "At least one setting must be provided to update. Provide one or more of: name, isActive, rateLimitWindow + rateLimitCount, disableRateLimit, browserSdkVersion, or loader options.",
       );
@@ -148,6 +151,7 @@ export default defineTool({
       (params.rateLimitWindow === undefined &&
         params.rateLimitCount !== undefined)
     ) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- rateLimit needs both window and count; one alone would be dropped
       throw new UserInputError(
         "Both rateLimitWindow and rateLimitCount must be provided together to set a rate limit.",
       );
@@ -158,6 +162,7 @@ export default defineTool({
       (params.rateLimitWindow !== undefined ||
         params.rateLimitCount !== undefined)
     ) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- disableRateLimit and window/count set the same rateLimit field
       throw new UserInputError(
         "Cannot both set a rate limit and disable it at the same time.",
       );
@@ -213,16 +218,18 @@ export default defineTool({
           params.loaderHasLogsAndMetrics;
     }
 
-    const clientKey = await apiService.updateClientKey({
-      organizationSlug,
-      projectSlug: params.projectSlug,
-      keyId: params.keyId,
-      name: params.name,
-      isActive: params.isActive,
-      rateLimit,
-      browserSdkVersion: params.browserSdkVersion,
-      dynamicSdkLoaderOptions,
-    });
+    const clientKey = await apiService.updateClientKey(
+      omitUndefined({
+        organizationSlug,
+        projectSlug: params.projectSlug,
+        keyId: params.keyId,
+        name: params.name,
+        isActive: params.isActive,
+        rateLimit,
+        browserSdkVersion: params.browserSdkVersion,
+        dynamicSdkLoaderOptions,
+      }),
+    );
 
     const { rateLimit: appliedRateLimit, dynamicSdkLoaderOptions: loader } =
       clientKey;

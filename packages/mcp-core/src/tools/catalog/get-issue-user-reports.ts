@@ -125,7 +125,7 @@ function mapUserReport(report: UserReport) {
 export default defineTool({
   name: "get_issue_user_reports",
   title: "Get Issue User Reports",
-  skills: ["inspect", "triage"],
+  access: ["inspect", "triage"],
   requiredScopes: ["event:read"],
   description:
     "Get the legacy User Reports and crash-report feedback attached to a Sentry issue: what users said happened. For User Feedback widget submissions, use search_issues.",

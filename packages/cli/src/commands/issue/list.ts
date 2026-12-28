@@ -36,6 +36,7 @@ import {
   encodeCompoundCursor,
   hasPreviousPage,
   resolveCursor,
+  targetCursorKey,
 } from "../../lib/db/pagination.js";
 import {
   clearProjectAliases,
@@ -55,7 +56,7 @@ import {
   shouldAutoCompact,
   writeIssueTable,
 } from "../../lib/formatters/index.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOrArrayOf } from "../../lib/formatters/output.js";
 import {
   appendQueryHint,
   buildListCommand,
@@ -67,6 +68,7 @@ import {
   targetPatternExplanation,
 } from "../../lib/list-command.js";
 import { logger } from "../../lib/logger.js";
+import { serverOf } from "../../lib/org-server.js";
 import {
   dispatchOrgScopedList,
   distributeFetchBudget,
@@ -81,9 +83,11 @@ import {
 import { withProgress } from "../../lib/polling.js";
 import {
   type ProjectSearchTargetResolution,
+  nameFooter,
+  nameTargets,
   type ResolvedTarget,
   resolveProjectBoundTargets,
-  resolveProjectIdsInOrg,
+  resolveProjectScope,
 } from "../../lib/resolve-target.js";
 import {
   SEARCH_SYNTAX_REFERENCE,
@@ -149,9 +153,9 @@ export type IssueListResult = ListResult<SentryIssue> & {
   /** Whether to use compact (single-line) table rendering */
   compact?: boolean;
   /** "More issues available" hint with actionable flags */
-  moreHint?: string;
+  moreHint?: string | undefined;
   /** DSN detection or multi-project summary footer */
-  footer?: string;
+  footer?: string | undefined;
 };
 
 /** @internal */ export type SortValue =
@@ -387,7 +391,7 @@ function formatListFooter(mode: "single" | "multi" | "none"): string {
     case "single":
       return `\nTip: Use '${sentry`issue view <ID>`}' to view details (bold part works as shorthand).`;
     case "multi":
-      return `\nTip: Use '${sentry`issue view <ALIAS>`}' to view details (see ALIAS column).`;
+      return `\nTip: Use '${sentry`issue view <ALIAS>`}' to view details (alias shown next to each SHORT ID).`;
     default:
       return `\nTip: Use '${sentry`issue view <SHORT_ID>`}' to view issue details.`;
   }
@@ -398,38 +402,52 @@ function formatListFooter(mode: "single" | "multi" | "none"): string {
   target: ResolvedTarget;
   issues: SentryIssue[];
   /** Whether the project has more issues beyond what was fetched. */
-  hasMore?: boolean;
+  hasMore?: boolean | undefined;
   /** Cursor to resume fetching from this project (for Phase 2 / next page). */
-  nextCursor?: string;
+  nextCursor?: string | undefined;
 };
+
+/**
+ * The project part of a fetch result's issue short IDs (`CLI-WEBSITE-4` →
+ * `cli-website`). Aliases start from the short IDs, since those are what
+ * people read and type, and an alias built from them always expands back to
+ * a real short ID. The target's `project` is not reliable for this: a DSN
+ * target missing from the project cache carries the DSN's numeric project
+ * ID. A result with no issues falls back to the named target's project.
+ */
+function shortIdProject(
+  result: IssueListFetchResult,
+  fallback: string,
+): string {
+  const shortId = result.issues[0]?.shortId;
+  const end = shortId?.lastIndexOf("-") ?? -1;
+  return shortId && end > 0 ? shortId.slice(0, end).toLowerCase() : fallback;
+}
 
 /**
  * Attach formatting options to each issue based on alias map.
  *
  * @param results - Issue list results with targets
- * @param aliasMap - Map from "org:project" to alias
- * @param isMultiProject - Whether in multi-project mode (shows ALIAS column)
+ * @param aliasMap - Map from "org/short ID project" to alias
+ * @param isMultiProject - Whether in multi-project mode (shows each issue's alias)
+ * @param named - Maps a target to its named version (see nameTargets)
  */
 function attachFormatOptions(
   results: IssueListFetchResult[],
   aliasMap: Map<string, string>,
   isMultiProject: boolean,
+  named: (target: ResolvedTarget) => ResolvedTarget,
 ): IssueTableRow[] {
-  return results.flatMap((result) =>
-    result.issues.map((issue) => {
-      const key = `${result.target.org}/${result.target.project}`;
-      const alias = aliasMap.get(key);
-      return {
-        issue,
-        orgSlug: result.target.org,
-        formatOptions: {
-          projectSlug: result.target.project,
-          projectAlias: alias,
-          isMultiProject,
-        },
-      };
-    }),
-  );
+  return results.flatMap((result) => {
+    const { org, project } = named(result.target);
+    const projectSlug = shortIdProject(result, project);
+    const alias = aliasMap.get(`${org}/${projectSlug}`);
+    return result.issues.map((issue) => ({
+      issue,
+      orgSlug: org,
+      formatOptions: { projectSlug, projectAlias: alias, isMultiProject },
+    }));
+  });
 }
 
 /**
@@ -489,21 +507,21 @@ type FetchResult = FetchResultOf<IssueListFetchResult>;
 async function fetchIssuesForTarget(
   target: ResolvedTarget,
   options: {
-    query?: string;
+    query?: string | undefined;
     limit: number;
     sort: SortValue;
-    statsPeriod?: string;
+    statsPeriod?: string | undefined;
     /** Absolute start datetime (ISO-8601). Mutually exclusive with statsPeriod. */
-    start?: string;
+    start?: string | undefined;
     /** Absolute end datetime (ISO-8601). Mutually exclusive with statsPeriod. */
-    end?: string;
+    end?: string | undefined;
     /** Resume from this cursor (Phase 2 redistribution or next-page resume). */
-    startCursor?: string;
-    onPage?: (fetched: number, limit: number) => void;
+    startCursor?: string | undefined;
+    onPage?: ((fetched: number, limit: number) => void) | undefined;
     /** Pre-computed API performance options. @see {@link buildListApiOptions} */
-    collapse?: IssueCollapseField[];
+    collapse?: IssueCollapseField[] | undefined;
     /** Stats period resolution — undefined when stats are collapsed. */
-    groupStatsPeriod?: "" | "14d" | "24h" | "auto";
+    groupStatsPeriod?: "" | "14d" | "24h" | "auto" | undefined;
   },
 ): Promise<FetchResult> {
   const result = await withAuthGuard(async () => {
@@ -599,7 +617,7 @@ async function runPhase2(
  * Options for {@link fetchWithBudget}.
  */
 type BudgetFetchOptions = {
-  query?: string;
+  query?: string | undefined;
   limit: number;
   sort: SortValue;
   statsPeriod?: string;
@@ -612,7 +630,7 @@ type BudgetFetchOptions = {
   /** Pre-computed collapse fields for API performance. @see {@link buildListApiOptions} */
   collapse?: IssueCollapseField[];
   /** Stats period resolution — undefined when stats are collapsed. */
-  groupStatsPeriod?: "" | "14d" | "24h" | "auto";
+  groupStatsPeriod?: "" | "14d" | "24h" | "auto" | undefined;
 };
 
 /**
@@ -647,7 +665,7 @@ async function fetchWithBudget(
       fetchIssuesForTarget(t, {
         ...options,
         limit: quotas[i] ?? 1,
-        startCursor: startCursors?.get(`${t.org}/${t.project}`),
+        startCursor: startCursors?.get(targetCursorKey(t)),
       }),
     ),
   );
@@ -779,10 +797,10 @@ async function fetchOrganizationIssues(
   flags: Pick<ListFlags, "query" | "limit" | "sort" | "json" | "fields">,
   timeRange: TimeRange,
   options: {
-    cursor?: string;
+    cursor?: string | undefined;
     /** Resolved numeric project IDs; omit for an org-wide listing. */
-    projects?: readonly number[];
-    onPage?: (fetched: number, limit: number) => void;
+    projects?: readonly number[] | undefined;
+    onPage?: ((fetched: number, limit: number) => void) | undefined;
   },
 ): Promise<IssuesPage> {
   const apiOpts = buildListApiOptions(flags);
@@ -817,8 +835,8 @@ type OrganizationIssuesOptions = {
 
 /**
  * Compute and persist project aliases for a comma-separated selector so the
- * ALIAS column and `sentry issue view <ALIAS>` work exactly as they do for
- * multi-target listings.
+ * alias next to each short ID and `sentry issue view <ALIAS>` work exactly as
+ * they do for multi-target listings.
  *
  * An explicit selector does not depend on the working directory, so the
  * aliases are stored without a DSN fingerprint and resolve from any
@@ -842,7 +860,9 @@ type OrganizationIssuesScope = {
   /** Org slug; the dispatcher has already resolved DSN-style identifiers. */
   org: string;
   /** Numeric project IDs for the SDK `project` param; absent for org-all. */
-  projectFilter?: number[];
+  projectIds?: number[];
+  /** The projects as a search filter, on a server without numeric IDs. */
+  projectQuery?: string;
   /** Positional form used in titles and pagination hints. */
   target: string;
   /** Cursor-stack context key. */
@@ -875,7 +895,7 @@ async function resolveOrganizationIssuesScope(
   }
   return {
     org,
-    projectFilter: await resolveProjectIdsInOrg(org, projects),
+    ...(await resolveProjectScope(org, projects)),
     target: formatProjectTarget(org, projects),
     contextKey: buildPaginationContextKey(
       "projects",
@@ -897,7 +917,7 @@ async function handleOrganizationIssues(
   options: OrganizationIssuesOptions,
 ): Promise<IssueListResult> {
   const { projects, flags, timeRange } = options;
-  const { org, projectFilter, target, contextKey } =
+  const { org, projectIds, projectQuery, target, contextKey } =
     await resolveOrganizationIssuesScope(options);
   const { cursor, direction } = resolveCursor(
     flags.cursor,
@@ -913,14 +933,24 @@ async function handleOrganizationIssues(
         json: flags.json,
       },
       (setMessage) =>
-        fetchOrganizationIssues(org, flags, timeRange, {
-          cursor,
-          projects: projectFilter,
-          onPage: (fetched, limit) =>
-            setMessage(
-              `Fetching issues, ${fetched} and counting (up to ${limit})...`,
-            ),
-        }),
+        fetchOrganizationIssues(
+          org,
+          {
+            ...flags,
+            ...(projectQuery && {
+              query: [projectQuery, flags.query].filter(Boolean).join(" "),
+            }),
+          },
+          timeRange,
+          {
+            cursor,
+            projects: projectIds,
+            onPage: (fetched, limit) =>
+              setMessage(
+                `Fetching issues, ${fetched} and counting (up to ${limit})...`,
+              ),
+          },
+        ),
     );
   } catch (error) {
     throw enrichIssueListError(error, flags);
@@ -939,9 +969,11 @@ async function handleOrganizationIssues(
 
   // Register aliases before the empty-page return so `issue view <ALIAS>`
   // always reflects the selector that was just queried, never a previous one.
-  const aliasMap = projects
-    ? registerSelectorAliases(org, projects)
-    : undefined;
+  // An alias stands for the project in a short ID like Sentry's.
+  const aliasMap =
+    projects && serverOf(org).sentryIssues
+      ? registerSelectorAliases(org, projects)
+      : undefined;
 
   if (issues.length === 0) {
     const nav = paginationHint({ hasPrev, hasMore, ...navHints });
@@ -957,7 +989,7 @@ async function handleOrganizationIssues(
   }
 
   // Org-wide and explicit project-list queries can contain several projects,
-  // so the ALIAS column identifies which project each issue belongs to.
+  // so each issue's alias identifies which project it belongs to.
   const displayRows: IssueTableRow[] = issues.map((issue) => {
     const projectSlug = issue.project?.slug ?? "";
     return {
@@ -992,8 +1024,8 @@ async function handleOrganizationIssues(
     displayRows,
     title: projects ? `Issues in ${target}` : `Issues in ${org}`,
     // Org-all never showed a footer tip; a project selector spans several
-    // projects, so point at the ALIAS-based `issue view` form.
-    ...(projects && { footerMode: "multi" as const }),
+    // projects, so point at the alias-based `issue view` form.
+    ...(aliasMap && { footerMode: "multi" as const }),
     compact: resolveCompact(flags.compact, displayRows.length),
   };
 }
@@ -1004,7 +1036,7 @@ type ResolvedTargetsOptions = {
   flags: ListFlags;
   cwd: string;
   timeRange: TimeRange;
-  projectSearchResolution?: ProjectSearchTargetResolution;
+  projectSearchResolution?: ProjectSearchTargetResolution | undefined;
 };
 
 /** Default --period value (used to detect user-implicit vs explicit). */
@@ -1097,22 +1129,23 @@ function formatDetailWithSuggestions(
  * Enrich an API error from issue listing with actionable suggestions.
  *
  * Handles both 400 (query/parameter) and 403 (permission) errors.
- * Re-throws non-ApiError and unhandled statuses unchanged.
+ * Returns the error to throw: non-ApiError values and unhandled statuses
+ * come back unchanged.
  */
 function enrichIssueListError(
   error: unknown,
   flags: Pick<ListFlags, "query" | "period" | "sort">,
-): never {
+): unknown {
   // A user-supplied --query the server cannot parse is a user input mistake,
   // not a CLI bug: surface it as a ValidationError. A 400 with no user --query
   // (the CLI built a bad query) falls through and stays a reported ApiError.
   const queryError = toSearchQueryError(error, flags.query);
   if (queryError !== error) {
-    throw queryError;
+    return queryError;
   }
   if (error instanceof ApiError) {
     if (error.status === 400) {
-      throw new ApiError(
+      return new ApiError(
         error.message,
         error.status,
         build400Detail(error.detail, flags),
@@ -1125,12 +1158,12 @@ function enrichIssueListError(
       const detail = error.enriched403
         ? appendProjectMembershipHint(error.detail)
         : build403Detail(error.detail);
-      throw new ApiError(error.message, error.status, detail, error.endpoint, {
+      return new ApiError(error.message, error.status, detail, error.endpoint, {
         enriched403: true,
       });
     }
   }
-  throw error;
+  return error;
 }
 
 /**
@@ -1197,9 +1230,10 @@ function build403Detail(originalDetail: unknown): string {
  * has already added scope/token hints and we only need the issue-list-specific
  * suggestion.
  */
-function appendProjectMembershipHint(detail: string | undefined): string {
-  const base = detail ?? "You do not have permission to perform this action.";
-  return `${base}\n  Verify project membership: ${sentry`project list <org>/`}`;
+function appendProjectMembershipHint(
+  detail = "You do not have permission to perform this action.",
+): string {
+  return `${detail}\n  Verify project membership: ${sentry`project list <org>/`}`;
 }
 
 /**
@@ -1255,7 +1289,7 @@ async function handleResolvedTargets(
 
   // Resolve per-target start cursors from the stored compound cursor (--cursor resume).
   // Sorted target keys must match the order used in buildMultiTargetContextKey.
-  const sortedTargetKeys = targets.map((t) => `${t.org}/${t.project}`).sort();
+  const sortedTargetKeys = targets.map(targetCursorKey).sort();
   const { cursor: rawCursor, direction } = resolveCursor(
     flags.cursor,
     PAGINATION_KEY,
@@ -1268,8 +1302,12 @@ async function handleResolvedTargets(
 
   const activeTargets =
     exhaustedTargets.size > 0
-      ? targets.filter((t) => !exhaustedTargets.has(`${t.org}/${t.project}`))
+      ? targets.filter((t) => !exhaustedTargets.has(targetCursorKey(t)))
       : targets;
+
+  // Uncached DSN targets carry numeric IDs. The fetch uses them as is, and
+  // the slugs for display and aliases resolve alongside it.
+  const naming = nameTargets(targets);
 
   const targetCount = activeTargets.length;
   const baseMessage =
@@ -1362,12 +1400,24 @@ async function handleResolvedTargets(
     throw new Error(`${prefix}: ${first.message}`);
   }
 
+  const named = await naming;
   const isMultiProject = validResults.length > 1;
   const isSingleProject = validResults.length === 1;
-  const firstTarget = validResults[0]?.target;
+  const firstTarget = validResults[0] && named(validResults[0].target);
+  const namedFooter = nameFooter(
+    footer,
+    targets,
+    failures.map((f) => f.target),
+    named,
+  );
 
   const { aliasMap, entries } = isMultiProject
-    ? buildProjectAliasMap(validResults)
+    ? buildProjectAliasMap(
+        validResults.map((result) => {
+          const { org, project } = named(result.target);
+          return { target: { org, project: shortIdProject(result, project) } };
+        }),
+      )
     : { aliasMap: new Map<string, string>(), entries: {} };
 
   if (isMultiProject) {
@@ -1381,6 +1431,7 @@ async function handleResolvedTargets(
     validResults,
     aliasMap,
     isMultiProject,
+    named,
   );
 
   // Only re-sort when merging results from multiple separately-fetched
@@ -1413,7 +1464,7 @@ async function handleResolvedTargets(
       if (!r.success) {
         return false;
       }
-      return `${r.data.target.org}/${r.data.target.project}` === key;
+      return targetCursorKey(r.data.target) === key;
     });
     if (result?.success) {
       // Successful fetch: null = exhausted (no more pages), string = has more
@@ -1465,7 +1516,9 @@ async function handleResolvedTargets(
   }
 
   if (issuesWithOptions.length === 0) {
-    const hint = footer ? `No issues found.\n\n${footer}` : "No issues found.";
+    const hint = namedFooter
+      ? `No issues found.\n\n${namedFooter}`
+      : "No issues found.";
     return { items: [], hint, hasMore: false, hasPrev, errors };
   }
 
@@ -1478,7 +1531,8 @@ async function handleResolvedTargets(
   if (isMultiProject) {
     footerMode = "multi";
   } else if (isSingleProject) {
-    footerMode = "single";
+    // Only Sentry's short IDs have a suffix to use as shorthand.
+    footerMode = serverOf(firstTarget?.org).sentryIssues ? "single" : "none";
   }
 
   let moreHint: string | undefined;
@@ -1513,7 +1567,7 @@ async function handleResolvedTargets(
     footerMode,
     compact: resolveCompact(flags.compact, issuesWithOptions.length),
     moreHint,
-    footer,
+    footer: namedFooter,
   };
 }
 
@@ -1617,15 +1671,11 @@ function jsonTransformIssueList(
   const transformed = jsonTransformListResult(result, fields);
   // Only inject into empty paginated envelopes — helps agents discover
   // query syntax when their search returned nothing.
-  if (
-    transformed &&
-    typeof transformed === "object" &&
-    !Array.isArray(transformed)
-  ) {
+  if (!Array.isArray(transformed)) {
     const envelope = transformed as Record<string, unknown>;
-    const data = envelope.data;
+    const data = envelope["data"];
     if (Array.isArray(data) && data.length === 0) {
-      envelope._searchSyntax = SEARCH_SYNTAX_REFERENCE;
+      envelope["_searchSyntax"] = SEARCH_SYNTAX_REFERENCE;
     }
   }
   return transformed;
@@ -1635,7 +1685,7 @@ function jsonTransformIssueList(
 const issueListOutput = {
   human: formatIssueListHuman,
   jsonTransform: jsonTransformIssueList,
-  schema: SentryIssueSchema,
+  schema: listOrArrayOf(SentryIssueSchema),
 };
 
 // ---------------------------------------------------------------------------
@@ -1643,6 +1693,7 @@ const issueListOutput = {
 // ---------------------------------------------------------------------------
 
 export const listCommand = buildListCommand("issue", {
+  supportsLocal: true,
   docs: {
     brief: "List issues in a project",
     fullDescription:
@@ -1689,6 +1740,10 @@ export const listCommand = buildListCommand("issue", {
       {
         description: "Search for a project across organizations",
         run: "issue list frontend",
+      },
+      {
+        description: "Errors in a Sentry Local session, grouped (no login)",
+        run: "issue list @local/web",
       },
       {
         description: "Show only unresolved issues",
@@ -1805,7 +1860,7 @@ export const listCommand = buildListCommand("issue", {
       const displayRows: IssueTableRow[] = [
         {
           issue,
-          orgSlug: org ?? "",
+          orgSlug: org,
           formatOptions: {
             projectSlug: issue.project?.slug ?? "",
             isMultiProject: false,
@@ -1881,9 +1936,11 @@ export const listCommand = buildListCommand("issue", {
       },
     })) as IssueListResult;
 
-    const combinedHint = buildCombinedHint(result);
+    const hints = [buildCombinedHint(result)];
+    const servers = result.displayRows?.map(({ orgSlug }) => serverOf(orgSlug));
+    hints.push(servers?.find(({ issuesNote }) => issuesNote)?.issuesNote);
 
     yield new CommandOutput(result);
-    return { hint: combinedHint };
+    return { hint: hints.filter(Boolean).join("\n") || undefined };
   },
 });

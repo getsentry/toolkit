@@ -3,11 +3,13 @@
  */
 
 import {
+  boolean,
   description,
   type InferOutput,
   nullable,
   number,
   object,
+  optional,
   picklist,
   pipe,
   string,
@@ -43,3 +45,27 @@ export const TrialListEntrySchema = object({
 
 /** JSON output of one trial of `trial list`. */
 export type TrialListEntryOutput = InferOutput<typeof TrialListEntrySchema>;
+
+/**
+ * `trial start`: the started trial. For the plan trial it writes the
+ * upgrade page's `url` and `qr` first, then the trial with `opened`.
+ */
+export const TrialStartOutputSchema = object({
+  name: pipe(optional(string()), description("Trial name")),
+  category: pipe(optional(string()), description("Trial category")),
+  organization: pipe(optional(string()), description("Organization slug")),
+  lengthDays: pipe(
+    optional(nullable(number())),
+    description("Trial length in days"),
+  ),
+  started: pipe(optional(boolean()), description("Whether the trial started")),
+  url: pipe(
+    optional(string()),
+    description("Plan trial: the page that starts it"),
+  ),
+  qr: pipe(optional(string()), description("Plan trial: QR code of url")),
+  opened: pipe(
+    optional(boolean()),
+    description("Plan trial: whether the page was opened in a browser"),
+  ),
+});

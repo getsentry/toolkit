@@ -1,4 +1,5 @@
 import type { SentryContext } from "../../../context.js";
+import { MetricAlertViewOutputSchema } from "../../../generated/output-schemas/alert.js";
 import {
   getIssueAlertWorkflowDocument,
   getMetricAlertRule,
@@ -6,11 +7,13 @@ import {
 import { openInBrowser } from "../../../lib/browser.js";
 import { buildCommand } from "../../../lib/command.js";
 import { ApiError } from "../../../lib/errors.js";
+import { mapBounded } from "../../../lib/fan-out.js";
+import { ORG_FANOUT_CONCURRENCY } from "../../../lib/api/infrastructure.js";
 import {
   formatMetricAlertView,
   type MetricAlertViewResult,
 } from "../../../lib/formatters/alerts.js";
-import { filterFields } from "../../../lib/formatters/json.js";
+import { filterFieldsIfSet } from "../../../lib/formatters/json.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import { resolveOrgOnlyTarget } from "../../../lib/resolve-target.js";
 import { buildMetricAlertsUrl } from "../../../lib/sentry-web-urls.js";
@@ -58,15 +61,17 @@ export const viewCommand = buildCommand({
   },
   output: {
     human: formatMetricAlertView,
-    jsonTransform: (data: MetricAlertViewResult, fields) => {
-      const result = {
-        ...data.rule,
-        org: data.orgSlug,
-        workflows: data.workflows,
-        workflowErrors: data.workflowErrors,
-      };
-      return fields?.length ? filterFields(result, fields) : result;
-    },
+    jsonTransform: (data: MetricAlertViewResult, fields?: string[]) =>
+      filterFieldsIfSet(
+        {
+          ...data.rule,
+          org: data.orgSlug,
+          workflows: data.workflows,
+          workflowErrors: data.workflowErrors,
+        },
+        fields,
+      ),
+    schema: MetricAlertViewOutputSchema,
   },
   parameters: {
     positional: {
@@ -119,22 +124,32 @@ export const viewCommand = buildCommand({
       workflows: [],
       workflowErrors: [],
     };
-    for (const id of new Set(rule.workflowIds ?? [])) {
-      try {
-        data.workflows.push(
-          await getIssueAlertWorkflowDocument(result.orgSlug, id),
-        );
-      } catch (error) {
-        // A missing or inaccessible link must not hide the readable detector
-        // or be mistaken for an alert with no notification configuration.
-        if (
-          error instanceof ApiError &&
-          (error.status === 403 || error.status === 404)
-        ) {
-          data.workflowErrors.push({ id, status: error.status });
-        } else {
+    const lookups = await mapBounded(
+      new Set(rule.workflowIds ?? []),
+      async (id) => {
+        try {
+          return {
+            workflow: await getIssueAlertWorkflowDocument(result.orgSlug, id),
+          };
+        } catch (error) {
+          // A missing or inaccessible link must not hide the readable detector
+          // or be mistaken for an alert with no notification configuration.
+          if (
+            error instanceof ApiError &&
+            (error.status === 403 || error.status === 404)
+          ) {
+            return { error: { id, status: error.status } };
+          }
           throw error;
         }
+      },
+      ORG_FANOUT_CONCURRENCY,
+    );
+    for (const lookup of lookups) {
+      if ("workflow" in lookup) {
+        data.workflows.push(lookup.workflow);
+      } else {
+        data.workflowErrors.push(lookup.error);
       }
     }
     yield new CommandOutput(data);

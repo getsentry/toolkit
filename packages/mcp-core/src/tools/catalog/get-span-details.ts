@@ -11,7 +11,7 @@ import getTraceDetails from "./get-trace-details";
 export default defineTool({
   name: "get_span_details",
   title: "Get Span Details",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["event:read"],
   requiredCapabilities: ["traces"],
   description:

@@ -11,7 +11,7 @@ We welcome contributions to the Sentry CLI! This guide will help you get started
 
 <!-- GENERATED:START dev-prereq -->
 - [Node.js](https://nodejs.org) (v22.15 or later)
-- [pnpm](https://pnpm.io) (v11.8 or later)
+- [pnpm](https://pnpm.io) (v12.18 or later)
 <!-- GENERATED:END dev-prereq -->
 - Git
 
@@ -57,36 +57,34 @@ toolkit/
 │       │   ├── commands/       # CLI commands
 │       │   │   ├── agent-conversation/# list, view
 │       │   │   ├── alert/       # create, delete, edit, list, view
-│       │   │   ├── attribute/   # list
+│       │   │   ├── attribute/   # list, view
 │       │   │   ├── auth/        # bootstrap, list, login, logout, refresh, status, switch, token, whoami
 │       │   │   ├── build/       # download, upload
 │       │   │   ├── cli/         # completion, defaults, feedback, fix, import, setup, uninstall, upgrade
-│       │   │   ├── code-mappings/# upload
-│       │   │   ├── dart-symbol-map/# upload
+│       │   │   ├── code-mapping/# upload
 │       │   │   ├── dashboard/   # add, create, delete, edit, list, restore, revisions, view
-│       │   │   ├── debug-files/ # bundle-jvm, bundle-sources, check, find, print-sources, upload
+│       │   │   ├── debug-file/  # bundle-jvm, bundle-sources, check, find, print-sources, split, upload, uuid
 │       │   │   ├── docs/        # list, query
-│       │   │   ├── dsn/         # list
-│       │   │   ├── event/       # analytics, list, send, view
+│       │   │   ├── dsn/         # create, disable, enable, list, loader, rate-limit, rename
+│       │   │   ├── event/       # analytics, download, list, send, view
 │       │   │   ├── feedback/    # list, resolve, spam, unresolve, view
 │       │   │   ├── integration/ # delete, list
-│       │   │   ├── issue/       # archive, events, explain, link, list, merge, plan, resolve, tags, unlink, unresolve, view
-│       │   │   ├── local/       # close, create, list, reset, restart, retention, run, serve, start, status, stop, view
-│       │   │   ├── log/         # list, view
+│       │   │   ├── issue/       # activity, archive, assign, comment, events, explain, link, list, merge, plan, prioritize, resolve, tags, unassign, unlink, unresolve, user-reports, view
+│       │   │   ├── local/       # close, create, list, reset, restart, retention, run, serve, start, status, stop, tail, view
+│       │   │   ├── log/         # list, tail, view
+│       │   │   ├── member/      # list
 │       │   │   ├── monitor/     # list, run
 │       │   │   ├── org/         # list, view
-│       │   │   ├── platform/    # list
-│       │   │   ├── proguard/    # upload, uuid
-│       │   │   ├── project/     # create, delete, list, view
-│       │   │   ├── react-native/# gradle, xcode
-│       │   │   ├── release/     # archive, create, delete, deploy, deploys, finalize, list, propose-version, restore, set-commits, view
+│       │   │   ├── platform/    # list, set, view
+│       │   │   ├── project/     # create, delete, list, rename, unlink, view
+│       │   │   ├── release/     # archive, commits, create, delete, deploy, deploys, finalize, list, propose-version, restore, set-commits, view
 │       │   │   ├── replay/      # download, list, view
 │       │   │   ├── repo/        # list
-│       │   │   ├── snapshots/   # diff, download, upload
-│       │   │   ├── sourcemap/   # inject, resolve, upload
+│       │   │   ├── snapshot/    # diff, download, list, upload
+│       │   │   ├── sourcemap/   # gradle, inject, resolve, upload, xcode
 │       │   │   ├── span/        # list, view
-│       │   │   ├── status/      # show
-│       │   │   ├── team/        # list
+│       │   │   ├── status/      # view
+│       │   │   ├── team/        # create, link, list, unlink
 │       │   │   ├── token/       # create, delete, list
 │       │   │   ├── trace/       # list, logs, view
 │       │   │   ├── trial/       # list, start
@@ -97,7 +95,7 @@ toolkit/
 │       │   │   ├── init.ts      # Print instructions for a coding agent to set up Sentry
 │       │   │   ├── mcp.ts       # Start a local Sentry MCP server
 │       │   │   ├── schema.ts    # Browse the Sentry API schema
-│       │   │   └── wasm-split.ts# Add build ids to WebAssembly modules and split out debug data
+│       │   │   └── wizard.ts    # Set up the Sentry SDK in your project interactively
 │       │   ├── lib/            # Shared utilities
 │       │   └── types/          # TypeScript types and Valibot schemas
 │       ├── test/               # Test files (mirrors src/ structure)

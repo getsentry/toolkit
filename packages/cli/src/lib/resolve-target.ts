@@ -9,9 +9,11 @@
  * 1. Explicit CLI flags
  * 2. SENTRY_ORG / SENTRY_PROJECT environment variables
  * 3. `.sentryclirc` config file (walked up from CWD, merged with global)
- * 4. Config defaults (SQLite)
- * 5. DSN auto-detection (source code, .env files, environment variables)
- * 6. Directory name inference (matches project slugs with word boundaries)
+ * 4. DSN auto-detection (source code, .env files, environment variables)
+ * 5. Config defaults (SQLite) for a project; org-only lookups check the
+ *    default org before DSNs
+ * 6. Projects linked in Sentry to the git remote's repository
+ * 7. Directory name inference (matches project slugs with word boundaries)
  */
 
 import { basename } from "node:path";
@@ -25,14 +27,17 @@ import {
   findProjectByDsn,
   findProjectsByPattern,
   findProjectsBySlug,
+  findRepositoryProjects,
   getProject,
   listOrganizations,
+  listOrganizationsUncached,
   listProjects,
   listProjectsPaginated,
   ORG_FANOUT_CONCURRENCY,
   type ProjectWithOrg,
   resolveOrgDisplayName,
 } from "./api-client.js";
+import { pickProjectsForPath, sortByLinkStrength } from "./api/repositories.js";
 import { sentry } from "./app-identity.js";
 import {
   looksLikeIssueShortId,
@@ -48,6 +53,11 @@ import {
 } from "./db/defaults.js";
 import { getCachedDsn, setCachedDsn } from "./db/dsn-cache.js";
 import {
+  type CachedRepoProject,
+  getCachedRepoProjects,
+  setCachedRepoProjects,
+} from "./db/repo-project-cache.js";
+import {
   getCachedProject,
   getCachedProjectByDsnKey,
   getCachedProjectById,
@@ -58,6 +68,7 @@ import {
 import { getOrgByNumericId } from "./db/regions.js";
 import type { DetectedDsn, DsnDetectionResult } from "./dsn/index.js";
 import {
+  createDetectedDsn,
   detectAllDsns,
   detectDsn,
   findProjectRoot,
@@ -73,11 +84,17 @@ import {
   ValidationError,
   withAuthGuard,
 } from "./errors.js";
+import { mapBounded } from "./fan-out.js";
+import { saveRepositoryLink } from "./repository-link.js";
 import { fuzzyMatch } from "./fuzzy.js";
+import { getWorkTreePrefix, inferRepositoryName } from "./git.js";
 import { canShowSelectPrompt, selectWithFilter } from "./select-prompt.js";
+import { refuseLocal } from "./local-server.js";
+import { serverOf } from "./org-server.js";
 import { logger } from "./logger.js";
 import { resolveEffectiveOrg } from "./region.js";
 import { CONFIG_FILENAME, loadSentryCliRc } from "./sentryclirc.js";
+import { getTargetScope } from "./target-scope.js";
 import { setOrgProjectContext, withTracingSpan } from "./telemetry.js";
 import { parseSntrysClaim } from "./token-claims.js";
 import { isAllDigits, shellQuote } from "./utils.js";
@@ -121,15 +138,15 @@ export type ResolvedTarget = {
   /** Project slug for API calls */
   project: string;
   /** Numeric project ID for API query params (avoids "not actively selected" errors) */
-  projectId?: number;
+  projectId?: number | undefined;
   /** Human-readable org name (falls back to slug) */
   orgDisplay: string;
   /** Human-readable project name (falls back to slug) */
   projectDisplay: string;
   /** Source description if auto-detected (e.g., ".env.local", "src/index.ts") */
-  detectedFrom?: string;
+  detectedFrom?: string | undefined;
   /** Package path in monorepo (e.g., "packages/frontend") */
-  packagePath?: string;
+  packagePath?: string | undefined;
   /** Full project data when already fetched (avoids redundant getProject re-fetch) */
   projectData?: SentryProject;
 };
@@ -201,6 +218,57 @@ export async function resolveTargetSlugs(
   };
 }
 
+/**
+ * Resolve the slugs of targets that carry numeric IDs, for display and
+ * aliases, while the IDs already serve the API calls. Start it before the
+ * fetch so the lookups run alongside it. It never rejects: a target whose
+ * lookup fails keeps its IDs. Resolved slugs are cached, so later runs need
+ * no lookup.
+ *
+ * @returns A function from a target to its named version
+ */
+export async function nameTargets(
+  targets: readonly ResolvedTarget[],
+): Promise<(target: ResolvedTarget) => ResolvedTarget> {
+  const limit = pLimit(ORG_FANOUT_CONCURRENCY);
+  const named = await Promise.all(
+    targets.map((target) =>
+      limit(async () => {
+        try {
+          return await resolveTargetSlugs(target);
+        } catch (error) {
+          log.debug(
+            `Failed to resolve slugs for ${target.org}/${target.project}`,
+            error,
+          );
+          return target;
+        }
+      }),
+    ),
+  );
+  const key = (t: ResolvedTarget) => `${t.org}/${t.project}`;
+  const byKey = new Map(targets.map((t, i) => [key(t), named[i] ?? t]));
+  return (target) => byKey.get(key(target)) ?? target;
+}
+
+/**
+ * Rebuild a DSN detection footer from the named targets, leaving out the
+ * targets whose fetch failed, so it lists only the projects the command
+ * showed. Other footers, such as a project search footer, stay as they are.
+ */
+export function nameFooter(
+  footer: string | undefined,
+  targets: readonly ResolvedTarget[],
+  failed: readonly ResolvedTarget[],
+  name: (target: ResolvedTarget) => ResolvedTarget,
+): string | undefined {
+  if (!footer || footer !== formatMultipleProjectsFooter(targets)) {
+    return footer;
+  }
+  const shown = targets.filter((t) => !failed.includes(t));
+  return formatMultipleProjectsFooter(shown.map(name)) || undefined;
+}
+
 /** Look up project identity across numeric-key and discovery caches. */
 function getCachedTargetProject(
   target: ResolvedTarget,
@@ -223,9 +291,9 @@ export type ResolvedTargets = {
   /** All resolved targets */
   targets: ResolvedTarget[];
   /** Footer message to display if multiple projects detected */
-  footer?: string;
+  footer?: string | undefined;
   /** Number of self-hosted DSNs that were detected but couldn't be resolved */
-  skippedSelfHosted?: number;
+  skippedSelfHosted?: number | undefined;
   /** All detected DSNs (for fingerprinting in alias cache) */
   detectedDsns?: DetectedDsn[];
 };
@@ -237,7 +305,7 @@ export type ResolvedOrg = {
   /** Organization slug for API calls */
   org: string;
   /** Source description if auto-detected */
-  detectedFrom?: string;
+  detectedFrom?: string | undefined;
 };
 
 /**
@@ -245,15 +313,15 @@ export type ResolvedOrg = {
  */
 export type ResolveOptions = {
   /** Organization slug */
-  org?: string;
+  org?: string | undefined;
   /** Project slug */
-  project?: string;
+  project?: string | undefined;
   /** Current working directory for DSN detection */
   cwd: string;
   /** Usage hint shown when only one of org/project is provided */
   usageHint?: string;
   /** Format a retry command for an explicit org/project candidate after detection fails. */
-  formatRecoveryCommand?: (target: string) => string;
+  formatRecoveryCommand?: ((target: string) => string) | undefined;
   /**
    * Whether an interactive org/project picker may be shown when auto-detection
    * fails. Only consulted by {@link resolveOrgProjectOrGuide}. When omitted, it
@@ -268,75 +336,55 @@ export type ResolveOptions = {
  */
 export type ResolveOrgOptions = {
   /** Organization slug */
-  org?: string;
+  org?: string | undefined;
   /** Current working directory for DSN detection */
   cwd: string;
 };
 
 /**
- * Resolve organization and project from DSN detection.
+ * Resolve organization and project from DSN detection, the same way
+ * {@link resolveAllTargets} resolves each detected DSN.
  *
- * A SaaS DSN already encodes org+project identity, so this never makes a
+ * A SaaS DSN already encodes org+project identity, so it never makes a
  * discovery API call: it returns cached slugs when available and otherwise
- * builds the target from the DSN's numeric IDs (valid API identifiers).
+ * builds the target from the DSN's numeric IDs (valid API identifiers). A
+ * DSN without an org ID (self-hosted) is looked up by its public key.
  *
  * @param cwd - Current working directory to search for DSN
  * @returns Resolved target with org/project info, or null if DSN not found
+ *   or not resolved
  */
 export async function resolveFromDsn(
   cwd: string,
 ): Promise<ResolvedTarget | null> {
   const dsn = await detectDsn(cwd);
-  if (!(dsn?.orgId && dsn.projectId)) {
-    return null;
-  }
-
-  const detectedFrom = getDsnSourceDescription(dsn);
-
-  // Resolution the DSN detection layer already surfaced (dsn_cache) — no lookup.
-  if (dsn.resolved) {
-    return {
-      org: dsn.resolved.orgSlug,
-      project: dsn.resolved.projectSlug,
-      projectId: toNumericId(dsn.projectId),
-      orgDisplay: dsn.resolved.orgName,
-      projectDisplay: dsn.resolved.projectName,
-      detectedFrom,
-    };
-  }
-
-  // Locally cached slugs — no lookup.
-  const cached = getCachedProject(dsn.orgId, dsn.projectId);
-  if (cached) {
-    return {
-      org: cached.orgSlug,
-      project: cached.projectSlug,
-      projectId: toNumericId(cached.projectId),
-      orgDisplay: cached.orgName,
-      projectDisplay: cached.projectName,
-      detectedFrom,
-    };
-  }
-
-  // The DSN already encodes org+project identity, so skip the getProject
-  // discovery call (and its auth round-trip). Enrich the org slug from the
-  // local regions cache when available, otherwise fall back to the numeric IDs
-  // — the API accepts both as {org,project}_id_or_slug path params.
-  return dsnTargetFromNumericIds(dsn.orgId, dsn.projectId, detectedFrom);
+  return dsn?.projectId ? await resolveDsnToTarget(dsn) : null;
 }
 
 /**
- * Build a {@link ResolvedTarget} straight from a DSN's numeric org/project IDs
- * without any API discovery. The org slug is resolved from the local regions
- * cache when present; both IDs are otherwise valid API identifiers.
+ * Resolve the organization and project of a DSN string, such as one from
+ * `--dsn` or `SENTRY_DSN`, the same way {@link resolveFromDsn} resolves a
+ * detected one.
+ *
+ * @returns The target, or null when the DSN is invalid or not resolved
+ */
+export async function resolveDsnTarget(
+  raw: string,
+): Promise<ResolvedTarget | null> {
+  const dsn = createDetectedDsn(raw, "config", "DSN");
+  return dsn ? await resolveDsnToTarget(dsn) : null;
+}
+
+/**
+ * Build a {@link ResolvedTarget} from an org slug and a DSN's numeric project
+ * ID, without a project lookup. The project ID is a valid API identifier.
  */
 function dsnTargetFromNumericIds(
-  orgId: string,
+  org: string,
   projectId: string,
   detectedFrom: string,
   packagePath?: string,
 ): ResolvedTarget {
-  const org = getOrgByNumericId(orgId)?.slug ?? orgId;
   return {
     org,
     project: projectId,
@@ -420,7 +468,6 @@ async function normalizeNumericOrg(orgId: string): Promise<string | null> {
   // so we do a targeted refresh via listOrganizationsUncached().
   let organizations: { id: string; slug: string }[];
   try {
-    const { listOrganizationsUncached } = await import("./api-client.js");
     organizations = await listOrganizationsUncached();
   } catch (error) {
     // Can't verify membership (offline, not authenticated): keep the raw ID
@@ -565,17 +612,37 @@ async function resolveDsnToTarget(
   }
 
   // The DSN already encodes org+project identity, so skip the getProject
-  // discovery call (and its auth round-trip) and build the target directly.
-  return dsnTargetFromNumericIds(
-    orgId,
-    dsnProjectId,
-    detectedFrom,
-    packagePath,
-  );
+  // discovery call and build the target directly. Map the org ID to a slug
+  // the user can access (one cached org-list call), and drop a DSN whose org
+  // is none of theirs instead of sending its raw ID to the API.
+  const org = await normalizeNumericOrg(orgId);
+  if (org === null) {
+    log.warn(
+      `Ignoring organization ID '${orgId}' from ${detectedFrom}: none of your organizations has this ID`,
+    );
+    return null;
+  }
+  return dsnTargetFromNumericIds(org, dsnProjectId, detectedFrom, packagePath);
 }
 
 /** Minimum directory name length for inference (avoids matching too broadly) */
 const MIN_DIR_NAME_LENGTH = 2;
+
+/** The target from the saved org/project defaults, if both are set. */
+function savedDefaultTarget(): ResolvedTarget | null {
+  const org = getDefaultOrganization();
+  const project = getDefaultProject();
+  if (!(org && project)) {
+    return null;
+  }
+  return {
+    org,
+    project,
+    orgDisplay: org,
+    projectDisplay: project,
+    detectedFrom: `saved defaults (${sentry`cli defaults`})`,
+  };
+}
 
 /**
  * Check if a directory name is valid for project inference.
@@ -669,18 +736,19 @@ async function inferFromDirectoryName(cwd: string): Promise<ResolvedTargets> {
   // Cache all matches for faster subsequent lookups
   const [primary] = matches;
   if (primary) {
-    const allResolved = matches.map((m) => ({
+    const toResolvedInfo = (m: (typeof matches)[number]) => ({
       orgSlug: m.orgSlug,
       orgName: m.organization?.name ?? m.orgSlug,
       projectSlug: m.slug,
       projectName: m.name,
-    }));
+    });
+    const allResolved = matches.map(toResolvedInfo);
 
     setCachedDsn(projectRoot, {
       dsn: "", // No DSN for inferred
       projectId: primary.id,
       source: "inferred",
-      resolved: allResolved[0], // Primary for backwards compatibility
+      resolved: toResolvedInfo(primary), // Primary for backwards compatibility
       allResolved,
     });
   }
@@ -705,6 +773,105 @@ async function inferFromDirectoryName(cwd: string): Promise<ResolvedTargets> {
 }
 
 /**
+ * Search every accessible organization for the projects linked to a
+ * repository, strongest link first, and cache the result.
+ *
+ * Like directory name inference, it finds nothing when the user is not
+ * logged in or the API fails, so detection falls through to the next step.
+ * A result is cached only when every organization answered, so a failed
+ * search is not remembered as "no linked project".
+ *
+ * @param repoName - Repository path from the git remote (`owner/repo`)
+ * @returns The linked projects with their organizations
+ */
+async function fetchRepositoryProjects(
+  repoName: string,
+): Promise<CachedRepoProject[]> {
+  let orgs: SentryOrganization[];
+  try {
+    orgs = await listOrganizations();
+  } catch (error) {
+    log.debug("Could not list organizations for repository lookup", error);
+    return [];
+  }
+
+  // `null` marks an organization whose search failed.
+  const perOrg = await mapBounded(
+    orgs,
+    async (org) => {
+      try {
+        const projects = await findRepositoryProjects(org.slug, repoName);
+        const orgName = resolveOrgDisplayName(org.slug, org.name);
+        return projects.map((p) => ({ ...p, orgSlug: org.slug, orgName }));
+      } catch (error) {
+        log.debug(`Could not look up "${repoName}" in '${org.slug}'`, error);
+        return null;
+      }
+    },
+    ORG_FANOUT_CONCURRENCY,
+  );
+
+  const linked = sortByLinkStrength(perOrg.flatMap((p) => p ?? []));
+  const complete = perOrg.every((p) => p !== null);
+  if (complete) {
+    try {
+      setCachedRepoProjects(repoName, linked);
+    } catch (error) {
+      log.debug(`Could not cache the projects linked to "${repoName}"`, error);
+    }
+  }
+  return linked;
+}
+
+/**
+ * Find the projects that Sentry links to the checkout's repository.
+ *
+ * Reads the repository from the `upstream` or `origin` remote, finds it in
+ * every accessible organization, and returns the projects linked to it,
+ * strongest link first across organizations. In a monorepo, only the
+ * projects whose code mappings cover the current directory are returned.
+ * The lookup is cached per repository for a day. Sentry makes these links during SCM-first project
+ * creation, when it derives code mappings, and in project settings.
+ *
+ * @param cwd - Current working directory
+ * @returns Resolved targets, or empty when there is no remote or no link
+ */
+async function inferFromRepository(cwd: string): Promise<ResolvedTargets> {
+  const { projectRoot } = await findProjectRoot(cwd);
+  const repo = inferRepositoryName(projectRoot);
+  if (!repo) {
+    return { targets: [] };
+  }
+
+  const linked =
+    getCachedRepoProjects(repo.name) ??
+    (await fetchRepositoryProjects(repo.name));
+
+  // In a monorepo, keep the projects whose code mappings cover this directory.
+  const prefix = getWorkTreePrefix(cwd);
+  const owners =
+    prefix === undefined ? linked : pickProjectsForPath(linked, prefix);
+
+  const detectedFrom = `repository "${repo.name}"`;
+  const targets: ResolvedTarget[] = owners.map((p) => ({
+    org: p.orgSlug,
+    project: p.slug,
+    projectId: toNumericId(p.id),
+    orgDisplay: p.orgName,
+    projectDisplay: p.slug,
+    detectedFrom,
+  }));
+
+  return {
+    targets,
+    footer:
+      targets.length > 1
+        ? `Found ${targets.length} projects linked to repository "${repo.name}"`
+        : undefined,
+  };
+}
+
+/**
  * Read org/project from SENTRY_ORG and SENTRY_PROJECT environment variables.
  *
  * SENTRY_PROJECT supports the `<org>/<project>` combo notation (presence of
@@ -718,12 +885,13 @@ async function inferFromDirectoryName(cwd: string): Promise<ResolvedTargets> {
  *
  * @returns Resolved org+project, org-only, or null if no org source is set
  */
-function resolveFromEnvVars(): {
+export function resolveFromEnvVars(): {
   org: string;
   project?: string;
   detectedFrom: string;
 } | null {
-  const rawProject = getEnv().SENTRY_PROJECT?.trim();
+  const rawProject = getEnv()["SENTRY_PROJECT"]?.trim();
+  refuseLocal([getEnv()["SENTRY_ORG"]?.trim(), rawProject]);
 
   // SENTRY_PROJECT=org/project combo takes priority.
   // If the value contains a slash it is always treated as combo notation;
@@ -737,11 +905,11 @@ function resolveFromEnvVars(): {
       return { org, project, detectedFrom: "SENTRY_PROJECT env var" };
     }
     // Malformed combo — fall through without using rawProject as a slug
-    const envOrg = getEnv().SENTRY_ORG?.trim();
+    const envOrg = getEnv()["SENTRY_ORG"]?.trim();
     return envOrg ? { org: envOrg, detectedFrom: "SENTRY_ORG env var" } : null;
   }
 
-  const envOrg = getEnv().SENTRY_ORG?.trim();
+  const envOrg = getEnv()["SENTRY_ORG"]?.trim();
 
   if (envOrg && rawProject) {
     return {
@@ -862,7 +1030,7 @@ async function findSimilarProjectsAcrossOrgs(
       });
       nameMatchedSlugs = matchedNames
         .map((n) => nameToSlug.get(n))
-        .filter((s): s is string => s !== null && s !== undefined);
+        .filter((s): s is string => s !== undefined);
     }
 
     // Merge slug matches and name matches, preferring slug matches.
@@ -1092,10 +1260,11 @@ function buildProjectNotFoundSuggestions(
 /**
  * Fetch the numeric project ID for an explicit org/project pair.
  *
- * Throws on auth errors and 404s (user-actionable). Returns undefined
- * for transient failures (network, 500s) so the command can still
- * attempt slug-based querying as a fallback. Callers that cannot fall
- * back to slug scoping pass `strict` to get the underlying error instead.
+ * Throws on auth errors, 404s, and a project outside the session's scope
+ * (user-actionable). Returns undefined for transient failures (network,
+ * 500s) so the command can still attempt slug-based querying as a
+ * fallback. Callers that cannot fall back to slug scoping pass `strict` to
+ * get the underlying error instead.
  *
  * On 404, attempts to list similar projects in the org to help the
  * user find the correct slug (CLI-C0, 36 users).
@@ -1104,7 +1273,9 @@ function buildProjectNotFoundSuggestions(
  * `GET /projects/{org}/{project}/` call on every `<org>/<project>`
  * invocation. The cache is populated by `listProjects()` (batch) and
  * by DSN resolution. Cache entries without a `projectId` fall through
- * to the API call (older rows from before schema v7).
+ * to the API call (older rows from before schema v7). A target-scoped
+ * invocation skips the cache, so the transport sees the lookup and
+ * refuses a project outside the scope (see `target-scope.ts`).
  *
  * @param options.strict - Re-throw non-404 lookup failures instead of
  *   returning `undefined`
@@ -1118,7 +1289,9 @@ export async function fetchProjectId(
   // has already populated the entry for this (org, project) slug pair.
   // Addresses the `sentry.issue.list` "Consecutive HTTP" performance issue
   // where the preflight project lookup ran before every issues fetch.
-  const cached = getCachedProjectBySlug(org, project);
+  const cached = getTargetScope()
+    ? undefined
+    : getCachedProjectBySlug(org, project);
   if (cached?.projectId) {
     const numeric = toNumericId(cached.projectId);
     if (numeric !== undefined) {
@@ -1132,6 +1305,13 @@ export async function fetchProjectId(
       projectResult.error instanceof ApiError &&
       projectResult.error.status === 404
     ) {
+      const missing = serverOf(org).missing?.(org, {
+        kind: "project",
+        project,
+      });
+      if (missing) {
+        throw missing;
+      }
       const similar = await findSimilarProjects(org, project);
       throw new ResolutionError(
         `Project '${project}'`,
@@ -1140,7 +1320,9 @@ export async function fetchProjectId(
         buildProjectNotFoundSuggestions(org, project, similar),
       );
     }
-    if (options.strict) {
+    // The transport refuses a project outside the session's scope with a
+    // ResolutionError. Falling back to slug scoping would list nothing.
+    if (options.strict || projectResult.error instanceof ResolutionError) {
       throw projectResult.error;
     }
     return;
@@ -1312,6 +1494,24 @@ export async function resolveProjectIdsInOrg(
   });
 }
 
+/** How an issue search selects projects: by numeric ID, or in its query. */
+type ProjectScope = { projectIds?: number[]; projectQuery?: string };
+
+/**
+ * Projects of an organization for an issue search: their numeric IDs
+ * ({@link resolveProjectIdsInOrg}), or a `project:` filter on a server that
+ * has none, such as Sentry Local, whose projects are sessions.
+ */
+export async function resolveProjectScope(
+  org: string,
+  slugs: readonly string[],
+): Promise<ProjectScope> {
+  if (!serverOf(org).numericProjectIds) {
+    return { projectQuery: `project:[${slugs.join(",")}]` };
+  }
+  return { projectIds: await resolveProjectIdsInOrg(org, slugs) };
+}
+
 /**
  * Resolve a project slug to its numeric ID for Events API queries, tolerating failures.
  *
@@ -1321,6 +1521,7 @@ export async function resolveProjectIdsInOrg(
  * pass a numeric ID.
  *
  * Behaviour:
+ * - Empty slug, from `@local/` → `undefined`: there is no project to scope by.
  * - Numeric slug → returned as-is (already an ID).
  * - Slug that resolves → its numeric ID.
  * - Transient resolution failure → `undefined`, so the caller falls back to
@@ -1336,6 +1537,9 @@ export async function resolveLogProjectId(
   org: string,
   project: string,
 ): Promise<number | undefined> {
+  if (!project) {
+    return;
+  }
   if (isAllDigits(project)) {
     return Number(project);
   }
@@ -1432,9 +1636,10 @@ async function resolveDsnsWithTimeout(
  * 1. Explicit org and project - returns single target
  * 2. SENTRY_ORG / SENTRY_PROJECT env vars - returns single target
  * 3. `.sentryclirc` config file - returns single target
- * 4. Config defaults - returns single target
- * 5. DSN auto-detection - may return multiple targets
- * 6. Directory name inference - matches project slugs with word boundaries
+ * 4. DSN auto-detection - may return multiple targets
+ * 5. Config defaults - returns single target
+ * 6. Linked repository - projects Sentry links to the git remote's repository
+ * 7. Directory name inference - matches project slugs with word boundaries
  *
  * @param options - Resolution options with org, project, and cwd
  * @returns All resolved targets and optional footer message
@@ -1517,55 +1722,65 @@ export async function resolveAllTargets(
         };
       }
 
-      log.debug(`No ${CONFIG_FILENAME} org/project, trying config defaults`);
+      log.debug(`No ${CONFIG_FILENAME} org/project, trying DSN auto-detection`);
 
-      // 4. Config defaults
-      const defaultOrg = getDefaultOrganization();
-      const defaultProject = getDefaultProject();
-      if (defaultOrg && defaultProject) {
-        span.setAttribute("resolve.method", "defaults");
-        setOrgProjectContext([defaultOrg], [defaultProject]);
-        return {
-          targets: [
-            {
-              org: defaultOrg,
-              project: defaultProject,
-              orgDisplay: defaultOrg,
-              projectDisplay: defaultProject,
-            },
-          ],
-        };
-      }
-
-      log.debug("No config defaults set, trying DSN auto-detection");
-
-      // 5. DSN auto-detection (may find multiple in monorepos)
+      // 4. DSN auto-detection (may find multiple in monorepos). DSNs in the
+      //    current project beat the global saved defaults, which were saved
+      //    in some other directory.
       const detection = await detectAllDsns(cwd);
-
-      if (detection.all.length === 0) {
-        log.debug(
-          "No DSNs found in source code or env files, trying directory name inference",
-        );
-        // 6. Fallback: infer from directory name
-        const result = await inferFromDirectoryName(cwd);
-        if (result.targets.length === 0) {
-          span.setAttribute("resolve.method", "none");
-          log.debug(
-            "Directory name inference found no matching projects — auto-detection failed",
-          );
-        } else {
-          span.setAttribute("resolve.method", "inference");
-          const uniqueOrgs = [...new Set(result.targets.map((t) => t.org))];
-          const uniqueProjects = [
-            ...new Set(result.targets.map((t) => t.project)),
-          ];
-          setOrgProjectContext(uniqueOrgs, uniqueProjects);
+      const resolved =
+        detection.all.length > 0 ? await resolveDetectedDsns(detection) : null;
+      if (resolved && resolved.targets.length > 0) {
+        span.setAttribute("resolve.method", "dsn");
+        const [target, ...others] = resolved.targets;
+        if (target && others.length === 0) {
+          // Not awaited: linking runs alongside the command and never rejects.
+          void saveRepositoryLink(cwd, target);
         }
-        return result;
+        return resolved;
       }
 
-      span.setAttribute("resolve.method", "dsn");
-      return await resolveDetectedDsns(detection);
+      // 5. Config defaults
+      const defaultTarget = savedDefaultTarget();
+      if (defaultTarget) {
+        span.setAttribute("resolve.method", "defaults");
+        setOrgProjectContext([defaultTarget.org], [defaultTarget.project]);
+        return { targets: [defaultTarget] };
+      }
+
+      // DSNs were found but none resolved: report them rather than guess.
+      if (resolved) {
+        span.setAttribute("resolve.method", "dsn");
+        return resolved;
+      }
+
+      log.debug("No DSNs or config defaults, trying the linked repository");
+      // 6. Projects linked to the git remote's repository
+      const linked = await inferFromRepository(cwd);
+      if (linked.targets.length > 0) {
+        span.setAttribute("resolve.method", "repository");
+        setOrgProjectContext(
+          [...new Set(linked.targets.map((t) => t.org))],
+          [...new Set(linked.targets.map((t) => t.project))],
+        );
+        return linked;
+      }
+      // 7. Fallback: infer from directory name
+      const result = await inferFromDirectoryName(cwd);
+      if (result.targets.length === 0) {
+        span.setAttribute("resolve.method", "none");
+        log.debug(
+          "Directory name inference found no matching projects — auto-detection failed",
+        );
+      } else {
+        span.setAttribute("resolve.method", "inference");
+        const uniqueOrgs = [...new Set(result.targets.map((t) => t.org))];
+        const uniqueProjects = [
+          ...new Set(result.targets.map((t) => t.project)),
+        ];
+        setOrgProjectContext(uniqueOrgs, uniqueProjects);
+      }
+      return result;
     },
     { "resolve.mode": "multi" },
   );
@@ -1656,9 +1871,10 @@ async function resolveDetectedDsns(
  * 1. Explicit org and project - both must be provided together
  * 2. SENTRY_ORG / SENTRY_PROJECT env vars
  * 3. `.sentryclirc` config file
- * 4. Config defaults
- * 5. DSN auto-detection
- * 6. Directory name inference - matches project slugs with word boundaries
+ * 4. DSN auto-detection
+ * 5. Config defaults
+ * 6. Linked repository - projects Sentry links to the git remote's repository
+ * 7. Directory name inference - matches project slugs with word boundaries
  *
  * @param options - Resolution options with org, project, and cwd
  * @returns Resolved target, or null if resolution failed
@@ -1720,36 +1936,47 @@ export async function resolveOrgAndProject(
         });
       }
 
-      // 4. Config defaults
-      const defaultOrg = getDefaultOrganization();
-      const defaultProject = getDefaultProject();
-      if (defaultOrg && defaultProject) {
-        span.setAttribute("resolve.method", "defaults");
-        return withTelemetryContext({
-          org: defaultOrg,
-          project: defaultProject,
-          orgDisplay: defaultOrg,
-          projectDisplay: defaultProject,
-        });
-      }
-
-      // 5. DSN auto-detection
+      // 4. DSN auto-detection. DSNs in the current project beat the global
+      //    saved defaults, which were saved in some other directory.
       // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
       try {
         const dsnResult = await resolveFromDsn(cwd);
         if (dsnResult) {
           span.setAttribute("resolve.method", "dsn");
+          // Not awaited: linking runs alongside the command and never rejects.
+          void saveRepositoryLink(cwd, dsnResult);
           return withTelemetryContext(dsnResult);
         }
       } catch {
-        // Fall through to directory inference
+        // Fall through to the saved defaults
       }
 
-      // 6. Fallback: infer from directory name
+      // 5. Config defaults
+      const defaultTarget = savedDefaultTarget();
+      if (defaultTarget) {
+        span.setAttribute("resolve.method", "defaults");
+        return withTelemetryContext(defaultTarget);
+      }
+
+      // 6. Projects linked to the git remote's repository
+      const linked = await inferFromRepository(cwd);
+      const [strongest] = linked.targets;
+      if (strongest) {
+        span.setAttribute("resolve.method", "repository");
+        return withTelemetryContext({
+          ...strongest,
+          detectedFrom:
+            linked.targets.length > 1
+              ? `${strongest.detectedFrom} (1 of ${linked.targets.length} linked projects)`
+              : strongest.detectedFrom,
+        });
+      }
+
+      // 7. Fallback: infer from directory name
       const inferred = await inferFromDirectoryName(cwd);
       const [first] = inferred.targets;
       if (!first) {
-        // 7. Authenticated last resort: if the account has exactly one
+        // 8. Authenticated last resort: if the account has exactly one
         //    accessible org with exactly one project, that pair is the only
         //    possible target — use it instead of failing. This removes the
         //    "Could not auto-detect organization and project" dead-end for
@@ -1982,7 +2209,7 @@ type ContextProjectCandidates = {
   /** Explicit org/project values that the caller may choose. */
   targets: string[];
   /** Explains incomplete discovery without claiming the shown targets are exhaustive. */
-  note?: string;
+  note?: string | undefined;
 };
 
 /** Fetch one page of project candidates without turning discovery failures into command failures. */
@@ -2364,9 +2591,9 @@ export type OrgListResolution = {
   /** Organization slugs to list from */
   orgs: string[];
   /** Optional multi-org footer to display after listing */
-  footer?: string;
+  footer?: string | undefined;
   /** Number of self-hosted DSNs that could not be resolved */
-  skippedSelfHosted?: number;
+  skippedSelfHosted?: number | undefined;
 };
 
 /**
@@ -2440,6 +2667,22 @@ export type ResolvedProjectBoundTarget = {
   projectData?: SentryProject;
 };
 
+/**
+ * The target `<org>/`, without a project, in a command that reads one project.
+ *
+ * @param required - Thrown when the organization's server needs a project
+ * @returns The organization with an empty project, which its server chooses
+ */
+export function targetWithoutProject(
+  org: string,
+  required: ContextError,
+): ResolvedProjectBoundTarget {
+  if (!serverOf(org).projectOptional) {
+    throw required;
+  }
+  return withTelemetryContext({ org, project: "" });
+}
+
 /** Optional request-scoped data for resolving a single project target. */
 export type ResolveProjectBoundTargetOptions = {
   /**
@@ -2462,6 +2705,7 @@ export type ResolveProjectBoundTargetOptions = {
  * - explicit `<org>/<project>` → use directly
  * - project-search `<project>` → find project across all orgs
  * - auto-detect → use DSN detection or config defaults
+ * - org-all `@local/` → an empty project
  * - org-all `<org>/` → throw ContextError asking for a specific project
  *
  * @param parsed - Parsed org/project argument
@@ -2486,10 +2730,13 @@ export async function resolveProjectBoundTarget(
     }
 
     case "org-all":
-      throw new ContextError(
-        "Project",
-        sentry`${commandName} ${parsed.org}/<project>`,
-        [],
+      return targetWithoutProject(
+        parsed.org,
+        new ContextError(
+          "Project",
+          sentry`${commandName} ${parsed.org}/<project>`,
+          [],
+        ),
       );
 
     case "project-search": {
@@ -2595,8 +2842,8 @@ export function resolveProjectBoundFromArg(
  */
 export type MultiTargetResolutionResult = {
   targets: ResolvedTarget[];
-  footer?: string;
-  skippedSelfHosted?: number;
+  footer?: string | undefined;
+  skippedSelfHosted?: number | undefined;
   detectedDsns?: DetectedDsn[];
   /** Set instead of `targets` when `orgWideFallback` applied. */
   soleOrg?: string;
@@ -2611,7 +2858,7 @@ export type ResolveProjectBoundTargetsOptions = {
   /** Format a retry command for an explicit org/project candidate after detection fails. */
   formatRecoveryCommand?: (target: string) => string;
   /** Request-scoped project-search classification from a dispatcher. */
-  projectSearchResolution?: ProjectSearchTargetResolution;
+  projectSearchResolution?: ProjectSearchTargetResolution | undefined;
   /**
    * Auto-detect mode only: enrich targets that lack a numeric `projectId` by
    * fetching from the project API. Useful when env-var / config-default paths

@@ -47,6 +47,8 @@ function CommandDialog({
       <DialogContent
         className={cn("overflow-hidden p-0", className)}
         showCloseButton={showCloseButton}
+        // Search stays centered so the phone keyboard doesn't cover it.
+        phoneSheet={false}
       >
         <DialogHeader className="sr-only">
           <DialogTitle>{title}</DialogTitle>

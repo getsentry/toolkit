@@ -34,6 +34,10 @@ import {
   type RouteMap,
 } from "../src/lib/introspect.js";
 import {
+  commandDescriptions,
+  formatDescription,
+} from "./command-descriptions.js";
+import {
   formatCommandArguments,
   formatCommandExamples,
   formatDestructiveNotice,
@@ -68,6 +72,8 @@ const GLOBAL_FLAG_NAMES = new Set([
   "log-level",
 ]);
 
+const DESCRIPTIONS = commandDescriptions(routes as unknown as RouteMap);
+
 /** Routes that don't need their own documentation page */
 const SKIP_ROUTES = new Set(["help"]);
 
@@ -99,7 +105,12 @@ function formatFlagRow(
   if (alias) {
     syntax = `-${alias}, ${syntax}`;
   }
-  if ((flag.kind === "parsed" || flag.kind === "enum") && !flag.variadic) {
+  if (flag.inlineOnly) {
+    syntax += `[=<${flag.name}>]`;
+  } else if (
+    (flag.kind === "parsed" || flag.kind === "enum") &&
+    !flag.variadic
+  ) {
     syntax += ` <${flag.name}>`;
   } else if (flag.variadic) {
     syntax += ` <${flag.name}>...`;
@@ -150,7 +161,7 @@ function generateCommandSection(cmd: CommandInfo): string {
   const signature = cmd.positional ? `${cmd.path} ${cmd.positional}` : cmd.path;
   lines.push(`### \`${signature}\``);
   lines.push("");
-  lines.push(cmd.brief);
+  lines.push(formatDescription(DESCRIPTIONS.get(cmd.path) ?? cmd.brief));
 
   const destructiveNotice = formatDestructiveNotice(cmd);
   if (destructiveNotice) {
@@ -182,7 +193,7 @@ function generateCommandSection(cmd: CommandInfo): string {
 function isStandaloneCommand(route: RouteInfo): boolean {
   return (
     route.commands.length === 1 &&
-    route.commands[0].path === `sentry ${route.name}`
+    route.commands[0]?.path === `sentry ${route.name}`
   );
 }
 
@@ -384,17 +395,20 @@ export async function emit(): Promise<void> {
   }
 
   // Generate command doc pages
-  for (const route of routeInfos) {
-    const filePath = `${DOCS_DIR}/${route.name}.md`;
-    const pageContent = generatePage(route);
-    const customContent = await readCustomContent(route.name);
-    const fullContent = customContent
-      ? pageContent + customContent
-      : `${pageContent}\n`;
+  const pagePaths = await Promise.all(
+    routeInfos.map(async (route) => {
+      const filePath = `${DOCS_DIR}/${route.name}.md`;
+      const pageContent = generatePage(route);
+      const customContent = await readCustomContent(route.name);
+      const fullContent = customContent
+        ? pageContent + customContent
+        : `${pageContent}\n`;
 
-    await writeFile(filePath, fullContent);
-    generatedFiles.push(filePath);
-  }
+      await writeFile(filePath, fullContent);
+      return filePath;
+    }),
+  );
+  generatedFiles.push(...pagePaths);
 
   // Update commands/index.md
   const indexCustomContent = await readCustomContent("index");

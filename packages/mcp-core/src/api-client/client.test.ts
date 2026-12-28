@@ -4,7 +4,15 @@ import {
   teamFixture,
 } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { DEFAULT_SEARCH_ISSUES_PERIOD } from "../constants";
 import { ConfigurationError } from "../errors";
 import { parseSentryUrl } from "../internal/url-helpers";
@@ -315,6 +323,425 @@ describe("array trace attributes", () => {
         attributeSource: { source_type: "user" },
       },
     ]);
+  });
+});
+
+describe("getTraceItemAttributeDetails", () => {
+  afterEach(() => mswServer.resetHandlers());
+
+  it("sends the attribute and window, and parses per-dataset stats", async () => {
+    let requestUrl: URL | undefined;
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/trace-items/attributes/details/",
+        ({ request }) => {
+          requestUrl = new URL(request.url);
+          return HttpResponse.json({
+            name: "http.response.status_code",
+            attributeType: "number",
+            attributeSource: { source_type: "sentry" },
+            datasets: ["spans", "logs"],
+            context: {
+              isConvention: true,
+              brief: "HTTP response status code.",
+              examples: [200],
+              unit: "second",
+            },
+            stats: {
+              spans: {
+                lastSeen: "2026-11-30T10:00:00+00:00",
+                cardinality: 12,
+                modifiedCount: null,
+              },
+              logs: { lastSeen: null, cardinality: null },
+            },
+            lastSeen: "2026-11-30T10:00:00+00:00",
+            changelog: [{ version: "0.1.0", description: "Added." }],
+          });
+        },
+      ),
+    );
+    const api = new SentryApiService({
+      host: "sentry.io",
+      accessToken: "test-token",
+    });
+
+    const result = await api.getTraceItemAttributeDetails({
+      organizationSlug: "test-org",
+      attributeName: "http.response.status_code",
+      attributeType: "number",
+      attributeSource: {
+        source_type: "sentry",
+        is_transformed_alias: false,
+      },
+      projectId: "123",
+      statsPeriod: "14d",
+    });
+
+    expect(requestUrl?.searchParams.get("attributeName")).toBe(
+      "http.response.status_code",
+    );
+    expect(requestUrl?.searchParams.get("attributeType")).toBe("number");
+    expect(requestUrl?.searchParams.get("project")).toBe("123");
+    expect(requestUrl?.searchParams.get("statsPeriod")).toBe("14d");
+    expect(result).toEqual({
+      name: "http.response.status_code",
+      attributeType: "number",
+      attributeSource: { source_type: "sentry" },
+      datasets: ["spans", "logs"],
+      context: {
+        isConvention: true,
+        brief: "HTTP response status code.",
+        examples: [200],
+        unit: "second",
+      },
+      stats: {
+        spans: {
+          lastSeen: "2026-11-30T10:00:00+00:00",
+          cardinality: 12,
+          modifiedCount: null,
+        },
+        logs: { lastSeen: null, cardinality: null },
+      },
+      lastSeen: "2026-11-30T10:00:00+00:00",
+      changelog: [{ version: "0.1.0", description: "Added." }],
+    });
+  });
+});
+
+describe("updateTraceItemAttributeContext", () => {
+  afterEach(() => mswServer.resetHandlers());
+
+  const CONTEXT_URL =
+    "https://sentry.io/api/0/organizations/test-org/trace-items/attributes/:key/context/";
+
+  // Sentry's API docs example for this endpoint.
+  const savedContext = {
+    id: "42",
+    attributeKey: "payment.provider",
+    dataset: "spans",
+    attributeType: "string",
+    project: "4505281256090153",
+    brief: "The payment processor that handled the checkout request.",
+    additionalContext: "Only set on spans emitted by the checkout service.",
+    examples: ["stripe", "adyen", "paypal"],
+    dateCreated: "2026-09-01T12:00:00Z",
+    dateUpdated: "2026-09-02T08:30:00Z",
+  };
+
+  /** Answers like Sentry: one saved context per dataset sent. */
+  function captureUpdate() {
+    const captured: { url?: URL; body?: { datasets?: string[] } } = {};
+    mswServer.use(
+      http.put(CONTEXT_URL, async ({ request }) => {
+        captured.url = new URL(request.url);
+        captured.body = (await request.json()) as { datasets?: string[] };
+        const contexts = (captured.body.datasets ?? []).map(
+          (dataset, index) => ({
+            ...savedContext,
+            id: String(42 + index),
+            dataset,
+          }),
+        );
+        return HttpResponse.json({ contexts }, { status: 201 });
+      }),
+    );
+    return captured;
+  }
+
+  const api = () =>
+    new SentryApiService({ host: "sentry.io", accessToken: "test-token" });
+
+  it("puts the context for the key and project, and parses what Sentry saved", async () => {
+    const captured = captureUpdate();
+
+    const result = await api().updateTraceItemAttributeContext({
+      organizationSlug: "test-org",
+      attributeKey: "payment.provider",
+      datasets: ["spans"],
+      attributeType: "string",
+      project: "4505281256090153",
+      brief: "The payment processor that handled the checkout request.",
+      additionalContext: "Only set on spans emitted by the checkout service.",
+      examples: ["stripe", "adyen", "paypal"],
+    });
+
+    expect(captured.url?.pathname).toBe(
+      "/api/0/organizations/test-org/trace-items/attributes/payment.provider/context/",
+    );
+    expect(captured.url?.searchParams.get("project")).toBe("4505281256090153");
+    expect(captured.body).toEqual({
+      datasets: ["spans"],
+      attributeType: "string",
+      brief: "The payment processor that handled the checkout request.",
+      additionalContext: "Only set on spans emitted by the checkout service.",
+      examples: ["stripe", "adyen", "paypal"],
+    });
+    expect(result).toEqual([savedContext]);
+  });
+
+  it("saves the same context in several datasets at once", async () => {
+    const captured = captureUpdate();
+
+    const result = await api().updateTraceItemAttributeContext({
+      organizationSlug: "test-org",
+      attributeKey: "payment.provider",
+      datasets: ["spans", "logs"],
+      attributeType: "string",
+      project: "4505281256090153",
+      brief: "The payment processor that handled the checkout request.",
+    });
+
+    expect(captured.body?.datasets).toEqual(["spans", "logs"]);
+    expect(result).toEqual([
+      savedContext,
+      { ...savedContext, id: "43", dataset: "logs" },
+    ]);
+  });
+
+  it("leaves out the notes and examples it isn't given, so Sentry keeps them", async () => {
+    const captured = captureUpdate();
+
+    await api().updateTraceItemAttributeContext({
+      organizationSlug: "test-org",
+      attributeKey: "payment.provider",
+      datasets: ["logs"],
+      attributeType: "string",
+      project: "-1",
+      brief: "The payment processor that handled the checkout request.",
+    });
+
+    expect(captured.url?.searchParams.get("project")).toBe("-1");
+    expect(captured.body).toEqual({
+      datasets: ["logs"],
+      attributeType: "string",
+      brief: "The payment processor that handled the checkout request.",
+    });
+  });
+
+  it("sends null notes to clear them", async () => {
+    const captured = captureUpdate();
+
+    await api().updateTraceItemAttributeContext({
+      organizationSlug: "test-org",
+      attributeKey: "payment.provider",
+      datasets: ["spans"],
+      attributeType: "string",
+      project: "4505281256090153",
+      brief: "The payment processor that handled the checkout request.",
+      additionalContext: null,
+    });
+
+    expect(captured.body).toMatchObject({ additionalContext: null });
+  });
+
+  it("passes on Sentry's error naming the dataset it rejected", async () => {
+    // Sentry saves none of the datasets when one is rejected.
+    mswServer.use(
+      http.put(CONTEXT_URL, () =>
+        HttpResponse.json(
+          { detail: "Attribute `payment.provider` was not found in logs." },
+          { status: 400 },
+        ),
+      ),
+    );
+
+    await expect(
+      api().updateTraceItemAttributeContext({
+        organizationSlug: "test-org",
+        attributeKey: "payment.provider",
+        datasets: ["spans", "logs"],
+        attributeType: "string",
+        project: "4505281256090153",
+        brief: "The payment processor that handled the checkout request.",
+      }),
+    ).rejects.toThrow(/was not found in logs/);
+  });
+});
+
+describe("deleteTraceItemAttributeContext", () => {
+  afterEach(() => mswServer.resetHandlers());
+
+  const CONTEXT_URL =
+    "https://sentry.io/api/0/organizations/test-org/trace-items/attributes/:key/context/";
+
+  /**
+   * Answers like Sentry: 204 when every dataset had context, or 200 listing
+   * the ones that didn't.
+   */
+  function captureDelete(missingDatasets?: string[]) {
+    const captured: { url?: URL; body?: string } = {};
+    mswServer.use(
+      http.delete(CONTEXT_URL, async ({ request }) => {
+        captured.url = new URL(request.url);
+        captured.body = await request.text();
+        return missingDatasets
+          ? HttpResponse.json({ missingDatasets })
+          : new HttpResponse(null, { status: 204 });
+      }),
+    );
+    return captured;
+  }
+
+  const api = () =>
+    new SentryApiService({ host: "sentry.io", accessToken: "test-token" });
+
+  it("deletes the context from each dataset for the key and project", async () => {
+    const captured = captureDelete();
+
+    const result = await api().deleteTraceItemAttributeContext({
+      organizationSlug: "test-org",
+      attributeKey: "payment.provider",
+      datasets: ["spans", "logs"],
+      attributeType: "string",
+      project: "4505281256090153",
+    });
+
+    expect(captured.url?.pathname).toBe(
+      "/api/0/organizations/test-org/trace-items/attributes/payment.provider/context/",
+    );
+    expect(captured.url?.searchParams.get("project")).toBe("4505281256090153");
+    expect(captured.url?.searchParams.get("attributeType")).toBe("string");
+    expect(captured.url?.searchParams.getAll("dataset")).toEqual([
+      "spans",
+      "logs",
+    ]);
+    expect(captured.body).toBe("");
+    expect(result).toEqual({});
+  });
+
+  it("deletes org-wide context", async () => {
+    const captured = captureDelete();
+
+    const result = await api().deleteTraceItemAttributeContext({
+      organizationSlug: "test-org",
+      attributeKey: "checkout.retries",
+      datasets: ["tracemetrics"],
+      attributeType: "number",
+      project: "-1",
+    });
+
+    expect(captured.url?.searchParams.get("project")).toBe("-1");
+    expect(captured.url?.searchParams.get("attributeType")).toBe("number");
+    expect(captured.url?.searchParams.getAll("dataset")).toEqual([
+      "tracemetrics",
+    ]);
+    expect(result).toEqual({});
+  });
+
+  it("returns the datasets that had no context to delete", async () => {
+    captureDelete(["logs", "tracemetrics"]);
+
+    const result = await api().deleteTraceItemAttributeContext({
+      organizationSlug: "test-org",
+      attributeKey: "payment.provider",
+      datasets: ["spans", "logs", "tracemetrics"],
+      attributeType: "string",
+      project: "4505281256090153",
+    });
+
+    expect(result).toEqual({ missingDatasets: ["logs", "tracemetrics"] });
+  });
+
+  it("fails when Sentry lists a dataset it can't have been sent", async () => {
+    captureDelete(["errors"]);
+
+    await expect(
+      api().deleteTraceItemAttributeContext({
+        organizationSlug: "test-org",
+        attributeKey: "payment.provider",
+        datasets: ["spans", "logs"],
+        attributeType: "string",
+        project: "4505281256090153",
+      }),
+    ).rejects.toBeInstanceOf(z.ZodError);
+  });
+
+  it("fails when Sentry's 200 body is cut off", async () => {
+    mswServer.use(
+      http.delete(
+        CONTEXT_URL,
+        () =>
+          new HttpResponse('{"missingDatasets": ["lo', {
+            headers: { "Content-Type": "application/json" },
+          }),
+      ),
+    );
+
+    await expect(
+      api().deleteTraceItemAttributeContext({
+        organizationSlug: "test-org",
+        attributeKey: "payment.provider",
+        datasets: ["spans", "logs"],
+        attributeType: "string",
+        project: "4505281256090153",
+      }),
+    ).rejects.toThrow(/Failed to parse JSON response/);
+  });
+
+  it.each([
+    {
+      status: 400,
+      detail:
+        "Pass a single `project`, or all projects (`-1`/`$all`) for organization-wide context.",
+      errorClass: ApiValidationError,
+    },
+    {
+      status: 403,
+      detail: "You do not have permission to perform this action.",
+      errorClass: ApiPermissionError,
+    },
+    {
+      status: 404,
+      detail:
+        "No context found for `payment.provider` in `spans` with attributeType `string` for project `checkout`.",
+      errorClass: ApiNotFoundError,
+    },
+  ])(
+    "passes on Sentry's $status error when the delete is rejected",
+    async ({ status, detail, errorClass }) => {
+      mswServer.use(
+        http.delete(CONTEXT_URL, () =>
+          HttpResponse.json({ detail }, { status }),
+        ),
+      );
+
+      const error = await api()
+        .deleteTraceItemAttributeContext({
+          organizationSlug: "test-org",
+          attributeKey: "payment.provider",
+          datasets: ["spans"],
+          attributeType: "string",
+          project: "4505281256090153",
+        })
+        .catch((cause: unknown) => cause);
+
+      expect(error).toBeInstanceOf(errorClass);
+      expect(error).toMatchObject({ status, detail });
+    },
+  );
+
+  it("explains a 404 without a message as missing features", async () => {
+    mswServer.use(
+      http.delete(CONTEXT_URL, () => new HttpResponse(null, { status: 404 })),
+    );
+
+    const error = await api()
+      .deleteTraceItemAttributeContext({
+        organizationSlug: "test-org",
+        attributeKey: "payment.provider",
+        datasets: ["spans"],
+        attributeType: "string",
+        project: "4505281256090153",
+      })
+      .catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(ApiNotFoundError);
+    expect(error).toMatchObject({
+      status: 404,
+      message:
+        "This organization can't delete attribute context. Context editing is not enabled for this organization OR this organization does not have traces, logs or metrics set up.",
+    });
   });
 });
 
@@ -1090,29 +1517,6 @@ describe("getProject", () => {
     accessToken: "test-token",
   });
 
-  it("keeps the default request and full organization response", async () => {
-    const requests: string[] = [];
-    mswServer.use(
-      http.get(
-        "https://sentry.io/api/0/projects/test-org/backend/",
-        ({ request }) => {
-          requests.push(request.url);
-          return HttpResponse.json(project);
-        },
-      ),
-    );
-
-    const result = await api.getProject({
-      organizationSlug: "test-org",
-      projectSlugOrId: "backend",
-    });
-
-    expect(requests).toEqual([
-      "https://sentry.io/api/0/projects/test-org/backend/",
-    ]);
-    expect(result).toEqual(project);
-  });
-
   it("collapses organization on the regional host and preserves project capabilities", async () => {
     const collapsedProject = {
       ...project,
@@ -1133,7 +1537,6 @@ describe("getProject", () => {
       {
         organizationSlug: "test-org",
         projectSlugOrId: "backend",
-        collapse: "organization",
       },
       { host: "eu.sentry.io" },
     );
@@ -1202,7 +1605,7 @@ describe("Alert inspection endpoints", () => {
     mswServer.use(
       http.get(workflowUrl, ({ request }) => {
         const params = new URL(request.url).searchParams;
-        expect(params.get("projectSlug")).toBeNull();
+        expect(params.get("project")).toBe("-1");
         expect(params.get("query")).toBe('name:"*new issues*"');
         expect(params.get("cursor")).toBe("previous");
         expect(params.get("per_page")).toBe("1");
@@ -1918,9 +2321,14 @@ describe("rate limit retry", () => {
     const fetchMock = vi.fn(
       (_input: Request | string | URL, init?: RequestInit) =>
         new Promise<Response>((_, reject) => {
-          init?.signal?.addEventListener("abort", () =>
-            reject(init.signal?.reason),
-          );
+          init?.signal?.addEventListener("abort", () => {
+            const abortReason: unknown = init.signal?.reason;
+            reject(
+              abortReason instanceof Error
+                ? abortReason
+                : new Error(String(abortReason)),
+            );
+          });
         }),
     );
     globalThis.fetch = fetchMock;
@@ -1972,8 +2380,10 @@ describe("request headers", () => {
       accessToken: "test-token",
     }).getAuthenticatedUser();
 
-    const [, requestInit] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock
-      .calls[0];
+    const [fetchCall] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock
+      .calls;
+    assert(fetchCall, "fetch was not called");
+    const [, requestInit] = fetchCall;
     expect(new Headers(requestInit.headers).get("User-Agent")).toBe(
       "sentry-mcp/0.48.0-test (https://mcp.sentry.dev)",
     );
@@ -2005,8 +2415,10 @@ describe("request headers", () => {
 
     await apiService.getAuthenticatedUser();
 
-    const [, requestInit] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock
-      .calls[0];
+    const [fetchCall] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock
+      .calls;
+    assert(fetchCall, "fetch was not called");
+    const [, requestInit] = fetchCall;
     expect(new Headers(requestInit.headers).get("X-Sentry-MCP-Client-Id")).toBe(
       "abc123",
     );
@@ -2043,8 +2455,10 @@ describe("request headers", () => {
 
     await apiService.getAuthenticatedUser();
 
-    const [, requestInit] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock
-      .calls[0];
+    const [fetchCall] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock
+      .calls;
+    assert(fetchCall, "fetch was not called");
+    const [, requestInit] = fetchCall;
     expect(
       new Headers(requestInit.headers).get("X-Sentry-MCP-Client-Id"),
     ).toBeNull();
@@ -2070,7 +2484,9 @@ function sentryOffsetPage(url: URL, row: (index: number) => object) {
   if (perPage > 100) {
     return HttpResponse.json({ detail: "Invalid per_page" }, { status: 400 });
   }
-  const [cursorPerPage, page] = (url.searchParams.get("cursor") ?? "0:0:0")
+  const [cursorPerPage = 0, page = 0] = (
+    url.searchParams.get("cursor") ?? "0:0:0"
+  )
     .split(":")
     .map(Number);
   const start = cursorPerPage * page;
@@ -2344,7 +2760,32 @@ describe("listIssues request", () => {
     expect(params.get("sort")).toBe("freq");
     expect(params.get("statsPeriod")).toBe(DEFAULT_SEARCH_ISSUES_PERIOD);
     expect(params.getAll("project")).toEqual(["123"]);
-    expect(params.getAll("collapse")).toEqual(["unhandled"]);
+    expect(params.getAll("collapse")).toEqual([
+      "unhandled",
+      "lifetime",
+      "filtered",
+    ]);
+  });
+
+  it("keeps the filtered counts when asked for them", async () => {
+    let params = new URLSearchParams();
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/issues/",
+        ({ request }) => {
+          params = new URL(request.url).searchParams;
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    await new SentryApiService({ accessToken: "test-token" }).listIssues({
+      organizationSlug: "test-org",
+      query: "environment:production",
+      filteredCounts: true,
+    });
+
+    expect(params.getAll("collapse")).toEqual(["unhandled", "lifetime"]);
   });
 });
 
@@ -2871,45 +3312,38 @@ describe("API query builders", () => {
       globalThis.fetch = vi.fn().mockImplementation((url: string) => {
         urls.push(url);
 
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          headers: {
-            get: (key: string) =>
-              key === "content-type" ? "application/json" : null,
-          },
-          json: () =>
-            Promise.resolve([
-              {
-                key: "tags[type]",
-                name: "type",
-                attributeType: "string",
-                attributeSource: {
-                  source_type: "sentry",
-                  is_transformed_alias: true,
-                },
+        return Promise.resolve(
+          Response.json([
+            {
+              key: "tags[type]",
+              name: "type",
+              attributeType: "string",
+              attributeSource: {
+                source_type: "sentry",
+                is_transformed_alias: true,
               },
-              {
-                key: "tags[enabled,boolean]",
-                name: "enabled",
-                attributeType: "boolean",
-                attributeSource: { source_type: "user" },
-              },
-              {
-                key: "tags[count,number]",
-                name: "count",
-                attributeType: "number",
-                attributeSource: { source_type: "user" },
-              },
-              {
-                key: "tags[secondary]",
-                name: "secondary",
-                attributeType: "string",
-                attributeSource: { source_type: "user" },
-                secondaryAliases: ["secondary.alias"],
-              },
-            ]),
-        });
+            },
+            {
+              key: "tags[enabled,boolean]",
+              name: "enabled",
+              attributeType: "boolean",
+              attributeSource: { source_type: "user" },
+            },
+            {
+              key: "tags[count,number]",
+              name: "count",
+              attributeType: "number",
+              attributeSource: { source_type: "user" },
+            },
+            {
+              key: "tags[secondary]",
+              name: "secondary",
+              attributeType: "string",
+              attributeSource: { source_type: "user" },
+              secondaryAliases: ["secondary.alias"],
+            },
+          ]),
+        );
       });
 
       const result = await apiService.listTraceItemAttributes({
@@ -2947,7 +3381,9 @@ describe("API query builders", () => {
         },
       ]);
       expect(urls).toHaveLength(1);
-      const params = new URL(urls[0]).searchParams;
+      const [url] = urls;
+      assert(url, "Expected one request");
+      const params = new URL(url).searchParams;
       expect(params.get("itemType")).toBe("spans");
       expect(params.get("project")).toBe("123");
       expect(params.get("statsPeriod")).toBe("7d");
@@ -2967,15 +3403,7 @@ describe("API query builders", () => {
       globalThis.fetch = vi.fn().mockImplementation((url: string) => {
         urls.push(url);
 
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          headers: {
-            get: (key: string) =>
-              key === "content-type" ? "application/json" : null,
-          },
-          json: () => Promise.resolve([]),
-        });
+        return Promise.resolve(Response.json([]));
       });
 
       await apiService.listTraceItemAttributes({
@@ -2985,7 +3413,9 @@ describe("API query builders", () => {
       });
 
       expect(urls).toHaveLength(1);
-      const params = new URL(urls[0]).searchParams;
+      const [url] = urls;
+      assert(url, "Expected one request");
+      const params = new URL(url).searchParams;
       expect(params.get("itemType")).toBe("spans");
       expect(params.get("expand")).toBe("context");
     });
@@ -3426,7 +3856,7 @@ describe("API query builders", () => {
         expect.any(Object),
       );
       expect(repos).toHaveLength(1);
-      expect(repos[0].name).toBe("getsentry/sentry");
+      expect(repos[0]?.name).toBe("getsentry/sentry");
     });
 
     it("should paginate repos", async () => {
@@ -3476,8 +3906,8 @@ describe("API query builders", () => {
         "getsentry/sentry-javascript",
       ]);
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(fetchMock.mock.calls[0][0]).toContain("per_page=100");
-      expect(fetchMock.mock.calls[1][0]).toContain("cursor=cursor-2");
+      expect(fetchMock.mock.calls[0]?.[0]).toContain("per_page=100");
+      expect(fetchMock.mock.calls[1]?.[0]).toContain("cursor=cursor-2");
     });
 
     it("should include query parameter when provided", async () => {
@@ -3554,8 +3984,8 @@ describe("API query builders", () => {
       });
 
       expect(repos).toHaveLength(1);
-      expect(repos[0].externalSlug).toBeNull();
-      expect(repos[0].externalId).toBeNull();
+      expect(repos[0]?.externalSlug).toBeNull();
+      expect(repos[0]?.externalId).toBeNull();
     });
   });
 
@@ -3621,7 +4051,7 @@ describe("API query builders", () => {
         }),
       );
       expect(result.created).toBe(1);
-      expect(result.mappings[0].status).toBe("created");
+      expect(result.mappings[0]?.status).toBe("created");
     });
 
     it("should handle updated mappings response", async () => {
@@ -3654,7 +4084,7 @@ describe("API query builders", () => {
       });
 
       expect(result.updated).toBe(1);
-      expect(result.mappings[0].status).toBe("updated");
+      expect(result.mappings[0]?.status).toBe("updated");
     });
   });
 

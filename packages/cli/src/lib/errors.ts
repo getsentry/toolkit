@@ -27,11 +27,13 @@ import type {
   AutofixConflictResponse,
   AutofixPaymentRequiredResponse,
 } from "@sentry/api";
+import { constants as osConstants } from "node:os";
 import { ArgumentScannerError, ExitCode } from "@stricli/core";
 import { redactCredentialText } from "./credential-redaction.js";
 import {
   buildBillingUrl,
   buildOrgSettingsUrl,
+  buildSeerAutoReloadUrl,
   buildSeerSettingsUrl,
   buildSourceCodeIntegrationsUrl,
 } from "./sentry-urls.js";
@@ -76,7 +78,7 @@ export const EXIT = {
   // 30–39: API & network (HTTP 502/503/504 family)
   /** Sentry API returned an error */
   API: 30,
-  /** Operation timed out */
+  /** API operation timed out */
   TIMEOUT: 31,
   /** Rate limited by the Sentry API — wait before retrying */
   RATE_LIMITED: 32,
@@ -88,7 +90,7 @@ export const EXIT = {
   SEER_NO_BUDGET: 41,
   /** AI features disabled by org admin */
   SEER_AI_DISABLED: 42,
-  /** Organization is out of Seer credits or hit its daily Seer spend limit */
+  /** Organization does not have enough Seer credits or hit its daily Seer spend limit */
   SEER_OUT_OF_CREDITS: 43,
   /** Seer needs a GitHub/GitLab integration or repositories connected to the project */
   SEER_SETUP_REQUIRED: 44,
@@ -104,7 +106,23 @@ export const EXIT = {
   OUTPUT_ERROR: 60,
   /** `sentry local run --verify` received no events from the SDK */
   VERIFY_FAILED: 64,
+
+  /**
+   * `sentry local run --timeout` stopped the app, or `local session restart`
+   * gave up, as GNU `timeout` exits
+   */
+  RUN_TIMEOUT: 124,
 } as const;
+
+/**
+ * The exit code a shell reports for a process killed by `signal`: 128 plus
+ * the signal number, so 130 for SIGINT and 143 for SIGTERM. A command that
+ * wraps a child (`sentry local run`) exits with it when the child dies from
+ * a signal.
+ */
+export function signalExitCode(signal: NodeJS.Signals): number {
+  return 128 + osConstants.signals[signal];
+}
 
 /**
  * Base class for all CLI errors.
@@ -241,21 +259,21 @@ export function lookupKnownKey<K extends string, V>(
  */
 export class ApiError extends CliError {
   readonly status: number;
-  readonly detail?: string;
-  readonly endpoint?: string;
+  readonly detail: string | undefined;
+  readonly endpoint: string | undefined;
 
   /**
    * Machine-readable `code` from the error body, when the server sent one
    * (e.g. `invalid_search_query`).
    */
-  readonly code?: string;
+  readonly code: string | undefined;
 
   /**
    * Function and argument the server rejected, sent with code
    * `invalid_function_argument` (e.g. `p75` and `cart.total`), plus its
    * `hint` when the server suggests a fix.
    */
-  readonly functionArgument?: FunctionArgument;
+  readonly functionArgument: FunctionArgument | undefined;
 
   /**
    * Set by centralized 403 enrichment in `infrastructure.ts`.
@@ -265,7 +283,13 @@ export class ApiError extends CliError {
   readonly enriched403: boolean;
 
   /** Set with the 401/403 enrichment in `infrastructure.ts`. */
-  readonly denialReason?: ApiDenialReason;
+  readonly denialReason: ApiDenialReason | undefined;
+
+  /**
+   * What Sentry itself said, without the advice the 401/403 enrichment adds
+   * to {@link detail}. Undefined when its response gave no reason.
+   */
+  readonly reason: string | undefined;
 
   constructor(
     message: string,
@@ -277,11 +301,13 @@ export class ApiError extends CliError {
       code,
       functionArgument,
       denialReason,
+      reason = denialReason || enriched403 ? undefined : detail,
     }: {
       enriched403?: boolean;
-      code?: string;
-      functionArgument?: FunctionArgument;
-      denialReason?: ApiDenialReason;
+      code?: string | undefined;
+      functionArgument?: FunctionArgument | undefined;
+      denialReason?: ApiDenialReason | undefined;
+      reason?: string | undefined;
     } = {},
   ) {
     super(message, EXIT.API);
@@ -293,6 +319,7 @@ export class ApiError extends CliError {
     this.code = code;
     this.functionArgument = functionArgument;
     this.denialReason = denialReason;
+    this.reason = reason;
   }
 
   override format(): string {
@@ -308,6 +335,41 @@ export class ApiError extends CliError {
 }
 
 /**
+ * Denials that no scope, role, or login advice can fix. Their `detail`
+ * already says what will.
+ */
+const EXPLAINED_DENIALS = new Set<ApiDenialReason | undefined>([
+  "org_mismatch",
+  "member_policy",
+]);
+
+/**
+ * Reword a failed API call with a command's own summary and advice, without
+ * losing what Sentry said: its reason comes first, then `advice`. The advice
+ * is left out for {@link EXPLAINED_DENIALS}.
+ *
+ * @param error - The error the API call threw
+ * @param summary - Error message, such as "Not allowed to remove this integration"
+ * @param advice - What the user can do about it
+ */
+export function explainApiError(
+  error: ApiError,
+  summary: string,
+  advice: string,
+): ApiError {
+  const { status, endpoint, enriched403, code, denialReason, reason } = error;
+  const detail = EXPLAINED_DENIALS.has(denialReason)
+    ? error.detail
+    : [reason, advice].filter(Boolean).join("\n  ");
+  return new ApiError(summary, status, detail, endpoint, {
+    enriched403,
+    code,
+    denialReason,
+    reason,
+  });
+}
+
+/**
  * The Sentry API rejected a request with 429 and the CLI could not wait it
  * out (the wait exceeds the cap, or retries ran out).
  *
@@ -318,7 +380,7 @@ export class ApiError extends CliError {
 export class RateLimitError extends ApiError {
   /** Distinct exit code so scripts and agents can back off without parsing stderr. */
   override readonly exitCode: number = EXIT.RATE_LIMITED;
-  readonly retryAfterMs?: number;
+  readonly retryAfterMs: number | undefined;
 
   constructor(endpoint: string, retryAfterMs?: number, serverDetail?: string) {
     const seconds = Math.max(1, Math.ceil((retryAfterMs ?? 0) / 1000));
@@ -399,7 +461,7 @@ export class MalformedAuthTokenError extends AuthError {
  * @param suggestion - Helpful hint for resolving the error
  */
 export class ConfigError extends CliError {
-  readonly suggestion?: string;
+  readonly suggestion: string | undefined;
 
   constructor(message: string, suggestion?: string) {
     super(message, EXIT.CONFIG);
@@ -464,7 +526,7 @@ function buildContextMessage(
   resource: string,
   command: string,
   alternatives: string[],
-  options?: { note?: string; isAutoDetect?: boolean },
+  options?: { note?: string | undefined; isAutoDetect?: boolean },
 ): string {
   const { note, isAutoDetect } = options ?? {};
   // Compound resources ("X and Y") need plural grammar
@@ -548,7 +610,7 @@ export class ContextError extends CliError {
   readonly resource: string;
   readonly command: string;
   readonly alternatives: string[];
-  readonly note?: string;
+  readonly note: string | undefined;
 
   constructor(
     resource: string,
@@ -715,10 +777,19 @@ export function validationError(
 }
 
 /**
- * `ValidationError` field for `--open` with a non-loopback `--host`: the
- * browser UI only connects to a loopback receiver (CLI-3XY).
+ * `ValidationError` field for `--open` or `--session` with a non-loopback
+ * `--host`: the browser UI only connects to a loopback receiver (CLI-3XY), and
+ * the Local daemon that hosts sessions only listens on loopback (CLI-5CY).
  */
 export const HOST_NOT_LOOPBACK_FIELD = "host.not_loopback";
+
+/**
+ * `ValidationError` field for alert rule input that Sentry rejects or would
+ * reject, such as an environment that doesn't exist, a filter passed as a
+ * trigger, or a rule in the legacy format (CLI-1ZF). The message says what to
+ * pass instead. Error reporting silences it.
+ */
+export const ALERT_RULE_INPUT_FIELD = "alert.input";
 
 /**
  * `ValidationError` field for an argument with a line break that a `.cmd` or
@@ -733,17 +804,34 @@ export const COMMAND_LINE_BREAK_FIELD = "command.line_break";
 export const COMMAND_NOT_FOUND_FIELD = "command.not_found";
 
 /**
- * `ValidationError` field for a port that another process holds, such as a
- * foreground `sentry local serve`. Error reporting silences it.
+ * `ValidationError` field for an agent handoff whose sign-in did not finish,
+ * usually because the user didn't approve the device code before it expired
+ * or denied it (CLI-5BT). The login flow already printed the reason. Error
+ * reporting silences it.
  */
-export const PORT_IN_USE_FIELD = "port.in_use";
+export const HANDOFF_SIGN_IN_FIELD = "handoff.sign_in";
 
 /**
- * `ValidationError` field for a port that a Sentry Local daemon holds, so a
- * receiver can't start there without `--session`. Reported on purpose, unlike
- * PORT_IN_USE_FIELD: it is this CLI's own daemon, not another app.
+ * `ValidationError` field for an agent handoff code that Sentry rejected as
+ * malformed (HTTP 400), usually because the user copied only part of the
+ * prompt (CLI-66E). Error reporting silences it.
  */
-export const PORT_HELD_BY_DAEMON_FIELD = "port.held_by_daemon";
+export const HANDOFF_CODE_FIELD = "handoff.code";
+
+/**
+ * `ValidationError` field for an `issue resolve` that Sentry rejected because
+ * of the user's `--in` value or the issue type, such as no releases for
+ * `--in @next` or a commit Sentry doesn't know (CLI-48K). Error reporting
+ * silences it.
+ */
+export const ISSUE_RESOLVE_FIELD = "issue.resolve";
+
+/**
+ * `ValidationError` field for a port that another process holds, such as
+ * `sentry local serve` or a plain `sentry local run`. Error reporting
+ * silences it.
+ */
+export const PORT_IN_USE_FIELD = "port.in_use";
 
 /**
  * Input validation errors.
@@ -752,12 +840,25 @@ export const PORT_HELD_BY_DAEMON_FIELD = "port.held_by_daemon";
  * @param field - Name of the invalid field
  */
 export class ValidationError extends CliError {
-  readonly field?: string;
+  readonly field: string | undefined;
 
   constructor(message: string, field?: string) {
     super(message, EXIT.VALIDATION);
     this.name = "ValidationError";
     this.field = field;
+  }
+}
+
+/**
+ * A subcommand passed through a plural alias that maps to a list command,
+ * such as `sentry releases propose-version`. The list can't run it, so the
+ * CLI runs the singular command instead when it can (see
+ * `runWithV4Equivalent`), and fails with this error otherwise.
+ */
+export class PluralSubcommandError extends ValidationError {
+  constructor(message: string) {
+    super(message);
+    this.name = "PluralSubcommandError";
   }
 }
 
@@ -773,6 +874,21 @@ export class VerifyFailedError extends CliError {
   constructor(message: string, exitCode: number = EXIT.VERIFY_FAILED) {
     super(message, exitCode);
     this.name = "VerifyFailedError";
+  }
+}
+
+/**
+ * A setup wizard stopped: the user declined or cancelled a prompt (exit
+ * code 0), or the wizard can't continue (1). The wizard has already told the
+ * user why in its own output, so `sentry wizard` exits with `exitCode`
+ * without printing this error.
+ *
+ * @param exitCode - 0 when the user chose to stop, else the failure's code
+ */
+export class WizardExitError extends CliError {
+  constructor(exitCode: number) {
+    super("The setup wizard stopped.", exitCode);
+    this.name = "WizardExitError";
   }
 }
 
@@ -868,14 +984,14 @@ export type SeerErrorReason =
  */
 export class SeerError extends CliError {
   readonly reason: SeerErrorReason;
-  readonly orgSlug?: string;
+  readonly orgSlug: string | undefined;
 
   constructor(reason: SeerErrorReason, orgSlug?: string) {
     const messages: Record<SeerErrorReason, string> = {
       not_enabled: "Seer is not enabled for this organization.",
       no_budget: "Seer requires a paid plan.",
       ai_disabled: "AI features are disabled for this organization.",
-      out_of_credits: "Your organization is out of Seer credits.",
+      out_of_credits: "Your organization does not have enough Seer credits.",
       daily_cap_exceeded:
         "Your organization has reached its daily Seer spend limit.",
       scm_integration_required:
@@ -917,8 +1033,8 @@ export class SeerError extends CliError {
         // out_of_credits orgs already have Seer, so a trial is not the fix.
         // Sentry doesn't say whether auto-reload is off or has run through its
         // top-ups, so the advice covers both.
-        out_of_credits: `Someone with billing access can adjust Seer spend and auto-reload in Sentry:\n  ${buildBillingUrl(this.orgSlug, "seer")}`,
-        daily_cap_exceeded: `Someone with billing access can raise the limit in Sentry, or you can try again tomorrow:\n  ${buildBillingUrl(this.orgSlug, "seer")}`,
+        out_of_credits: `Someone with billing access can adjust Seer spend and auto-reload in Sentry:\n  ${buildSeerAutoReloadUrl(this.orgSlug)}`,
+        daily_cap_exceeded: `Someone with billing access can raise the limit in Sentry, or you can try again tomorrow:\n  ${buildSeerAutoReloadUrl(this.orgSlug, "daily_cap_exceeded")}`,
         // Setup gaps are fixed in Sentry settings, not with a trial.
         scm_integration_required: `Connect GitHub or GitLab to Sentry:\n  ${buildSourceCodeIntegrationsUrl(this.orgSlug)}`,
         repos_not_linked: `Connect the project's repositories in Seer settings:\n  ${buildSeerSettingsUrl(this.orgSlug)}`,
@@ -957,7 +1073,7 @@ export class SeerError extends CliError {
  * @param hint - Actionable suggestion (e.g., "Run the command again — the analysis may finish in the background.")
  */
 export class TimeoutError extends CliError {
-  readonly hint?: string;
+  readonly hint: string | undefined;
 
   constructor(message: string, hint?: string) {
     super(message, EXIT.TIMEOUT);

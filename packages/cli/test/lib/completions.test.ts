@@ -10,6 +10,7 @@ import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { canBypassFilePermissions } from "../helpers.js";
 // Registers the CLI route map the completion scripts are generated from.
 import "../../src/app.js";
 import {
@@ -172,44 +173,50 @@ describe("completions", () => {
       expect(second!.path).toBe(first!.path);
     });
 
-    test("returns null when directory creation fails with EACCES", async () => {
-      // Create a read-only parent directory so mkdir inside it fails
-      const restrictedDir = join(testDir, "restricted");
-      mkdirSync(restrictedDir, { recursive: true, mode: 0o755 });
-      // Make it non-writable so child directory creation fails
-      chmodSync(restrictedDir, 0o444);
+    test.skipIf(canBypassFilePermissions())(
+      "returns null when directory creation fails with EACCES",
+      async () => {
+        // Create a read-only parent directory so mkdir inside it fails
+        const restrictedDir = join(testDir, "restricted");
+        mkdirSync(restrictedDir, { recursive: true, mode: 0o755 });
+        // Make it non-writable so child directory creation fails
+        chmodSync(restrictedDir, 0o444);
 
-      try {
-        // XDG_DATA_HOME points into the restricted directory
-        const result = await installCompletions(
-          "bash",
-          "/nonexistent",
-          join(restrictedDir, "subdir"),
-        );
-        expect(result).toBeNull();
-      } finally {
-        // Restore write permission for cleanup
-        chmodSync(restrictedDir, 0o755);
-      }
-    });
+        try {
+          // XDG_DATA_HOME points into the restricted directory
+          const result = await installCompletions(
+            "bash",
+            "/nonexistent",
+            join(restrictedDir, "subdir"),
+          );
+          expect(result).toBeNull();
+        } finally {
+          // Restore write permission for cleanup
+          chmodSync(restrictedDir, 0o755);
+        }
+      },
+    );
 
-    test("returns null when parent directory is read-only (EPERM scenario)", async () => {
-      // Simulate the macOS EPERM scenario: a parent directory exists but
-      // we can't create subdirectories inside it
-      const lockedParent = join(testDir, "locked");
-      mkdirSync(lockedParent, { recursive: true });
-      chmodSync(lockedParent, 0o555);
+    test.skipIf(canBypassFilePermissions())(
+      "returns null when parent directory is read-only (EPERM scenario)",
+      async () => {
+        // Simulate the macOS EPERM scenario: a parent directory exists but
+        // we can't create subdirectories inside it
+        const lockedParent = join(testDir, "locked");
+        mkdirSync(lockedParent, { recursive: true });
+        chmodSync(lockedParent, 0o555);
 
-      try {
-        const result = await installCompletions(
-          "zsh",
-          "/nonexistent",
-          join(lockedParent, "deep", "nested"),
-        );
-        expect(result).toBeNull();
-      } finally {
-        chmodSync(lockedParent, 0o755);
-      }
-    });
+        try {
+          const result = await installCompletions(
+            "zsh",
+            "/nonexistent",
+            join(lockedParent, "deep", "nested"),
+          );
+          expect(result).toBeNull();
+        } finally {
+          chmodSync(lockedParent, 0o755);
+        }
+      },
+    );
   });
 });

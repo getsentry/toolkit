@@ -177,7 +177,7 @@ function escapeControlCharsInStrings(text: string): string {
   let result = "";
   let inString = false;
   for (let i = 0; i < text.length; i++) {
-    const char = text[i];
+    const char = text.charAt(i);
     if (char === "\\" && i + 1 < text.length) {
       result += char + text[++i];
     } else {
@@ -237,6 +237,7 @@ export async function parseFeaturesOutput(
         `Structured output was truncated because the model finished with reason "${finishReason}".`,
       );
     }
+    // oxlint-disable-next-line no-await-in-loop -- steps parse in order: a cut-off step throws before later steps are read, and the last valid output wins
     const { value } = await parsePartialJson(preprocessJsonText(text));
     const parsed = featuresOutputSchema.safeParse(value);
     if (!parsed.success) {
@@ -339,9 +340,9 @@ Return the canonical feature slugs available for this platform.`;
         });
         const output = await parseFeaturesOutput(result.steps);
 
-        const inputTokens = result.totalUsage?.inputTokens ?? 0;
-        const outputTokens = result.totalUsage?.outputTokens ?? 0;
-        const stepCount = result.steps?.length ?? 0;
+        const inputTokens = result.totalUsage.inputTokens ?? 0;
+        const outputTokens = result.totalUsage.outputTokens ?? 0;
+        const stepCount = result.steps.length;
         const usedModelId = getUsedModelId(result);
 
         span.setAttribute("agent.model", usedModelId);

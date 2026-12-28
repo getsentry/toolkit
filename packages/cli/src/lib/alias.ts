@@ -7,6 +7,7 @@
 
 import type { ProjectAliasEntry } from "../types/index.js";
 import type { ResolvedTarget } from "./resolve-target.js";
+import { isAllDigits } from "./utils.js";
 
 /**
  * Find the common word prefix shared by strings that have word boundaries.
@@ -349,6 +350,12 @@ export type AliasMapResult = {
  * prefix. The returned `aliasMap` is keyed by `"org/project"` composite key;
  * `entries` is suitable for passing to `setProjectAliases`.
  *
+ * A target whose project is a numeric ID (such as an uncached DSN target that
+ * returned no issues to read a short ID from) gets no alias: Sentry slugs are
+ * never all digits, and an alias such as `451077-17r` built from an ID is
+ * neither memorable nor a valid short ID prefix. It is also left out of the
+ * prefix computation so it cannot lengthen the aliases of the other projects.
+ *
  * @param results - Fetch results that each carry at least the `org` and
  *   `project` slugs of a {@link ResolvedTarget}
  * @returns Alias map and DB entries
@@ -357,10 +364,9 @@ export function buildProjectAliasMap(
   results: readonly { target: Pick<ResolvedTarget, "org" | "project"> }[],
 ): AliasMapResult {
   const entries: Record<string, ProjectAliasEntry> = {};
-  const pairs = results.map((r) => ({
-    org: r.target.org,
-    project: r.target.project,
-  }));
+  const pairs = results
+    .filter((r) => !isAllDigits(r.target.project))
+    .map((r) => ({ org: r.target.org, project: r.target.project }));
   const { aliasMap } = buildOrgAwareAliases(pairs);
 
   for (const result of results) {

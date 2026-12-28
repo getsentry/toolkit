@@ -7,7 +7,7 @@ you are working on:
 - [Sentry CLI](cli/README.md) — commands, contributor guides, generated docs,
   and the published CLI documentation site.
 - [Sentry MCP](mcp/README.md) — tools, transports, Cloudflare, operations, and
-  MCP-specific tests and specs.
+  MCP-specific tests.
 - [Docs MCP](../apps/docs-mcp/README.md) — the independent private documentation
   Worker, local development, and deployment ownership.
 - [Games API](../apps/games-api/README.md) — the public Worker behind the hidden
@@ -35,7 +35,13 @@ For package-specific rules, see the root [AGENTS.md](../AGENTS.md) and the
 [CLI AGENTS.md](../packages/cli/AGENTS.md). `packages/toolkit-core/` contains
 shared primitives used by both products. `packages/logger/` is the structured
 logger the CLI uses, published to npm as `@sentry/logger`; see its
-[README](../packages/logger/README.md).
+[README](../packages/logger/README.md). `packages/http/` is the HTTP response
+cache, body codec, and retry logic, published to npm as `@sentry/http`; see
+its [README](../packages/http/README.md). `packages/wizard/` is the
+deprecated `@sentry/wizard` package, which only forwards to `sentry wizard`;
+see its [README](../packages/wizard/README.md). `packages/spotlight/` is the
+deprecated `@spotlightjs/spotlight` package, which only forwards to
+`sentry local`; see its [README](../packages/spotlight/README.md).
 
 ## Ownership
 

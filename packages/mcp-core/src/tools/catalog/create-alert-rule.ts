@@ -24,7 +24,7 @@ import { withAlertWritePermissionHint } from "../support/alert-write-permission"
 export default defineTool({
   name: "create_alert_rule",
   title: "Create Alert Rule",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read", "project:read", "alerts:write"],
   description: [
     "Create a Sentry Alert (notification workflow) that sends Slack, email, PagerDuty, or other notifications when its connected issue streams or monitors trigger.",
@@ -54,6 +54,7 @@ export default defineTool({
         "Monitor source IDs from get_alert_options. Pass [] for an Alert with no sources; it sends nothing until connected. An all-project source also needs org:write.",
       ),
   },
+  undo: { tool: "delete_alert_rule" },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,
@@ -66,6 +67,7 @@ export default defineTool({
   }),
   async handler(params, context: ServerContext) {
     if (params.projectSlugs === undefined && params.detectorIds === undefined) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- omitting both creates a source-less alert; detectorIds=[] opts in
       throw new UserInputError(
         "Specify projectSlugs or detectorIds. Pass detectorIds=[] explicitly to create an Alert without sources.",
       );

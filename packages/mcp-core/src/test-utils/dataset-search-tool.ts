@@ -9,7 +9,6 @@ const params = {
   projectSlug: null,
   query: "anything",
   limit: 10,
-  includeExplanation: false,
 };
 
 /**

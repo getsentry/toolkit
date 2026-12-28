@@ -8,12 +8,14 @@ Not every tool is exposed to every consumer. We rely on several mechanisms to ke
 
 - **Every tool is direct by default** — `EXPOSE_ALL_TOOLS` in `packages/mcp-core/src/tools/exposure.ts` is on, so every catalog tool that passes the filters below is listed in MCP `tools/list`, and `search_sentry_tools` + `execute_sentry_tool` are not registered. Tier 1 harnesses defer MCP tool schemas behind their own tool search, which indexes each tool's name and description, so write both with search in mind. The flag is a code constant, not a runtime option; turning it off restores the gateway surface described in the next bullets.
 - **Deprecated tools** — Mark an old name kept for backward compatibility with `deprecated: { replacedBy: ["new_tool"] }` on its tool config. Deprecated tools are never listed in `tools/list`, so harness search does not return them next to the tools that replaced them. With `EXPOSE_ALL_TOOLS` off they stay reachable through `execute_sentry_tool`. `toolDefinitions.json` carries the same field.
+- **Renamed tools** — Add the old name to `RENAMED_TOOLS` in `packages/mcp-core/src/tools/surfaces.ts`. It is never listed, but a direct call to it runs the new tool. Use it when the input stays the same.
 - **Catalog gateway (flag off)** — Tools are searchable/executable through `search_sentry_tools` + `execute_sentry_tool`. Search uses the tool's existing name and description.
 - **Catalog registry** — `packages/mcp-core/src/tools/catalog/index.ts` lists ordinary Sentry operation tools. The catalog directory is intentionally flat: one tool entry per file.
 - **Central direct exposure policy (flag off)** — `packages/mcp-core/src/tools/surfaces.ts` lists the catalog tools that are also exposed directly through MCP `tools/list`. The direct surface intentionally keeps long-tail tools catalog-only because `search_sentry_tools` + `execute_sentry_tool` are available as primary primitives.
 - **`requiredCapabilities`** — Tools declare which project capabilities they need (e.g. `profiles`, `replays`, `traces`). If the upstream project doesn't have a capability enabled, the tool is automatically hidden.
 - **`experimental` / `hideInExperimentalMode`** — Feature flags for tools that are being tested or replaced.
-- **Skills & constraints** — The server filters tools based on granted skills and org/project constraints.
+- **`distributions`** — The programs that serve the tool: `cli` (`sentry mcp`), `stdio` (`@sentry/mcp-server`), and `cloud` (mcp.sentry.dev). Omit it to serve the tool everywhere; set `distributions: ["cli"]` for a tool that needs the CLI, such as one that reads `sentry local`. Each entry point sets `ServerContext.distribution`, so code can also check `context.distribution === "cli"`. A session with no distribution lists only tools without the field. `toolDefinitions.json` carries the same field.
+- **Access & constraints** — The server filters tools based on granted access and org/project constraints.
 
 We also expect upstream consumers (Claude Code plugins, Cursor, etc.) to use **tool selection** or **progressive disclosure** on their end. The catalog can contain more tools than the direct MCP surface, but the registered top-level tool count must still stay within the limits below.
 
@@ -41,7 +43,7 @@ behavior match the server. See [API Patterns](api-patterns.md#verify-endpoint-co
 After creating a tool module, add it to `packages/mcp-core/src/tools/catalog/index.ts`. Then update `packages/mcp-core/src/tools/surfaces.ts` only when it should be directly exposed through MCP `tools/list`:
 
 - Add only high-frequency, foundational tools to `TOP_LEVEL_TOOL_NAMES`.
-- Leave long-tail tools out of the direct surface unless there is a clear reason they need to be visible without discovery. Tools omitted from this list remain available through `search_sentry_tools` and `execute_sentry_tool` after the normal skill, constraint, experimental, and capability filters pass.
+- Leave long-tail tools out of the direct surface unless there is a clear reason they need to be visible without discovery. Tools omitted from this list remain available through `search_sentry_tools` and `execute_sentry_tool` after the normal access, constraint, experimental, and capability filters pass.
 - Keep `EXPERIMENTAL_TOP_LEVEL_TOOL_NAMES` aligned with `TOP_LEVEL_TOOL_NAMES` unless a future experimental mode intentionally needs a different direct surface.
 - Keep private implementation helpers as plain modules/functions instead of MCP tools.
 
@@ -144,6 +146,14 @@ annotations: {
 }
 ```
 
+**Undo**: a tool with `readOnlyHint: false` declares `undo`, so an agent can
+reverse a mistaken write: the tool that reverses it (`{ tool: "unlink_issue" }`),
+`"self"` when calling it again with the old values reverses it, the reversing
+action for each value of an `action` enum (`{ actions: { archive: "unarchive" } }`),
+or why nothing can (`{ irreversible: "No tool deletes a team." }`). Prefer adding
+the reversing tool or action over `irreversible`. `tools/tool-contract.test.ts`
+checks that the reversing tool exists and is listed wherever this one is.
+
 The catalog gives every tool with `readOnlyHint: true` and
 `openWorldHint: true` a shared `fresh` input (`ParamFresh`), except the docs
 tools, which do not call the Sentry API. Do not declare `fresh` yourself. A
@@ -217,21 +227,14 @@ async handler(params, context: ServerContext) {
     regionUrl: params.regionUrl,
   });
 
-  // 2. Validate inputs (see common-patterns.md#error-handling)
-  if (!params.organizationSlug) {
-    throw new UserInputError(
-      "Organization slug is required. Use find_organizations() to list."
-    );
-  }
-
-  // 3. Set telemetry context for streamed spans and error events
+  // 2. Set telemetry context for streamed spans and error events
   // Import from ../../telem/scope.
   setTargetTagsAndAttributes(params);
 
-  // 4. Call API
+  // 3. Call API
   const data = await api.yourMethod(params);
 
-  // 5. Format response
+  // 4. Format response
   let output = `# Results in **${params.organizationSlug}**\n\n`;
 
   if (data.length === 0) {
@@ -249,6 +252,16 @@ async handler(params, context: ServerContext) {
 }
 ```
 
+### Input Checks
+
+Check input in `inputSchema`, or in `validateRawInput` for a rule across
+fields. Leave out a check Sentry already makes: its 400s reach the agent as
+`UserInputError`, so a copy saves no turn and can drift from Sentry.
+`toolkit/no-handler-input-checks` flags a `UserInputError` thrown before the
+handler's first `await`; suppress it with the reason when the check guards
+something Sentry can't see, such as a selection that would otherwise mean
+every item.
+
 ### Response Formatting
 
 Tool responses must follow [tool-responses.md](tool-responses.md). In
@@ -263,6 +276,10 @@ particular:
 
 See [common-patterns.md](common-patterns.md#response-formatting) for shared
 formatting patterns and examples.
+
+To render a result inline in MCP Apps hosts, see
+[tool-responses.md](tool-responses.md#mcp-apps-views). A view is optional:
+the tool still answers in full for every other client.
 
 ## Step 3: Add Tests
 
@@ -381,135 +398,72 @@ pnpm eval your-tool
 
 ## Agent-in-Tool Pattern
 
-Some tools (the dataset search tools such as `search_errors`, plus `search_issue_events` and `search_issues`) embed
-AI agents to normalize search parameters before the handler calls Sentry. Treat
-the agent as a repair step for a structured request, not only as a natural
-language query translator. The agent may rewrite the query string, but it may
-also correct or fill related parameters such as dataset, fields, sort, and time
-range when the provided combination would fail or produce the wrong result.
+The search tools (the dataset search tools such as `search_errors`, plus
+`search_issue_events` and `search_issues`) embed an AI agent, but the agent
+never changes what runs. The handler runs the caller's parameters exactly as
+written. Only when Sentry rejects the request or it matches nothing does the
+handler ask the agent for a corrected request, and it shows that request as a
+hint that did not run. The calling agent decides whether to run it.
+`search_issues` asks only on a rejection: a valid issue query that matches
+nothing rarely has anything to fix.
 
 ### When to Use This Pattern
 
-1. **Parameter repair** - Fixing mismatched or incomplete search parameters
-2. **Query normalization** - Converting natural language or loose syntax to
-   valid Sentry search syntax
-3. **Dynamic field discovery** - When available fields vary by project/context
-4. **Semantic understanding** - When the tool needs to understand intent across multiple parameters
+1. **Recovery hints** - Suggesting a fix after a request fails or finds nothing
+2. **Dynamic field discovery** - When available fields vary by project/context
 
 ### When NOT to Use This Pattern
 
-1. **Simple API calls** - Direct parameter mapping to API endpoints
-2. **Deterministic operations** - Operations with clear, unambiguous inputs
+1. **Before the request runs** - Never rewrite, translate, or drop the
+   caller's parameters. A rewrite can turn a correct search into a wrong one.
+2. **Simple API calls** - Direct parameter mapping to API endpoints
 3. **Performance-critical paths** - Embedded agents add latency and cost
 
 ### Architecture
 
 ```typescript
-// Tool handler delegates to embedded agent
 async handler(params, context) {
-  const request = hasAgentProvider()
-    ? await repairSearchParams({
-        query: params.query,
-        dataset: params.dataset,
-        fields: params.fields,
-        sort: params.sort,
-        statsPeriod: params.period,
-      })
-    : {
-        query: params.query,
-        dataset: params.dataset,
-        fields: params.fields,
-        sort: params.sort,
-        statsPeriod: params.period,
-      };
-
-  // Tool executes either the repaired request or the direct parameters.
-  const results = await apiService.searchEvents({
-    query: request.query,
-    dataset: request.dataset,
-    fields: request.fields,
-    sort: request.sort,
-    statsPeriod: request.statsPeriod,
-  });
-
-  return formatResults(results);
+  try {
+    const results = await apiService.searchEvents(params);
+    if (results.length > 0) return formatResults(results);
+    // Nothing matched: a suggestion is optional and never runs.
+    const hint = await suggestSearchEventsFix({ ran: params, problem: "..." });
+    return formatResults(results, hint ? [hint] : []);
+  } catch (error) {
+    if (!(error instanceof ApiValidationError)) throw error;
+    const hint = await suggestSearchEventsFix({ ran: params, problem: error.message });
+    if (!hint) throw error;
+    throw new UserInputError(`${error.toUserMessage()}\n\n${hint}`, { cause: error });
+  }
 }
 ```
 
 ### Provider Availability
 
-Direct-capable tools should still work when no embedded agent provider is
-available. Use `hasAgentProvider()` to decide whether to run the repair step.
-If it returns false because API keys are missing, both OpenAI and Anthropic keys
-are set without an explicit provider, or Azure OpenAI is missing a supported
-base URL, execute the direct parameters as provided.
+The tools work the same without an embedded agent provider; they just give no
+suggestions. `suggestWithAgent()` returns null when the provider is
+unavailable or the agent can't answer, and `formatSearchSuggestion()` returns
+null when the suggestion is the same request, an empty query, or downgrades a
+structured filter to full-text.
 
-Do not silently fall back after a provider has been selected and the provider API
-call fails. Invalid keys, deactivated accounts, rate limits, and other provider
-4xx responses should become user-facing `LLMProviderError`s from
-`callEmbeddedAgent()`. That makes configuration/account problems visible instead
-of hiding them behind an un-repaired direct search.
-
-### Error Handling Philosophy
-
-**DO NOT retry internally**. When the embedded agent fails:
-
-1. Throw a clear `UserInputError` or `LLMProviderError` with specific guidance
-2. Let the calling agent (Claude/Cursor) see the error
-3. The calling agent can retry with corrections if needed
-
-**IMPORTANT**: Keep system prompts static to enable LLM provider caching. Never modify prompts based on errors.
-
-```typescript
-// BAD: Dynamic prompt modification prevents caching
-let systemPrompt = basePrompt;
-if (previousError) {
-  systemPrompt += `\nPrevious error: ${previousError}`;
-}
-
-// GOOD: Static prompt with clear error boundaries
-const systemPrompt = STATIC_SYSTEM_PROMPT;
-try {
-  return await repairSearchParams(...);
-} catch (error) {
-  throw new UserInputError(
-    `Could not repair search parameters: ${error.message}`,
-  );
-}
-```
+**IMPORTANT**: Keep system prompts static to enable LLM provider caching. Put
+the request and the failure in the user prompt.
 
 ### Tool Boundaries
 
 1. **Embedded Agent Responsibilities**:
-   - Repair or normalize structured search parameters
-   - Convert natural language to Sentry search syntax when needed
+   - Suggest a corrected request for one that failed or found nothing
    - Discover available fields/attributes
-   - Validate query syntax and parameter combinations
+   - Validate the suggestion with `validateSearch` where available
 
 2. **Tool Handler Responsibilities**:
-   - Execute the repaired request
-   - Handle API errors
+   - Execute the caller's request as written
+   - Handle API errors and attach any suggestion
    - Format results for the calling agent
 
 3. **Calling Agent Responsibilities**:
-   - Decide when to use the tool
-   - Handle errors and retry if needed
-   - Interpret results
-
-### Implementation Guidelines
-
-1. **Create an AGENTS.md file** in the tool directory documenting:
-   - The embedded agent's prompt and behavior
-   - Common repair and normalization patterns
-   - Known limitations
-
-2. **Keep agent prompts focused** - Don't duplicate general MCP knowledge
-3. **Use structured outputs** - Define clear schemas for agent responses, and
-   follow the `structuredContent` contract in
-   [tool-responses.md](tool-responses.md)
-4. **Provide tool discovery** - Let agents explore available fields dynamically
-
-See `packages/mcp-core/src/tools/catalog/search-events.ts` and `packages/mcp-core/src/tools/catalog/search-issues.ts` for examples. Their helper code lives under `packages/mcp-core/src/tools/support/`.
+   - Write the query in Sentry search syntax
+   - Decide whether to run a suggested request
 
 ## Worker-Specific Tools
 

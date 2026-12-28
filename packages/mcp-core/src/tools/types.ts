@@ -6,8 +6,12 @@ import type {
 } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import type { Scope } from "../permissions";
-import type { Skill } from "../skills";
-import type { ProjectCapabilities, ServerContext } from "../types";
+import type { Access } from "../access";
+import type {
+  Distribution,
+  ProjectCapabilities,
+  ServerContext,
+} from "../types";
 
 export type ToolContent = TextContent | ImageContent | EmbeddedResource;
 export interface StructuredToolOutput<
@@ -44,7 +48,7 @@ export type ToolOutputSchema = z.ZodType<Record<string, unknown>>;
  * Markdown, strings, and raw MCP content are only allowed without a schema.
  * Tools without a schema may still pass through another tool's structured
  * result (`execute_sentry_tool`, `get_sentry_resource`). The type distributes
- * over a union so `ToolConfig<any>` registries accept every tool.
+ * over a union so `ToolConfig` registries accept every tool.
  */
 export type ToolOutputFor<TOutputSchema extends ToolOutputSchema | undefined> =
   TOutputSchema extends ToolOutputSchema
@@ -71,8 +75,8 @@ export type ToolHandler<
  */
 export interface DescriptionContext {
   experimentalMode: boolean;
-  availableToolNames?: ReadonlySet<string>;
-  directToolNames?: ReadonlySet<string>;
+  availableToolNames?: ReadonlySet<string> | undefined;
+  directToolNames?: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -122,6 +126,37 @@ export function isToolVisibleInMode(
   return true;
 }
 
+/**
+ * Whether `distribution` serves the tool. A tool without `distributions` is
+ * served everywhere; a tool with a list is never served when the
+ * distribution is unknown.
+ */
+export function isToolInDistribution(
+  tool: { distributions?: readonly Distribution[] },
+  distribution: Distribution | undefined,
+): boolean {
+  if (!tool.distributions) {
+    return true;
+  }
+  return (
+    distribution !== undefined && tool.distributions.includes(distribution)
+  );
+}
+
+/**
+ * How an agent reverses a tool's write:
+ * - `{ tool }`: another tool undoes it, such as unlink_issue for link_issue.
+ * - `"self"`: calling the tool again with the old values undoes it.
+ * - `{ actions }`: for a tool with an `action` enum, the action that undoes
+ *   each action, such as `{ archive: "unarchive" }`.
+ * - `{ irreversible }`: why no tool can undo it.
+ */
+export type ToolUndo =
+  | "self"
+  | { tool: string }
+  | { actions: Readonly<Record<string, string>> }
+  | { irreversible: string };
+
 export interface ToolConfig<
   TSchema extends Record<string, z.ZodType> = Record<string, z.ZodType>,
   TOutputSchema extends ToolOutputSchema | undefined =
@@ -133,11 +168,19 @@ export interface ToolConfig<
   title: string;
   description: ToolDescription;
   inputSchema: TSchema;
-  skills: Skill[]; // Which skill categories this tool belongs to
-  includeInSkillDefinitions?: boolean; // Whether generated skill prompts advertise this tool
+  validateRawInput?: (
+    params: Readonly<Record<string, unknown>>,
+  ) => string | undefined;
+  access: Access[]; // Which access categories this tool belongs to
+  includeInAccessDefinitions?: boolean; // Whether generated access prompts advertise this tool
   requiredScopes: Scope[]; // LEGACY: Which API scopes needed (deprecated, for backward compatibility)
   experimental?: boolean; // Mark tool as experimental (only shown in experimental mode)
   hideInExperimentalMode?: boolean; // Hide tool when experimental mode is active (for tools replaced by unified tools)
+  /**
+   * The programs that serve this tool, such as `["cli"]` for a tool only
+   * `sentry mcp` can run. Omit it to serve the tool everywhere.
+   */
+  distributions?: readonly Distribution[];
   /**
    * Marks a name kept only for backward compatibility. Deprecated tools are
    * never listed in tools/list (see isTopLevelTool in surfaces.ts) but stay
@@ -152,14 +195,6 @@ export interface ToolConfig<
    * `ToolOutputFor`.
    */
   outputSchema?: TOutputSchema;
-  /**
-   * Structured result contract advertised only to experimental sessions, for a
-   * tool whose structured payload has not graduated yet. Set it instead of
-   * `outputSchema`; the handler must return `structuredResult(...)` matching it
-   * on every experimental success path. tsc cannot check that, because stable
-   * sessions still get markdown, so the tool's tests must parse the payload.
-   */
-  experimentalOutputSchema?: ToolOutputSchema;
   annotations: {
     // readOnlyHint, destructiveHint, and openWorldHint are required so every
     // tool declares its safety posture explicitly. Filters and confirmation
@@ -170,6 +205,17 @@ export interface ToolConfig<
     idempotentHint?: boolean;
     openWorldHint: boolean;
   };
+  /**
+   * How an agent reverses this tool's write. Every tool with
+   * `readOnlyHint: false` declares one (tools/tool-contract.test.ts).
+   */
+  undo?: ToolUndo;
+  /**
+   * MCP `_meta` sent with the tool in tools/list, for keys that hosts read,
+   * such as `ui.resourceUri` (MCP Apps). Every key must be listed in
+   * `ALLOWED_TOOL_META` in server.metadata.test.ts.
+   */
+  _meta?: Record<string, unknown>;
   handler: ToolHandler<TSchema, ToolOutputFor<TOutputSchema>>;
   /**
    * Optional hook invoked when the handler throws, for tool-specific failure

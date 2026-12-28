@@ -49,6 +49,12 @@
     "context": {}
   },
   {
+    "key": "tags[custom.order_id,number]",
+    "name": "custom.order_id",
+    "attributeSource": { "source_type": "user" },
+    "context": {}
+  },
+  {
     "key": "deviceMemory",
     "name": "deviceMemory",
     "context": {}

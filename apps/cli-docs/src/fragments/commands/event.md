@@ -3,7 +3,6 @@
 ## Sending from a file
 
 Prefix relative file paths with `./` to distinguish them from a project target.
-`--raw` sends the file without re-parsing and also accepts pre-built envelopes.
 
 ## DSN authentication
 
@@ -26,20 +25,11 @@ issue short ID to open that event. The issue resolves the project; omitting the
 event ID selects the latest event. Invalid event IDs return an error instead of
 selecting the latest event.
 
-## Selecting an event without an ID
-
-`sentry event view` takes the issue selectors `@latest` (the most recent
-unresolved issue) and `@most_frequent`, and shows the selected issue's latest
-event. Without an event ID it uses `@latest`, so `sentry event view` and
-`sentry event view my-org/my-project` show the latest event of the most recent
-unresolved issue. A selector looks in the given org (`my-org/@latest`) or project
-(`my-org/my-project/@most_frequent`), otherwise in the auto-detected org, as it
-does for `sentry issue view`.
-
 ## Attachments
 
-`sentry event view --json` lists an event's attachment metadata. Download an
-attachment with `sentry api` and the attachment's `?download=1` URL.
+Whoever sends an event chooses its attachment names, so
+`sentry event attachment download` reduces the name to a plain file name, with no
+directories, control characters, or leading dots.
 
 ## Finding Event IDs
 
@@ -49,7 +39,7 @@ Event IDs can be found:
 2. In the output of `sentry issue view` commands
 3. In error reports sent to Sentry (as `event_id`)
 
-## Backward compatibility
+## Sentry Local
 
-The old sentry-cli top-level command `sentry send-event` is available as a
-hidden alias for `sentry event send`.
+`event view @local/<event-id>` shows an event that Sentry Local captured, with
+no login: see [Query a session](./local/#query-a-session-with-local).

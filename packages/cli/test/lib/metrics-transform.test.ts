@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { MetricMeta } from "../../src/lib/api/explore.js";
-import { ResolutionError } from "../../src/lib/errors.js";
+import { ResolutionError, ValidationError } from "../../src/lib/errors.js";
 import {
   makeTracemetricsAggregate,
+  parseMetricAggregate,
   resolveMetricField,
 } from "../../src/lib/metrics-transform.js";
 
@@ -112,5 +113,24 @@ describe("resolveMetricField", () => {
     expect(resolveMetricField("request.count", "sum", SAMPLE_METRICS)).toBe(
       "sum(value,request.count,counter,none)",
     );
+  });
+});
+
+describe("parseMetricAggregate", () => {
+  test.each([
+    ["llm.token_usage", { agg: undefined, name: "llm.token_usage" }],
+    ["p95(llm.token_usage)", { agg: "p95", name: "llm.token_usage" }],
+    ["avg( cache.hit_rate )", { agg: "avg", name: "cache.hit_rate" }],
+    ["count_unique(user.id)", { agg: "count_unique", name: "user.id" }],
+  ])("%s", (value, expected) => {
+    expect(parseMetricAggregate(value)).toEqual(expected);
+  });
+
+  test.each([
+    "count()",
+    "sum(value,llm.token_usage,distribution,none)",
+    "count_if(`release:1.0`,value,llm.token_usage,distribution,none)",
+  ])("rejects %s", (value) => {
+    expect(() => parseMetricAggregate(value)).toThrow(ValidationError);
   });
 });

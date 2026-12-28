@@ -110,6 +110,33 @@ describe("property: buildMonitorConfig", () => {
       { numRuns: DEFAULT_NUM_RUNS },
     );
   });
+
+  test("settings without --schedule keep the monitor's current schedule", () => {
+    fcAssert(
+      property(crontabArb, positiveIntArb, (current, maxRuntime) => {
+        const schedule = { type: "crontab", value: current } as const;
+        const config = buildMonitorConfig(
+          { "max-runtime": maxRuntime },
+          schedule,
+        );
+        expect(config).toEqual({ schedule, max_runtime: maxRuntime });
+      }),
+      { numRuns: DEFAULT_NUM_RUNS },
+    );
+  });
+
+  test("--schedule wins over the current schedule", () => {
+    fcAssert(
+      property(crontabArb, (flag) => {
+        const config = buildMonitorConfig(
+          { schedule: flag, "max-runtime": 5 },
+          { type: "interval", value: 1, unit: "hour" },
+        );
+        expect(config?.schedule).toEqual({ type: "crontab", value: flag });
+      }),
+      { numRuns: DEFAULT_NUM_RUNS },
+    );
+  });
 });
 
 describe("property: buildCheckIn", () => {

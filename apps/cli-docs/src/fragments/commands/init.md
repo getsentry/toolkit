@@ -2,8 +2,7 @@
 
 ## Setting up Sentry with an agent
 
-`sentry init` prints a guide for a coding agent to follow; it changes nothing
-itself. Ask your agent to run it:
+Ask your agent to run `sentry init`:
 
 > Set up Sentry for me. Run `sentry init` and follow the steps.
 
@@ -13,7 +12,7 @@ starts by installing it:
 > Set up Sentry for me. Fetch https://cli.sentry.dev/get-started-with-sentry.md and follow it.
 
 When the output is piped, as it is for agents, the command prints the guide's
-Markdown source. In a terminal it renders the guide.
+Markdown source.
 
 ## What the guide covers
 

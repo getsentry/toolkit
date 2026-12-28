@@ -1,11 +1,11 @@
 import * as Sentry from "@sentry/cloudflare";
-import { generateText, stepCountIs } from "ai";
-import { searchPages } from "../sentry-docs/doctree";
 import {
   buildDocsUrl,
-  fetchDocPage,
   normalizeDocPath,
-} from "../sentry-docs/fetcher";
+} from "@sentry/toolkit-core/docs-search";
+import { generateText, stepCountIs } from "ai";
+import { searchPages } from "../sentry-docs/doctree";
+import { fetchDocPage } from "../sentry-docs/fetcher";
 import {
   cacheGetDocsQuery,
   cachePutDocsQuery,
@@ -81,7 +81,7 @@ export function finalizeDocsAnswer(
 
   const body = answer.replace(SOURCES_SECTION_RE, "").trim();
   const citations = uniqueCanonicalDocsUrls(
-    [...body.matchAll(MARKDOWN_LINK_URL_RE)].map((match) => match[1]),
+    [...body.matchAll(MARKDOWN_LINK_URL_RE)].flatMap((match) => match[1] ?? []),
   );
   if (citations.length === 0) {
     throw new Error("Docs query answer must include an inline citation.");
@@ -167,7 +167,7 @@ export async function recoverQueryFallbackSources(
   query: string,
 ): Promise<readonly string[]> {
   try {
-    const [candidate] = await searchPages(query, 1);
+    const candidate = (await searchPages(query, 1)).at(0);
     if (!candidate) {
       return [];
     }

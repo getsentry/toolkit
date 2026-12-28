@@ -1,7 +1,8 @@
 import type { RefObject } from "react";
 import {
   ConnectionForm,
-  type ConnectionFormProps,
+  type ConnectionPickerProps,
+  RecentReceivers,
 } from "./connection-landing.tsx";
 import {
   Dialog,
@@ -15,8 +16,11 @@ export function ReceiverDialog({
   open,
   onOpenChange,
   triggerRef,
+  recentReceivers,
+  onSelectRecent,
+  onForgetRecent,
   ...form
-}: ConnectionFormProps & {
+}: ConnectionPickerProps & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
@@ -35,10 +39,19 @@ export function ReceiverDialog({
         <DialogHeader>
           <DialogTitle>Switch receiver</DialogTitle>
           <DialogDescription>
-            Your current feed stays open while you connect.
+            Paste a local /stream address or an HTTPS stream URL. Your current
+            feed stays open while you connect.
           </DialogDescription>
         </DialogHeader>
         <ConnectionForm {...form} />
+        {recentReceivers.length ? (
+          <RecentReceivers
+            recentReceivers={recentReceivers}
+            onSelectRecent={onSelectRecent}
+            onForgetRecent={onForgetRecent}
+            disabled={form.isConnecting}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );

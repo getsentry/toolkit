@@ -15,6 +15,7 @@ import {
   tableCell,
   text,
 } from "@sentry/toolkit-core/markdown";
+import type { ProjectSetup } from "@sentry/toolkit-core/project-setup";
 import prettyMs from "pretty-ms";
 import type {
   DashboardWidget,
@@ -32,6 +33,10 @@ import type {
   SentryOrganization,
   SentryProject,
   StackFrame,
+  Stacktrace,
+  StacktraceEntry,
+  ThreadsEntry,
+  TraceIssue,
   TraceSpan,
   Writer,
 } from "../../types/index.js";
@@ -42,7 +47,7 @@ import { getReplayIdFromEvent } from "../replay-search.js";
 import { withSerializeSpan } from "../telemetry.js";
 import { tipsSuppressed } from "../tips.js";
 import { formatAccountLabel } from "./accounts.js";
-import { type FixabilityTier, muted } from "./colors.js";
+import { type FixabilityTier, muted, red } from "./colors.js";
 import { supportsHighlightLanguage } from "./highlight.js";
 import {
   colorTag,
@@ -55,6 +60,11 @@ import {
 } from "./markdown.js";
 import { formatSavedTransformationLines } from "./saved-transformations.js";
 import { sparkline } from "./sparkline.js";
+import {
+  isFailedSpanStatus,
+  isTraceIssue,
+  traceSpanStatus,
+} from "./trace-items.js";
 import { colorizeSql, isDbSpanOp } from "./sql.js";
 import { type Column, writeTable } from "./table.js";
 import {
@@ -76,7 +86,8 @@ const FIXABILITY_TAGS: Record<FixabilityTier, Parameters<typeof colorTag>[0]> =
 
 // Status Formatting
 
-const STATUS_ICONS: Record<IssueStatus, string> = {
+const STATUS_ICONS: Partial<Record<string, string>> &
+  Record<IssueStatus, string> = {
   resolved: colorTag("green", "✓"),
   resolvedInNextRelease: colorTag("green", "✓"),
   unresolved: colorTag("yellow", "●"),
@@ -84,7 +95,8 @@ const STATUS_ICONS: Record<IssueStatus, string> = {
   muted: colorTag("muted", "−"),
 };
 
-const STATUS_LABELS: Record<IssueStatus, string> = {
+const STATUS_LABELS: Partial<Record<string, string>> &
+  Record<IssueStatus, string> = {
   resolved: `${colorTag("green", "✓")} Resolved`,
   resolvedInNextRelease: `${colorTag("green", "✓")} Resolved in Next Release`,
   unresolved: `${colorTag("yellow", "●")} Unresolved`,
@@ -161,13 +173,15 @@ type EntryTypeMap = {
   exception: ExceptionEntry;
   breadcrumbs: BreadcrumbsEntry;
   request: RequestEntry;
+  threads: ThreadsEntry;
+  stacktrace: StacktraceEntry;
 };
 
 /**
  * Extract a typed entry from event entries by type
  * @returns The entry if found, null otherwise
  */
-function extractEntry<T extends keyof EntryTypeMap>(
+export function extractEntry<T extends keyof EntryTypeMap>(
   event: SentryEvent,
   type: T,
 ): EntryTypeMap[T] | null {
@@ -215,16 +229,14 @@ function formatFeaturesMarkdown(features: string[] | undefined): string {
  * Get status icon for an issue status
  */
 export function formatStatusIcon(status: string | undefined): string {
-  return STATUS_ICONS[status as IssueStatus] ?? colorTag("yellow", "●");
+  return STATUS_ICONS[status ?? ""] ?? colorTag("yellow", "●");
 }
 
 /**
  * Get full status label for an issue status
  */
 export function formatStatusLabel(status: string | undefined): string {
-  return (
-    STATUS_LABELS[status as IssueStatus] ?? `${colorTag("yellow", "●")} Unknown`
-  );
+  return STATUS_LABELS[status ?? ""] ?? `${colorTag("yellow", "●")} Unknown`;
 }
 
 // Issue Formatting
@@ -270,9 +282,9 @@ function abbreviateCount(raw: string): string {
  */
 export type FormatShortIdOptions = {
   /** Project slug to determine the prefix for suffix highlighting */
-  projectSlug?: string;
+  projectSlug?: string | undefined;
   /** Project alias (e.g., "e", "w", "o1:d") for multi-project display */
-  projectAlias?: string;
+  projectAlias?: string | undefined;
   /** Whether in multi-project mode (highlights alias chars in short ID) */
   isMultiProject?: boolean;
 };
@@ -342,6 +354,11 @@ export function formatShortId(
 ): string {
   const opts: FormatShortIdOptions =
     typeof options === "string" ? { projectSlug: options } : (options ?? {});
+
+  // An issue without a short ID like Sentry's has a target: `@local/<id>`.
+  if (shortId.includes("/")) {
+    return shortId;
+  }
 
   const { projectSlug, projectAlias, isMultiProject } = opts;
   const upperShortId = shortId.toUpperCase();
@@ -674,7 +691,10 @@ export function writeIssueTable(
     // USERS — affected user count
     {
       header: "USERS",
-      value: ({ issue }) => abbreviateCount(`${issue.userCount ?? 0}`),
+      value: ({ issue }) =>
+        issue.userCount === undefined
+          ? ""
+          : abbreviateCount(`${issue.userCount}`),
       align: "right",
     },
     // TRIAGE — combined priority + fixability for actionability
@@ -830,7 +850,7 @@ function releaseVersion(
 export function formatIssueDetails(issue: SentryIssue): string {
   const lines: string[] = [];
 
-  lines.push(`## ${issue.shortId}: ${text(issue.title ?? "")}`);
+  lines.push(`## ${issue.shortId}: ${text(issue.title)}`);
   lines.push("");
 
   // Key-value details as a table
@@ -869,7 +889,7 @@ export function formatIssueDetails(issue: SentryIssue): string {
   if (issue.project) {
     kvRows.push([
       "Project",
-      `${text(issue.project.name ?? "(unknown)")} (${inlineCode(issue.project.slug ?? "")})`,
+      `${text(issue.project.name)} (${inlineCode(issue.project.slug)})`,
     ]);
   }
 
@@ -892,7 +912,9 @@ export function formatIssueDetails(issue: SentryIssue): string {
   }
 
   kvRows.push(["Events", String(issue.count ?? 0)]);
-  kvRows.push(["Users", String(issue.userCount ?? 0)]);
+  if (issue.userCount !== undefined) {
+    kvRows.push(["Users", String(issue.userCount)]);
+  }
 
   if (issue.firstSeen) {
     let firstSeenLine = formatLocalDateTime(issue.firstSeen);
@@ -1113,13 +1135,31 @@ function formatExceptionValueMarkdown(
   }
   lines.push("");
 
-  const frames = exception.stacktrace?.frames ?? [];
+  const stacktrace = exception.stacktrace
+    ? formatStacktraceMarkdown(exception.stacktrace, eventPlatform)
+    : "";
+  if (stacktrace) {
+    lines.push(stacktrace);
+  }
+
+  return lines.join("\n");
+}
+
+/**
+ * Format a stack trace as markdown: frames innermost first, then registers.
+ */
+export function formatStacktraceMarkdown(
+  stacktrace: Stacktrace,
+  eventPlatform?: string,
+): string {
+  const lines: string[] = [];
+  const frames = stacktrace.frames ?? [];
   const reversedFrames = [...frames].reverse();
   for (const frame of reversedFrames) {
     lines.push(formatStackFrameMarkdown(frame, eventPlatform));
   }
 
-  const registers = exception.stacktrace?.registers;
+  const registers = stacktrace.registers;
   if (registers) {
     const registersSection = formatRegistersMarkdown(registers);
     if (registersSection) {
@@ -1177,15 +1217,15 @@ function buildBreadcrumbsMarkdown(breadcrumbsEntry: BreadcrumbsEntry): string {
     let message = breadcrumb.message ?? "";
     if (!message && breadcrumb.data) {
       const data = breadcrumb.data;
-      if (data.url && data.method) {
-        const status = data.status_code
-          ? ` → ${stringifyUnknown(data.status_code)}`
+      if (data["url"] && data["method"]) {
+        const status = data["status_code"]
+          ? ` → ${stringifyUnknown(data["status_code"])}`
           : "";
-        message = `${stringifyUnknown(data.method)} ${stringifyUnknown(data.url)}${status}`;
-      } else if (data.from && data.to) {
-        message = `${stringifyUnknown(data.from)} → ${stringifyUnknown(data.to)}`;
-      } else if (data.arguments && Array.isArray(data.arguments)) {
-        message = String(data.arguments[0] || "").slice(0, 60);
+        message = `${stringifyUnknown(data["method"])} ${stringifyUnknown(data["url"])}${status}`;
+      } else if (data["from"] && data["to"]) {
+        message = `${stringifyUnknown(data["from"])} → ${stringifyUnknown(data["to"])}`;
+      } else if (data["arguments"] && Array.isArray(data["arguments"])) {
+        message = String(data["arguments"][0] || "").slice(0, 60);
       }
     }
 
@@ -1250,6 +1290,33 @@ export function plainSafeMuted(text: string): string {
   return isPlainOutput() ? text : muted(text);
 }
 
+/** {@link plainSafeMuted} in red, for failures. */
+export function plainSafeRed(text: string): string {
+  return isPlainOutput() ? text : red(text);
+}
+
+/** `! error — title  PROJECT-1A`, or the event ID of an error with no issue. */
+function traceIssueLine(issue: TraceIssue): string {
+  const title = (issue.description || "(no title)").replace(/\s+/g, " ");
+  const id = issue.short_id || issue.event_id;
+  return `${plainSafeRed(`! ${issue.level || "error"}`)} — ${title}${id ? `  ${plainSafeMuted(id)}` : ""}`;
+}
+
+/** Errors to list under one span, which can have thousands. */
+const MAX_SPAN_ERRORS = 5;
+
+/** The lines of a span's errors, the last of which counts those left out. */
+function spanErrorLines(errors: readonly TraceIssue[]): string[] {
+  const lines = errors.slice(0, MAX_SPAN_ERRORS).map(traceIssueLine);
+  const more = errors.length - MAX_SPAN_ERRORS;
+  if (more > 0) {
+    lines.push(
+      plainSafeMuted(`... ${more} more error${more === 1 ? "" : "s"}`),
+    );
+  }
+  return lines;
+}
+
 type FormatSpanOptions = {
   lines: string[];
   prefix: string;
@@ -1260,11 +1327,15 @@ type FormatSpanOptions = {
 
 /**
  * Recursively format a span and its children as simple tree lines.
- * Uses "op — description (duration)" format.
- * Duration is omitted when unavailable.
+ * Uses "op — description (duration)" format, marks failed spans, and lists a
+ * span's errors under it. Duration is omitted when unavailable.
  */
 function formatSpanSimple(span: TraceSpan, opts: FormatSpanOptions): void {
   const { lines, prefix, isLast, currentDepth, maxDepth } = opts;
+  if (isTraceIssue(span)) {
+    lines.push(`${prefix}${isLast ? "└─" : "├─"} ${traceIssueLine(span)}`);
+    return;
+  }
   const op = span.op || span["transaction.op"] || "unknown";
   const desc = span.description || span.transaction || "(no description)";
 
@@ -1279,21 +1350,28 @@ function formatSpanSimple(span: TraceSpan, opts: FormatSpanOptions): void {
     line += `  ${plainSafeMuted(`(${prettyMs(durationMs)})`)}`;
   }
 
-  line += `  ${plainSafeMuted(span.span_id ?? "")}`;
+  const status = traceSpanStatus(span);
+  if (isFailedSpanStatus(status)) {
+    line += `  ${plainSafeRed(`✗ ${String(status)}`)}`;
+  }
+
+  line += `  ${plainSafeMuted(span.span_id)}`;
 
   lines.push(line);
 
-  if (currentDepth < maxDepth) {
-    const children = span.children ?? [];
-    const childCount = children.length;
-    children.forEach((child, i) => {
-      formatSpanSimple(child, {
-        lines,
-        prefix: childPrefix,
-        isLast: i === childCount - 1,
-        currentDepth: currentDepth + 1,
-        maxDepth,
-      });
+  const children = currentDepth < maxDepth ? (span.children ?? []) : [];
+  const errorLines = spanErrorLines(span.errors ?? []);
+  for (const [i, errorLine] of errorLines.entries()) {
+    const last = children.length === 0 && i === errorLines.length - 1;
+    lines.push(`${childPrefix}${last ? "└─" : "├─"} ${errorLine}`);
+  }
+  for (const [i, child] of children.entries()) {
+    formatSpanSimple(child, {
+      lines,
+      prefix: childPrefix,
+      isLast: i === children.length - 1,
+      currentDepth: currentDepth + 1,
+      maxDepth,
     });
   }
 }
@@ -1367,7 +1445,7 @@ export function formatSimpleSpanTree(
     const displaySpans = truncated ? spans.slice(0, MAX_ROOT_SPANS) : spans;
     const displayCount = displaySpans.length;
 
-    displaySpans.forEach((span, i) => {
+    for (const [i, span] of displaySpans.entries()) {
       formatSpanSimple(span, {
         lines,
         prefix: "",
@@ -1375,7 +1453,7 @@ export function formatSimpleSpanTree(
         currentDepth: 1,
         maxDepth: effectiveMaxDepth,
       });
-    });
+    }
 
     if (truncated) {
       const remaining = totalRootSpans - MAX_ROOT_SPANS;
@@ -1473,14 +1551,14 @@ function buildUserMarkdown(event: SentryEvent): string {
   if (user.geo) {
     const geo = user.geo;
     const parts: string[] = [];
-    if (geo.city) {
-      parts.push(geo.city);
+    if (geo["city"]) {
+      parts.push(geo["city"]);
     }
-    if (geo.region && geo.region !== geo.city) {
-      parts.push(geo.region);
+    if (geo["region"] && geo["region"] !== geo["city"]) {
+      parts.push(geo["region"]);
     }
-    if (geo.country_code) {
-      parts.push(`(${geo.country_code})`);
+    if (geo["country_code"]) {
+      parts.push(`(${geo["country_code"]})`);
     }
     if (parts.length > 0) {
       kvRows.push(["Location", parts.join(", ")]);
@@ -1607,6 +1685,9 @@ export function formatEventDetails(
       sections.push(
         buildStackTraceMarkdown(exceptionEntry, event.platform ?? undefined),
       );
+    } else if (event.message) {
+      // Without an exception, such as from captureMessage, this is the event.
+      sections.push("", "### Message", "", codeBlock(event.message));
     }
 
     // Breadcrumbs
@@ -1667,7 +1748,7 @@ export function formatOrgDetails(org: SentryOrganization): string {
   kvRows.push(["2FA", org.require2FA ? "Required" : "Not required"]);
   kvRows.push(["Early Adopter", org.isEarlyAdopter ? "Yes" : "No"]);
   // orgRole is returned by the detail API but not yet typed in the SDK
-  const orgRole = (org as Record<string, unknown>).orgRole as
+  const orgRole = (org as Record<string, unknown>)["orgRole"] as
     | string
     | undefined;
   if (orgRole) {
@@ -1711,14 +1792,10 @@ export function formatProjectDetails(
     kvRows.push(["Created", formatLocalDateTime(project.dateCreated)]);
   }
   if (project.organization) {
-    const orgName = resolveOrgDisplayName(
-      project.organization.slug,
-      project.organization.name,
-    );
-    kvRows.push([
-      "Organization",
-      `${text(orgName)} (${inlineCode(project.organization.slug)})`,
-    ]);
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- Sentry-compatible servers can omit it
+    const orgSlug = project.organization.slug ?? "—";
+    const orgName = resolveOrgDisplayName(orgSlug, project.organization.name);
+    kvRows.push(["Organization", `${text(orgName)} (${inlineCode(orgSlug)})`]);
   }
   if (project.firstEvent) {
     kvRows.push(["First Event", formatLocalDateTime(project.firstEvent)]);
@@ -1749,13 +1826,13 @@ export function formatProjectDetails(
  */
 type UserIdentityInput = {
   /** User ID (from token response) */
-  id?: string;
+  id?: string | undefined;
   /** User ID (from stored UserInfo) */
   userId?: string;
-  email?: string;
-  username?: string;
+  email?: string | undefined;
+  username?: string | undefined;
   /** Display name (different from username) */
-  name?: string;
+  name?: string | undefined;
 };
 
 /**
@@ -1786,9 +1863,9 @@ export function formatUserIdentity(user: UserIdentityInput): string {
 /** Data shape yielded by `whoami` for `sntrys_` org auth tokens. */
 export type OrgTokenIdentity = {
   type: "org-auth-token";
-  organization?: string;
+  organization?: string | undefined;
   url: string;
-  regionUrl?: string;
+  regionUrl?: string | undefined;
 };
 
 /**
@@ -2014,6 +2091,14 @@ function buildAuthDetailRows(data: AuthStatusData): [string, string][] {
       ]);
     }
   }
+  if (data.scopes) {
+    rows.push([
+      "Scopes",
+      data.scopes.length > 0
+        ? data.scopes.map((scope) => inlineCode(scope)).join(", ")
+        : "none",
+    ]);
+  }
   return rows;
 }
 
@@ -2165,7 +2250,40 @@ export type ProjectCreatedResult = {
   expectedSlug: string;
   /** When true, nothing was actually created — output uses tentative wording */
   dryRun?: boolean;
+  /** Repository from `--repo`, and whether its root code mapping was created */
+  repository?: { name: string; linked: boolean } | null;
+  /** Setup guide and supported signals of the project's platform */
+  setup?: ProjectCreateSetup;
 };
+
+/**
+ * The setup of a created project's platform, with the `sentry wizard`
+ * command that sets the project up when the platform has a wizard.
+ */
+export type ProjectCreateSetup =
+  | (NonNullable<ProjectSetup> & { wizard?: string })
+  | null;
+
+/**
+ * Render a platform's setup guide and the signals it supports, each with
+ * its docs link, as markdown lines.
+ */
+function formatProjectSetupLines(
+  setup: NonNullable<ProjectCreateSetup>,
+): string[] {
+  const lines = [`### Set up ${text(setup.platform)}`, ""];
+  if (setup.wizard) {
+    lines.push(`Wizard: ${inlineCode(setup.wizard)}`, "");
+  }
+  lines.push(`Guide: ${setup.docsUrl}`, "");
+  for (const signal of setup.signals) {
+    const recommended = signal.recommended ? " (recommended)" : "";
+    lines.push(
+      `- **${text(signal.name)}**${recommended}: ${text(signal.usefulFor)}. ${signal.docsUrl}`,
+    );
+  }
+  return lines;
+}
 
 /**
  * Format a successful project creation as rendered markdown.
@@ -2228,8 +2346,24 @@ export function formatProjectCreated(result: ProjectCreatedResult): string {
   if (result.url) {
     kvRows.push(["URL", result.url]);
   }
+  if (result.repository) {
+    let linkStatus = "not linked";
+    if (dry) {
+      linkStatus = "would link";
+    } else if (result.repository.linked) {
+      linkStatus = "linked";
+    }
+    kvRows.push([
+      "Repository",
+      `${inlineCode(result.repository.name)} (${linkStatus})`,
+    ]);
+  }
 
   lines.push(mdKvTable(kvRows));
+
+  if (result.setup) {
+    lines.push("", ...formatProjectSetupLines(result.setup));
+  }
 
   // Tip footer — only when a real project exists to view
   if (!dry && !tipsSuppressed()) {
@@ -2269,7 +2403,7 @@ export type ProjectDeleteResult = {
   /** Sentry web URL for the project */
   url: string;
   /** When true, nothing was actually deleted — output uses tentative wording */
-  dryRun?: boolean;
+  dryRun?: boolean | undefined;
 };
 
 /**
@@ -2462,6 +2596,10 @@ function getMaxChangelogLines(): number {
   );
 }
 
+/** GitHub releases page filtered to CLI releases (tags `cli@<version>`). */
+const CLI_RELEASES_URL =
+  "https://github.com/getsentry/toolkit/releases?q=cli%40";
+
 /**
  * Format the changelog section as markdown for rendering.
  *
@@ -2488,7 +2626,7 @@ function formatChangelog(data: UpgradeResult): string {
   if (changelog.truncated) {
     const more = changelog.originalCount - changelog.totalItems;
     lines.push(
-      `<muted>...and ${more} more changes — https://github.com/getsentry/cli/releases</muted>`,
+      `<muted>...and ${more} more changes — ${CLI_RELEASES_URL}</muted>`,
     );
   }
 
@@ -2506,8 +2644,8 @@ function formatChangelog(data: UpgradeResult): string {
   const remaining = changelog.originalCount - changelog.totalItems;
   const moreText =
     remaining > 0
-      ? "...and more — https://github.com/getsentry/cli/releases"
-      : "...truncated — https://github.com/getsentry/cli/releases";
+      ? `...and more — ${CLI_RELEASES_URL}`
+      : `...truncated — ${CLI_RELEASES_URL}`;
   clamped.push(isPlainOutput() ? moreText : muted(moreText));
   return clamped.join("\n");
 }
@@ -2572,8 +2710,8 @@ export function formatUpgradeResult(data: UpgradeResult): string {
     }
     default: {
       // Exhaustive check — all action types should be handled above
-      const _: never = data.action;
-      lines.push(ACTION_DESCRIPTIONS[_ as UpgradeResult["action"]] ?? "Done");
+      data.action satisfies never;
+      lines.push("Done");
     }
   }
 
@@ -2708,6 +2846,7 @@ const DEFAULT_LABELS: Record<string, string> = {
   "agent-skills": "Agent Skills",
   graphics: "Graphics",
   tips: "Tips",
+  "auto-link": "Auto Link",
   url: "URL",
   headers: "Headers",
   "ca-cert": "CA Certificate",
@@ -2735,6 +2874,7 @@ function buildDefaultsShowRows(data: DefaultsResult): [string, string][] {
   const agentSkillsLabel = d["agent-skills"] ?? "on (default)";
   const graphicsLabel = d.graphics ?? "on (default)";
   const tipsLabel = d.tips ?? "on (default)";
+  const autoLinkLabel = d["auto-link"] ?? "on (default)";
 
   return [
     ["Organization", d.organization ? inlineCode(d.organization) : notSet],
@@ -2746,6 +2886,7 @@ function buildDefaultsShowRows(data: DefaultsResult): [string, string][] {
     ["Agent Skills", text(String(agentSkillsLabel))],
     ["Graphics", text(String(graphicsLabel))],
     ["Tips", text(String(tipsLabel))],
+    ["Auto Link", text(String(autoLinkLabel))],
     ["URL", d.url ? inlineCode(d.url) : notSet],
     ["Headers", d.headers ? inlineCode(d.headers) : notSet],
     ["CA Certificate", d["ca-cert"] ? inlineCode(d["ca-cert"]) : notSet],

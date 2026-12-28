@@ -10,13 +10,23 @@ import {
   getOrganizationDashboard,
   listOrganizationDashboardRevisions,
   listOrganizationDashboards,
-  type ListOrganizationEventsTimeseriesData,
   listOrganizationEvents,
   listOrganizationEventsTimeseries,
   restoreOrganizationDashboardRevision,
   updateOrganizationDashboard,
 } from "@sentry/api";
+import {
+  applyDashboardFilters,
+  readDashboardFilters,
+} from "@sentry/toolkit-core/dashboard-filters";
+import {
+  type DashboardDroppedEventsDataset,
+  dashboardDroppedEventsDatasets,
+  type DroppedEventsSummary,
+  summarizeDroppedEvents,
+} from "@sentry/toolkit-core/dropped-events";
 import { resolveEventsSort } from "@sentry/toolkit-core/events-sort";
+import { statsPeriodToSeconds } from "@sentry/toolkit-core/stats-period";
 
 import { array } from "valibot";
 
@@ -45,6 +55,8 @@ import {
 import type { EventsDataset } from "../datasets.js";
 import { reportCliError } from "../error-reporting.js";
 import { ApiError, stringifyUnknown } from "../errors.js";
+import { mapBounded } from "../fan-out.js";
+import { logger } from "../logger.js";
 
 import { getSdkClientConfig } from "../sentry-sdk-client.js";
 
@@ -57,6 +69,9 @@ import {
   unwrapValidatedResult,
   validateResponse,
 } from "./infrastructure.js";
+import { getDroppedEvents } from "./dropped-events.js";
+import { buildTopEventsParams } from "./explore.js";
+import { omitUndefined } from "../omit-undefined.js";
 
 /**
  * List dashboards in an organization with cursor-based pagination.
@@ -65,19 +80,28 @@ import {
  * can iterate through pages. Use `cursor` to resume from a previous page.
  *
  * @param orgSlug - Organization slug
- * @param options - Pagination parameters (perPage, cursor)
+ * @param options - Pagination parameters (perPage, cursor) and sort order,
+ *   by title when omitted
  * @returns Paginated response with dashboard list items and optional next cursor
  */
 export async function listDashboardsPaginated(
   orgSlug: string,
-  options: { perPage?: number; cursor?: string } = {},
+  options: {
+    perPage?: number | undefined;
+    cursor?: string | undefined;
+    sort?: "-dateCreated" | undefined;
+  } = {},
 ): Promise<PaginatedResponse<DashboardListItem[]>> {
   const config = getOrgSdkConfig();
 
   const result = await listOrganizationDashboards({
     ...config,
     path: { organization_id_or_slug: orgSlug },
-    query: { per_page: options.perPage, cursor: options.cursor },
+    query: omitUndefined({
+      per_page: options.perPage,
+      cursor: options.cursor,
+      sort: options.sort,
+    }),
   });
 
   return unwrapPaginatedResult<DashboardListItem[]>(
@@ -122,7 +146,11 @@ export async function getDashboard(
  */
 export async function createDashboard(
   orgSlug: string,
-  body: { title: string; widgets?: DashboardWidget[]; projects?: number[] },
+  body: {
+    title: string;
+    widgets?: DashboardWidget[];
+    projects?: number[] | undefined;
+  },
 ): Promise<DashboardDetail> {
   const config = getOrgSdkConfig();
 
@@ -152,9 +180,6 @@ export async function updateDashboard(
   body: {
     title: string;
     widgets: DashboardWidget[];
-    projects?: number[];
-    environment?: string[];
-    period?: string | null;
   },
 ): Promise<DashboardDetail> {
   const config = getOrgSdkConfig();
@@ -165,9 +190,9 @@ export async function updateDashboard(
       organization_id_or_slug: orgSlug,
       dashboard_id: dashboardId as unknown as number,
     },
-    body: body as unknown as Parameters<
-      typeof updateOrganizationDashboard
-    >[0]["body"],
+    body: body as unknown as NonNullable<
+      Parameters<typeof updateOrganizationDashboard>[0]["body"]
+    >,
   });
 
   return unwrapResult<DashboardDetail>(
@@ -191,7 +216,7 @@ export async function updateDashboard(
 export async function listDashboardRevisionsPaginated(
   orgSlug: string,
   dashboardId: string,
-  options: { perPage?: number; cursor?: string } = {},
+  options: { perPage?: number | undefined; cursor?: string | undefined } = {},
 ): Promise<PaginatedResponse<DashboardRevision[]>> {
   const config = getOrgSdkConfig();
   const result = await listOrganizationDashboardRevisions({
@@ -200,7 +225,7 @@ export async function listDashboardRevisionsPaginated(
       organization_id_or_slug: orgSlug,
       dashboard_id: dashboardId as unknown as number,
     },
-    query: { per_page: options.perPage, cursor: options.cursor },
+    query: omitUndefined({ per_page: options.perPage, cursor: options.cursor }),
   });
   const { response, ...page } = unwrapPaginatedResult<unknown>(
     result,
@@ -254,15 +279,15 @@ type WidgetQueryOptions = {
   /** Override the dashboard's time period (e.g., "24h", "7d") */
   period?: string;
   /** Absolute start datetime (ISO-8601). Mutually exclusive with period. */
-  start?: string;
+  start?: string | undefined;
   /** Absolute end datetime (ISO-8601). Mutually exclusive with period. */
-  end?: string;
+  end?: string | undefined;
   /** Pre-computed total seconds for interval computation (for absolute ranges). */
-  periodSeconds?: number;
+  periodSeconds?: number | undefined;
   /** Filter by environment(s) — from dashboard.environment */
-  environment?: string[];
+  environment?: string[] | undefined;
   /** Filter by project ID(s) — from dashboard.projects */
-  project?: number[];
+  project?: number[] | undefined;
 };
 
 // ---------------------------------------------------------------------------
@@ -281,29 +306,8 @@ const MIN_TERM_WIDTH = 80;
 /** Fallback terminal width for non-TTY — mirrors formatter DEFAULT_TERM_WIDTH. */
 const DEFAULT_TERM_WIDTH = 100;
 
-const PERIOD_UNITS: Record<string, number> = {
-  s: 1,
-  m: 60,
-  h: 3600,
-  d: 86_400,
-  w: 604_800,
-};
-
-const PERIOD_RE = /^(\d+)([smhdw])$/;
-
 /** Parse a Sentry period string (e.g., "24h", "7d") into seconds. */
-export function periodToSeconds(period: string): number | undefined {
-  const match = PERIOD_RE.exec(period);
-  if (!match) {
-    return;
-  }
-  const value = Number(match[1]);
-  const unit = PERIOD_UNITS[match[2] ?? ""];
-  if (!unit) {
-    return;
-  }
-  return value * unit;
-}
+export const periodToSeconds = statsPeriodToSeconds;
 
 /**
  * Valid Sentry API interval values, ascending.
@@ -503,38 +507,6 @@ function parseEventsTimeseriesResponse(
 }
 
 /**
- * Build the topEvents params for a grouped timeseries query.
- *
- * Mirrors the Sentry UI: `groupBy` carries the group-by columns plus the
- * aggregates (and the sort column, which Sentry requires to be selected),
- * and the "Other" series is only requested for a single-axis, single-query
- * widget.
- */
-function buildTopEventsParams(
-  widget: DashboardWidget,
-  columns: string[],
-  aggregates: string[],
-  orderby: string | undefined,
-): Pick<
-  EventsTimeseriesQuery,
-  "groupBy" | "sort" | "topEvents" | "excludeOther"
-> {
-  const { fields, sort } = resolveEventsSort({
-    fields: [...columns, ...aggregates],
-    sort: orderby,
-  });
-  const params: ReturnType<typeof buildTopEventsParams> = {
-    groupBy: fields,
-    sort,
-    topEvents: widget.limit ?? 5,
-  };
-  if (aggregates.length !== 1 || (widget.queries?.length ?? 1) !== 1) {
-    params.excludeOther = "1";
-  }
-  return params;
-}
-
-/**
  * Query time-series data for a chart widget.
  *
  * Calls `GET /organizations/{org}/events-timeseries/` with params derived
@@ -552,17 +524,15 @@ type WidgetQueryParams = {
   orgSlug: string;
   widget: DashboardWidget;
   /** Relative period (e.g., "24h"). Omit when using absolute start/end. */
-  statsPeriod?: string;
+  statsPeriod?: string | undefined;
   /** Absolute start datetime (ISO-8601). Mutually exclusive with statsPeriod. */
-  start?: string;
+  start?: string | undefined;
   /** Absolute end datetime (ISO-8601). Mutually exclusive with statsPeriod. */
-  end?: string;
+  end?: string | undefined;
   /** Pre-computed total seconds for interval computation (for absolute ranges). */
-  periodSeconds?: number;
+  periodSeconds?: number | undefined;
   options?: WidgetQueryOptions;
 };
-
-type EventsTimeseriesQuery = ListOrganizationEventsTimeseriesData["query"];
 
 /** Widget query params once the widget's type has resolved to a dataset. */
 type DatasetWidgetQueryParams = WidgetQueryParams & { dataset: EventsDataset };
@@ -588,10 +558,11 @@ async function queryWidgetTimeseries(
     const aggregates = query.aggregates ?? [];
     const columns = query.columns ?? [];
 
+    // oxlint-disable-next-line no-await-in-loop -- widgets already fan out at ORG_FANOUT_CONCURRENCY; a widget's queries run in turn so the total stays at that cap
     const result = await listOrganizationEventsTimeseries({
       ...getSdkClientConfig(regionUrl),
       path: { organization_id_or_slug: orgSlug },
-      query: {
+      query: omitUndefined({
         yAxis: aggregates,
         query: query.conditions || undefined,
         dataset,
@@ -603,8 +574,16 @@ async function queryWidgetTimeseries(
         project: options.project,
         // Group-by columns enable topEvents mode
         ...(columns.length > 0 &&
-          buildTopEventsParams(widget, columns, aggregates, query.orderby)),
-      },
+          buildTopEventsParams({
+            columns,
+            aggregates,
+            sort: query.orderby,
+            limit: widget.limit ?? undefined,
+            // The Sentry UI shows "Other" only for a single-axis, single-query widget.
+            excludeOther:
+              aggregates.length !== 1 || (widget.queries?.length ?? 1) !== 1,
+          })),
+      }),
     });
     const data = unwrapValidatedResult(
       result,
@@ -655,12 +634,15 @@ async function queryWidgetTable(
     ...(query?.columns ?? []),
     ...(query?.aggregates ?? []),
   ];
-  const request = resolveEventsSort({ fields, sort: query?.orderby });
+  const request = resolveEventsSort({
+    fields,
+    sort: query?.orderby ?? null,
+  });
 
   const result = await listOrganizationEvents({
     ...getSdkClientConfig(regionUrl),
     path: { organization_id_or_slug: orgSlug },
-    query: {
+    query: omitUndefined({
       field: request.fields,
       query: query?.conditions || undefined,
       dataset,
@@ -671,7 +653,7 @@ async function queryWidgetTable(
       per_page: widget.limit ?? 10,
       environment: options.environment,
       project: options.project,
-    },
+    }),
   });
   const data = unwrapValidatedResult(
     result,
@@ -709,7 +691,7 @@ async function queryWidgetData(
 
   // Text widgets carry markdown in `description`, no API query needed
   if (widget.displayType === "text") {
-    const description = (widget as Record<string, unknown>).description;
+    const description = (widget as Record<string, unknown>)["description"];
     return {
       type: "text",
       content: typeof description === "string" ? description : "",
@@ -791,7 +773,8 @@ function widgetErrorMessage(error: unknown): string {
 }
 
 /**
- * Query data for all widgets in a dashboard in parallel.
+ * Query data for all widgets in a dashboard in parallel, with the dashboard's
+ * saved filters applied.
  *
  * Uses a concurrency limit to avoid overwhelming the API.
  * Failed queries produce `{ type: "error" }` results rather than
@@ -803,35 +786,24 @@ function widgetErrorMessage(error: unknown): string {
  * @param options - Query options (period override, environment filter)
  * @returns Map of widget index → query result
  */
-/** Collect settled results from a batch into the results map. */
-function collectBatchResults(
-  batchResults: PromiseSettledResult<WidgetDataResult>[],
-  startIndex: number,
-  results: Map<number, WidgetDataResult>,
-): void {
-  for (let j = 0; j < batchResults.length; j++) {
-    const result = batchResults[j];
-    const idx = startIndex + j;
-    if (result?.status === "fulfilled") {
-      results.set(idx, result.value);
-    } else {
-      results.set(idx, {
-        type: "error",
-        message: result?.reason
-          ? stringifyUnknown(result.reason)
-          : "Unknown error",
-      });
-    }
-  }
-}
-
 export async function queryAllWidgets(
   regionUrl: string,
   orgSlug: string,
   dashboard: DashboardDetail,
   options: WidgetQueryOptions = {},
 ): Promise<Map<number, WidgetDataResult>> {
-  const widgets = dashboard.widgets ?? [];
+  const filters = readDashboardFilters(dashboard.filters);
+  const widgets = (dashboard.widgets ?? []).map((widget) => ({
+    ...widget,
+    queries: widget.queries?.map((query) => ({
+      ...query,
+      conditions: applyDashboardFilters(
+        query.conditions,
+        filters,
+        widget.widgetType,
+      ),
+    })),
+  }));
   // When absolute start/end are provided, skip relative statsPeriod —
   // the API treats them as mutually exclusive.
   const statsPeriod =
@@ -846,18 +818,11 @@ export async function queryAllWidgets(
     project: options.project ?? dashboard.projects ?? undefined,
   };
 
-  const results = new Map<number, WidgetDataResult>();
-  if (widgets.length === 0) {
-    return results;
-  }
-
-  // Process in batches to respect concurrency limit
-  const batchSize = ORG_FANOUT_CONCURRENCY;
-  for (let i = 0; i < widgets.length; i += batchSize) {
-    const batch = widgets.slice(i, i + batchSize);
-    const batchResults = await Promise.allSettled(
-      batch.map((widget) =>
-        queryWidgetData({
+  const widgetResults = await mapBounded(
+    widgets,
+    async (widget): Promise<WidgetDataResult> => {
+      try {
+        return await queryWidgetData({
           regionUrl,
           orgSlug,
           widget,
@@ -866,11 +831,67 @@ export async function queryAllWidgets(
           end: options.end,
           periodSeconds: options.periodSeconds,
           options: mergedOptions,
-        }),
-      ),
-    );
-    collectBatchResults(batchResults, i, results);
-  }
+        });
+      } catch (error) {
+        return {
+          type: "error",
+          message: error ? stringifyUnknown(error) : "Unknown error",
+        };
+      }
+    },
+    ORG_FANOUT_CONCURRENCY,
+  );
+  return new Map(widgetResults.entries());
+}
 
-  return results;
+/** Material unintentional drops for one dataset of a dashboard's widgets. */
+export type DashboardDroppedData = DroppedEventsSummary & {
+  dataset: DashboardDroppedEventsDataset;
+};
+
+/**
+ * Fetch unintentional drops for each dataset of the dashboard's time-series
+ * widgets, over the dashboard's projects, environments, and time range rather
+ * than each widget's query. Datasets whose drops are not material, or whose
+ * fetch fails, are left out so dropped data never fails the dashboard.
+ *
+ * @param orgSlug - Organization slug
+ * @param dashboard - Full dashboard detail with widgets
+ * @param options - Time range (period or start/end), as for queryAllWidgets
+ * @returns One entry per dataset with material drops, in widget order
+ */
+export async function queryDashboardDroppedData(
+  orgSlug: string,
+  dashboard: DashboardDetail,
+  options: Pick<WidgetQueryOptions, "period" | "start" | "end"> = {},
+): Promise<DashboardDroppedData[]> {
+  const statsPeriod =
+    options.start || options.end
+      ? undefined
+      : (options.period ?? dashboard.period ?? "24h");
+  const results = await Promise.all(
+    dashboardDroppedEventsDatasets(dashboard.widgets ?? []).map(
+      async (dataset): Promise<DashboardDroppedData | null> => {
+        try {
+          const response = await getDroppedEvents(
+            orgSlug,
+            omitUndefined({
+              dataset,
+              projectId: dashboard.projects?.map(String),
+              environment: dashboard.environment,
+              statsPeriod,
+              start: options.start,
+              end: options.end,
+            }),
+          );
+          const summary = summarizeDroppedEvents(response);
+          return summary ? { dataset, ...summary } : null;
+        } catch (error) {
+          logger.debug(`Failed to fetch dropped ${dataset} data`, error);
+          return null;
+        }
+      },
+    ),
+  );
+  return results.filter((result) => result !== null);
 }

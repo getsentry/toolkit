@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from "vitest";
 import { formatSimpleSpanTree } from "../../../src/lib/formatters/human.js";
-import type { TraceSpan } from "../../../src/types/index.js";
+import type { TraceIssue, TraceSpan } from "../../../src/types/index.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Test Helpers
@@ -340,6 +340,66 @@ describe("formatSimpleSpanTree", () => {
       const result = formatSimpleSpanTree("trace-123", spans);
       const output = stripAnsi(result.join("\n"));
       expect(output).toContain("─── Span Tree ───");
+    });
+  });
+
+  describe("failures", () => {
+    const tree = (...spans: TraceSpan[]) =>
+      formatSimpleSpanTree("trace-123", spans).map(stripAnsi).slice(4);
+
+    test("marks failed spans, and lists errors under theirs before its children", () => {
+      const root = makeTraceSpan(
+        "http.server",
+        "GET /checkout",
+        [
+          makeTraceSpan("db", "SELECT 1", [], {
+            additional_attributes: { "span.status": "ok" },
+          }),
+        ],
+        {
+          additional_attributes: { "span.status": "internal_error" },
+          errors: [
+            {
+              event_type: "error",
+              event_id: "e1",
+              level: "fatal",
+              description: "KeyError:\n'bad'",
+              short_id: "API-1A",
+            },
+          ],
+        },
+      );
+      expect(tree(root)).toEqual([
+        "└─ http.server — GET /checkout  (1s)  ✗ internal_error  span-http.server",
+        "   ├─ ! fatal — KeyError: 'bad'  API-1A",
+        "   └─ db — SELECT 1  (1s)  span-db",
+      ]);
+    });
+
+    test("caps the errors of one span", () => {
+      const errors = Array.from({ length: 7 }, (_, i) => ({
+        event_type: "error",
+        event_id: `e${i}`,
+        description: "boom",
+      }));
+      const lines = tree(makeTraceSpan("task", "job", [], { errors }));
+      expect(lines).toHaveLength(7);
+      expect(lines.at(-1)).toBe("   └─ ... 2 more errors");
+    });
+
+    test("shows an error whose span is missing as an error, not a span", () => {
+      const error: TraceSpan & TraceIssue = {
+        event_type: "error",
+        event_id: "e1",
+        span_id: "e1",
+        description: "lost",
+        level: "error",
+        start_timestamp: 1000,
+      };
+      expect(tree(makeTraceSpan("task", "job"), error)).toEqual([
+        "├─ task — job  (1s)  span-task",
+        "└─ ! error — lost  e1",
+      ]);
     });
   });
 });

@@ -2,6 +2,7 @@ import { isatty } from "node:tty";
 import { getCurrentAuthScopes } from "./api/auth.js";
 import { SENTRY_SCOPES } from "./api-scope.js";
 import { assertAutoLoginHostTrusted } from "./auto-auth.js";
+import { detectAgent } from "./detect-agent.js";
 import {
   type AuthSource,
   getAuthConfig,
@@ -38,6 +39,12 @@ export type ScopeRecoveryRuntime = {
    * runtimes default to re-authorizing the active account.
    */
   getReauthorizationAccountId?: () => string | undefined;
+  /**
+   * Whether a coding agent runs the CLI. An agent can't approve the device
+   * flow itself, but it can relay the approval URL and code to its user.
+   * Optional so test runtimes default to no agent.
+   */
+  agentDetected?: () => boolean;
 };
 
 const defaultRuntime: ScopeRecoveryRuntime = {
@@ -48,6 +55,7 @@ const defaultRuntime: ScopeRecoveryRuntime = {
   promptsAllowed: interactivePromptsAllowed,
   write: (message) => process.stderr.write(message),
   getReauthorizationAccountId,
+  agentDetected: () => detectAgent() !== undefined,
 };
 
 /**
@@ -60,11 +68,13 @@ function reauthorize(
   runInteractiveLogin: InteractiveLogin,
   runtime: ScopeRecoveryRuntime,
   scope?: string,
+  relayDeviceCode = false,
 ): Promise<LoginResult | null> {
   const accountId = runtime.getReauthorizationAccountId?.();
   const options: InteractiveLoginOptions = {
     ...(accountId && { accountId }),
     ...(scope && { scope }),
+    ...(relayDeviceCode && { relayDeviceCode }),
   };
   return Object.keys(options).length > 0
     ? runInteractiveLogin(options)
@@ -77,11 +87,11 @@ const KNOWN_SCOPE_SET = new Set<string>(SENTRY_SCOPES);
 /**
  * Scope string for an elevation that needs scopes outside the CLI's defaults.
  *
- * Opt-in scopes such as `org:tokens` stay out of {@link OAUTH_SCOPES} because
- * Sentry rejects the whole device-flow request when it doesn't know one of the
- * requested scopes, which would break `sentry auth login` on older self-hosted
- * servers. Keeping the opt-in scopes the grant already holds means elevating
- * for one action doesn't take away what an earlier elevation added.
+ * Opt-in scopes such as `org:tokens` stay out of {@link OAUTH_SCOPES}: a new
+ * login asks for them but drops any the server doesn't know, so logins made
+ * before them, or on older self-hosted servers, can lack them. Keeping the
+ * opt-in scopes the grant already holds means elevating for one action
+ * doesn't take away what an earlier elevation added.
  *
  * @returns `undefined` when `required` only names default scopes, so the
  *   device flow requests the defaults as usual
@@ -192,7 +202,7 @@ export async function ensureCurrentOAuthScopes(
  * - `elevated`: the user re-authorized and the new grant is stored.
  * - `unavailable`: elevation is needed but prompts aren't possible here: no
  *   TTY, or the run is unattended (`--yes`/`--json`), which must never block
- *   on the device flow.
+ *   on the device flow, and no coding agent runs the CLI to relay it.
  * - `declined`: the authorization flow failed or was cancelled.
  */
 export type ScopeElevationResult =
@@ -210,6 +220,10 @@ export type ScopeElevationResult =
  * {@link runWithScopeRecovery}. When `required` only names default scopes,
  * the device flow requests the defaults. Otherwise it requests the defaults,
  * the opt-in scopes the grant already has, and `required`.
+ *
+ * Without an interactive terminal, a coding agent gets the device flow's URL
+ * and code to relay to its user, and the command waits for the approval, as
+ * in the `sentry cli setup` handoff.
  *
  * @param required - Scopes the action needs
  * @param action - Human description for the prompt, e.g. "Removing an integration"
@@ -235,7 +249,9 @@ export async function ensureScopesForAction(
   if (missing.length === 0) {
     return "ready";
   }
-  if (!(runtime.inputIsTty() && runtime.promptsAllowed())) {
+  const interactive = runtime.inputIsTty() && runtime.promptsAllowed();
+  const relay = !interactive && runtime.agentDetected?.() === true;
+  if (!(interactive || relay)) {
     return "unavailable";
   }
 
@@ -244,7 +260,7 @@ export async function ensureScopesForAction(
     `${action} needs elevated permissions (${missing.join(", ")}). Starting authorization...\n\n`,
   );
   const scope = elevationScopeString(granted, required);
-  return (await reauthorize(runInteractiveLogin, runtime, scope))
+  return (await reauthorize(runInteractiveLogin, runtime, scope, relay))
     ? "elevated"
     : "declined";
 }

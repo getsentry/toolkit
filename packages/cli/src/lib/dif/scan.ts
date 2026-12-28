@@ -2,7 +2,7 @@
  * Debug information file scanning and filtering.
  *
  * Walks files and directories for debug information files, parses each via the
- * bundled `symbolic` WASM module, and applies the `debug-files upload` filter
+ * bundled `symbolic` WASM module, and applies the `debug-file upload` filter
  * rules (`--type`, `--id`, `--no-debug`/`--no-unwind`/`--no-sources`). The pure
  * filter predicates ({@link objectPassesFilters}, {@link normalizeDebugId}) are
  * separated from the I/O ({@link scanPaths}, {@link prepareDifs}) so the matching
@@ -18,9 +18,12 @@
  * `--type macho` are equivalent here, and the feature filters narrow further.
  */
 
+import { createHash } from "node:crypto";
 import { open, readFile, stat } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
-import { ValidationError } from "../errors.js";
+import type { DifContent, DifFile } from "../api/debug-files.js";
+import { stringifyUnknown, ValidationError } from "../errors.js";
+import { formatBytes } from "../formatters/numbers.js";
 import { logger } from "../logger.js";
 import { type WalkEntry, walkFiles } from "../scan/index.js";
 import {
@@ -30,6 +33,7 @@ import {
   peekFormat,
   splitDebugFile,
 } from "./index.js";
+import { PROBED_FORMATS, probeDebugFile, sha1File } from "./probe.js";
 import { type ShaderInfo, ShaderManifestCache } from "./shader-manifest.js";
 import { DEFAULT_MAX_ZIP_TOTAL_SIZE, readZipDifEntries } from "./zip.js";
 
@@ -72,9 +76,9 @@ export const VALID_DIF_TYPES: readonly string[] = Object.keys(TYPE_TO_FORMAT);
 /** Resolved filter set applied to each parsed object. */
 export type DifFilters = {
   /** Accepted file formats (canonical names), or `undefined` for any. */
-  formats?: Set<string>;
+  formats?: Set<string> | undefined;
   /** Accepted debug ids (normalized), or `undefined` for any. */
-  ids?: Set<string>;
+  ids?: Set<string> | undefined;
   /** Whether a symbol table satisfies the feature requirement. */
   symtab: boolean;
   /** Whether debug info satisfies the feature requirement. */
@@ -88,15 +92,15 @@ export type DifFilters = {
 /** Flag inputs used to build a {@link DifFilters}. */
 export type DifFilterOptions = {
   /** Repeatable `--type` values (e.g. `dsym`, `elf`). */
-  types?: string[];
+  types?: string[] | undefined;
   /** Repeatable `--id` values (debug ids). */
-  ids?: string[];
+  ids?: string[] | undefined;
   /** `--no-debug`: drop both debug and symbol-table features. */
-  noDebug?: boolean;
+  noDebug?: boolean | undefined;
   /** `--no-unwind`: drop unwind features. */
-  noUnwind?: boolean;
+  noUnwind?: boolean | undefined;
   /** `--no-sources`: drop source features. */
-  noSources?: boolean;
+  noSources?: boolean | undefined;
 };
 
 /** A debug information file that passed filtering, ready to upload. */
@@ -106,9 +110,10 @@ export type PreparedDif = {
   /**
    * Bytes to upload: the raw file content, or one object's own bytes when the
    * file holds more than one object, such as a slice of a fat Mach-O (each
-   * object becomes its own `PreparedDif`).
+   * object becomes its own `PreparedDif`). A whole file read from disk is
+   * left there (see {@link DifFile}).
    */
-  content: Buffer;
+  content: DifContent;
   /**
    * Debug id of the object in `content`. This is the same id used as the
    * source bundle's debug id under `--include-sources`.
@@ -309,10 +314,12 @@ export async function scanPaths(paths: string[]): Promise<string[]> {
   };
 
   for (const path of paths) {
+    // oxlint-disable-next-line no-await-in-loop -- walks the paths in argument order so the deduplicated file list keeps it
     const info = await statExplicitPath(path);
     if (info.isFile()) {
       add(path);
     } else if (info.isDirectory()) {
+      // oxlint-disable-next-line no-await-in-loop -- walks the paths in argument order so the deduplicated file list keeps it
       for await (const entry of walkDebugFileDir(path)) {
         add(entry.absolutePath);
       }
@@ -387,6 +394,12 @@ function walkDebugFileDir(dir: string): AsyncIterable<WalkEntry> {
 
 const PEEK_HEADER_BYTES = 4096;
 
+/**
+ * The largest file `fs.readFile` reads (2 GiB - 1 byte). Above it, the read
+ * fails with `ERR_FS_FILE_TOO_LARGE`, even when the server accepts the file.
+ */
+const MAX_READABLE_DIF_SIZE = 2 ** 31 - 1;
+
 /** A candidate file's recognised format and total size in bytes. */
 type PeekResult = {
   /**
@@ -433,6 +446,15 @@ async function peekHeader(path: string): Promise<PeekResult | null> {
   }
 }
 
+/** Outcome of preparing one on-disk candidate file. */
+type FileDifResult = {
+  difs: PreparedDif[];
+  /** A requested file was skipped for exceeding the maximum file size. */
+  oversized: boolean;
+  /** A requested file was skipped because the parser rejected it. */
+  invalid: boolean;
+};
+
 /** Options controlling {@link prepareDifs} behavior. */
 export type PrepareDifsOptions = {
   /**
@@ -468,6 +490,14 @@ export type PrepareDifsResult = {
    * individually instead of driving this count.
    */
   oversizedCount: number;
+  /**
+   * Number of **on-disk** files skipped because the parser rejected them even
+   * though their header names a requested debug file format, such as a
+   * corrupt object or a source bundle with a malformed manifest. Each one is
+   * also logged as a warning. Entries inside `.zip` archives warn but are not
+   * counted, matching {@link oversizedCount}.
+   */
+  invalidCount: number;
 };
 
 /**
@@ -479,8 +509,10 @@ export type PrepareDifsResult = {
  * header I/O and are never fully materialised.
  *
  * After a full read and parse, the file is kept only if at least one
- * contained object passes {@link objectPassesFilters}. Read/parse failures
- * are skipped with a debug log — a scanned tree contains many non-object files.
+ * contained object passes {@link objectPassesFilters}. Files with no recognised
+ * header are skipped silently — a scanned tree contains many non-object files.
+ * A recognised file the parser rejects is skipped with a warning and counted
+ * in {@link PrepareDifsResult.invalidCount}.
  *
  * @param paths - Candidate file paths (from {@link scanPaths}).
  * @param filters - The resolved filter set.
@@ -499,6 +531,7 @@ export async function prepareDifs(
   const maxZipTotalSize = options.maxZipTotalSize ?? DEFAULT_MAX_ZIP_TOTAL_SIZE;
   const manifests = new ShaderManifestCache();
   let oversizedCount = 0;
+  let invalidCount = 0;
 
   for (const path of paths) {
     // A `.zip` archive is expanded in place; its entries replace the container,
@@ -506,6 +539,7 @@ export async function prepareDifs(
     // means the path was a `.zip` and is fully handled. `null` means "not a
     // zip" — fall through to normal file handling.
     if (scanZips) {
+      // oxlint-disable-next-line no-await-in-loop -- zip inputs are inflated in memory; one path at a time keeps one archive in memory
       const zipPrepared = await prepareZipDifs(
         path,
         filters,
@@ -525,7 +559,8 @@ export async function prepareDifs(
       }
     }
 
-    const { difs, oversized } = await prepareFileDif(
+    // oxlint-disable-next-line no-await-in-loop -- zip inputs are inflated in memory; one path at a time keeps one archive in memory
+    const { difs, oversized, invalid } = await prepareFileDif(
       path,
       filters,
       maxFileSize,
@@ -534,10 +569,13 @@ export async function prepareDifs(
     if (oversized) {
       oversizedCount += 1;
     }
+    if (invalid) {
+      invalidCount += 1;
+    }
     prepared.push(...difs);
   }
 
-  return { prepared, oversizedCount };
+  return { prepared, oversizedCount, invalidCount };
 }
 
 /**
@@ -554,17 +592,17 @@ export async function prepareDifs(
  * @param filters - The resolved filter set.
  * @param maxFileSize - Size gate in bytes (`0` disables it).
  * @returns The prepared DIFs (main plus any embedded PPDB; empty when none
- *   match) and whether the file was skipped for size.
+ *   match) and whether the file was skipped for size or as invalid.
  */
 async function prepareFileDif(
   path: string,
   filters: DifFilters,
   maxFileSize: number,
   manifests: ShaderManifestCache,
-): Promise<{ difs: PreparedDif[]; oversized: boolean }> {
+): Promise<FileDifResult> {
   const peeked = await peekHeader(path);
   if (!peeked) {
-    return { difs: [], oversized: false };
+    return { difs: [], oversized: false, invalid: false };
   }
   const formatOk = formatMatches(peeked.format, filters.formats);
   // A managed PE keeps its debug info in an embedded Portable PDB. When the
@@ -574,37 +612,97 @@ async function prepareFileDif(
   const readForPpdb =
     peeked.format === "pe" && formatMatches("portablepdb", filters.formats);
   if (!(formatOk || readForPpdb)) {
-    return { difs: [], oversized: false };
+    return { difs: [], oversized: false, invalid: false };
   }
   // Gate on size before the full read so an oversized file is never buffered.
-  if (maxFileSize > 0 && peeked.size > maxFileSize) {
+  const overLimit = maxFileSize > 0 && peeked.size > maxFileSize;
+  if (!overLimit && PROBED_FORMATS.has(peeked.format)) {
+    const probed = await probeFileDif(
+      path,
+      peeked.format,
+      peeked.size,
+      filters,
+    );
+    if (probed) {
+      return probed;
+    }
+  }
+  // Node's readFile also refuses anything over MAX_READABLE_DIF_SIZE, so such a
+  // file would otherwise fail the read below and be skipped without a word.
+  const tooLarge = overLimit
+    ? `exceeds maximum file size ${maxFileSize}`
+    : peeked.size > MAX_READABLE_DIF_SIZE
+      ? `is over ${formatBytes(MAX_READABLE_DIF_SIZE)}, which the CLI cannot read yet`
+      : undefined;
+  if (tooLarge) {
     // Oversized drives the command's exit code only for files of a requested
     // format; a PE read solely to extract its PPDB is not itself a requested
     // match, so it must not inflate the oversized count.
     if (formatOk) {
-      log.warn(
-        `Skipping ${path}: size ${peeked.size} exceeds maximum file size ${maxFileSize}`,
-      );
-      return { difs: [], oversized: true };
+      log.warn(`Skipping ${path}: size ${peeked.size} ${tooLarge}`);
+      return { difs: [], oversized: true, invalid: false };
     }
     log.debug(
-      `Skipping ${path} for embedded PPDB extraction: size ${peeked.size} exceeds maximum file size ${maxFileSize}`,
+      `Skipping ${path} for embedded PPDB extraction: size ${peeked.size} ${tooLarge}`,
     );
-    return { difs: [], oversized: false };
+    return { difs: [], oversized: false, invalid: false };
   }
   // A shader's code id and group come from the manifest next to it.
   const shaderInfo =
     peeked.format === "dxil" ? await manifests.lookup(path) : undefined;
   // readMatchedDif reports an oversized embedded PPDB (of a requested type) so
-  // it too drives the exit code, matching the on-disk size gate above.
-  return await readMatchedDif(path, filters, maxFileSize, shaderInfo);
+  // it too drives the exit code, matching the on-disk size gate above. A PE
+  // read only for its PPDB is not a requested file, so it is never invalid.
+  const result = await readMatchedDif(path, filters, maxFileSize, shaderInfo);
+  return { ...result, invalid: result.invalid && formatOk };
+}
+
+/**
+ * Read a PDB or ELF file's metadata from disk, without loading the file, into
+ * its {@link PreparedDif} (empty when it doesn't pass the filters). Returns
+ * `null` when the file isn't one {@link probeDebugFile} understands, so the
+ * caller falls back to a full parse.
+ *
+ * @param path - The candidate file path (already size-gated).
+ * @param format - Its format from the header peek: `pdb` or `elf`.
+ * @param size - Its size in bytes.
+ * @param filters - The resolved filter set.
+ */
+async function probeFileDif(
+  path: string,
+  format: string,
+  size: number,
+  filters: DifFilters,
+): Promise<FileDifResult | null> {
+  let object: DifObjectInfo | null;
+  try {
+    object = await probeDebugFile(path, format);
+  } catch (err) {
+    log.debug(`Could not read ${path} without loading it`, err);
+    return null;
+  }
+  if (!object) {
+    return null;
+  }
+  if (!objectPassesFilters(object, filters)) {
+    return { difs: [], oversized: false, invalid: false };
+  }
+  const file: DifFile = { path, size, sha1: await sha1File(path) };
+  return {
+    difs: [{ path, content: file, debugId: object.debugId, objects: [object] }],
+    oversized: false,
+    invalid: false,
+  };
 }
 
 /**
  * Parse an in-memory object buffer into one {@link PreparedDif} per contained
  * object that passes the per-object filters. Returns an empty array when the
- * buffer is empty, unparseable, or has no matching object. Pure (no I/O); parse
- * failures are logged at debug level.
+ * buffer is empty or has no matching object, and `null` when the parser
+ * rejects it. Callers reach this only for a recognised header of a requested
+ * format (or a PE read for its embedded PPDB), so a rejection means a broken
+ * debug file: it is logged as a warning, like the legacy `sentry-cli` does.
+ * Pure (no I/O).
  *
  * Sentry's assemble step rejects a file that holds more than one object, so
  * each object of a multi-object archive (e.g. each slice of a fat dSYM) is
@@ -618,9 +716,9 @@ async function prepareFileDif(
  */
 function matchedDifs(
   displayPath: string,
-  content: Buffer,
+  content: Buffer<ArrayBuffer>,
   filters: DifFilters,
-): PreparedDif[] {
+): PreparedDif[] | null {
   if (content.length === 0) {
     return [];
   }
@@ -629,8 +727,10 @@ function matchedDifs(
   try {
     files = splitDebugFile(new Uint8Array(content));
   } catch (err) {
-    log.debug(`Skipping unparseable file: ${displayPath}`, err);
-    return [];
+    log.warn(
+      `Skipping invalid debug file ${displayPath}: ${stringifyUnknown(err)}`,
+    );
+    return null;
   }
 
   const difs: PreparedDif[] = [];
@@ -675,7 +775,7 @@ function matchedDifs(
  */
 function embeddedPpdbDif(
   displayPath: string,
-  content: Buffer,
+  content: Buffer<ArrayBuffer>,
   filters: DifFilters,
   maxFileSize: number,
 ): { difs: PreparedDif[]; oversized: boolean } {
@@ -713,7 +813,7 @@ function embeddedPpdbDif(
   const ext = extname(displayPath);
   const ppdbPath = `${displayPath.slice(0, displayPath.length - ext.length)}.pdb`;
   return {
-    difs: matchedDifs(ppdbPath, Buffer.from(extracted.ppdb), filters),
+    difs: matchedDifs(ppdbPath, Buffer.from(extracted.ppdb), filters) ?? [],
     oversized: false,
   };
 }
@@ -736,7 +836,7 @@ function isDxil(bytes: Uint8Array): boolean {
 }
 
 /** Detect the format of an in-memory buffer from its leading header bytes. */
-function peekBufferFormat(content: Buffer): string {
+function peekBufferFormat(content: Buffer<ArrayBuffer>): string {
   return detectFormat(new Uint8Array(content.subarray(0, PEEK_HEADER_BYTES)));
 }
 
@@ -748,7 +848,7 @@ function peekBufferFormat(content: Buffer): string {
  */
 function dxilDif(
   displayPath: string,
-  content: Buffer,
+  content: Buffer<ArrayBuffer>,
   filters: DifFilters,
   info?: ShaderInfo,
 ): PreparedDif[] {
@@ -802,55 +902,75 @@ function dxilDif(
  * @param content - The object bytes.
  * @param filters - The resolved filter set.
  * @param maxFileSize - Size gate for any extracted embedded PPDB (`0` disables).
- * @returns The prepared DIFs plus whether an extracted embedded PPDB of a
- *   requested type was skipped for size.
+ * @returns The prepared DIFs, whether an extracted embedded PPDB of a
+ *   requested type was skipped for size, and whether the parser rejected the
+ *   buffer.
  */
 function difFromBuffer(
   displayPath: string,
-  content: Buffer,
+  content: Buffer<ArrayBuffer>,
   filters: DifFilters,
   maxFileSize: number,
   shaderInfo?: ShaderInfo,
-): { difs: PreparedDif[]; oversized: boolean } {
+): FileDifResult {
   if (isDxil(content)) {
     return {
       difs: dxilDif(displayPath, content, filters, shaderInfo),
       oversized: false,
+      invalid: false,
     };
   }
+  const main = matchedDifs(displayPath, content, filters);
   const ppdb = embeddedPpdbDif(displayPath, content, filters, maxFileSize);
   return {
-    difs: [...matchedDifs(displayPath, content, filters), ...ppdb.difs],
+    difs: [...(main ?? []), ...ppdb.difs],
     oversized: ppdb.oversized,
+    invalid: main === null,
   };
 }
 
 /**
  * Fully read and parse a single candidate file into uploadable debug files (the
  * main DIF plus any embedded Portable PDB), or an empty result when the file is
- * unreadable, unparseable, empty, or has no matching object. Read/parse failures
- * are logged at debug level — a scanned tree contains many non-object files.
+ * unreadable, unparseable, empty, or has no matching object. A read failure is
+ * logged at debug level; a parse failure warns (see {@link matchedDifs}).
+ *
+ * A DIF that is the whole file keeps only a {@link DifFile} reference, so a
+ * scan of many large files does not hold all of them in memory until the
+ * upload reads them again.
  *
  * @param path - The candidate file path (already format- and size-gated).
  * @param filters - The resolved filter set.
  * @param maxFileSize - Size gate for any extracted embedded PPDB (`0` disables).
- * @returns The prepared DIFs plus whether an extracted embedded PPDB of a
- *   requested type was skipped for size.
+ * @returns See {@link difFromBuffer}.
  */
 async function readMatchedDif(
   path: string,
   filters: DifFilters,
   maxFileSize: number,
   shaderInfo?: ShaderInfo,
-): Promise<{ difs: PreparedDif[]; oversized: boolean }> {
-  let content: Buffer;
+): Promise<FileDifResult> {
+  let content: Buffer<ArrayBuffer>;
   try {
     content = await readFile(path);
   } catch (err) {
     log.debug(`Skipping unreadable file: ${path}`, err);
-    return { difs: [], oversized: false };
+    return { difs: [], oversized: false, invalid: false };
   }
-  return difFromBuffer(path, content, filters, maxFileSize, shaderInfo);
+  const result = difFromBuffer(path, content, filters, maxFileSize, shaderInfo);
+  let file: DifFile | undefined;
+  const difs = result.difs.map((dif) => {
+    if (dif.content !== content) {
+      return dif;
+    }
+    file ??= {
+      path,
+      size: content.length,
+      sha1: createHash("sha1").update(content).digest("hex"),
+    };
+    return { ...dif, content: file };
+  });
+  return { ...result, difs };
 }
 
 /**
@@ -870,7 +990,7 @@ async function readMatchedDif(
  */
 function difFromCandidateBuffer(
   displayPath: string,
-  content: Buffer,
+  content: Buffer<ArrayBuffer>,
   filters: DifFilters,
   maxFileSize: number,
 ): PreparedDif[] {

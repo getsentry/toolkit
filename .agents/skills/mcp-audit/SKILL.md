@@ -27,6 +27,7 @@ Read `references/spec-baseline.md` and `references/checklist.md` before making c
    - Check tool result semantics: `content`, `structuredContent`, `isError`, embedded resources, resource links, and the split between protocol errors and tool execution errors.
    - Review safety hints conservatively: `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`.
    - Build the explicit upstream-mutation inventory for write-capable tools.
+   - For a bulk write, check that it selects items the way its Sentry endpoint does, such as by the filters its list tool takes, rather than only by IDs or an all-items switch, and that a mistaken bulk change has a way back. `tools/tool-contract.test.ts` checks that each write declares `undo`, not that the selection fits the task.
 
 4. Audit prompts and resources if present.
    - Prompts: capability declaration, `prompts/list` pagination, `prompts/get`, `notifications/prompts/list_changed`, argument handling, and prompt message content types.

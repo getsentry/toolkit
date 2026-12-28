@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-release
-version: 0.50.0-dev.0
+version: 4.10.0-dev.0
 description: Work with Sentry releases
 requires:
   bins: ["sentry"]
@@ -11,7 +11,7 @@ requires:
 
 Work with Sentry releases
 
-### `sentry release list [<org/project>]`
+### `sentry release list [<org/project>] [<query>]`
 
 List releases with adoption and health metrics
 
@@ -19,18 +19,20 @@ List releases with adoption and health metrics
 
 | Argument | Description |
 |----------|-------------|
-| `[<org/project>]` | &lt;org&gt;/ (all projects), &lt;org&gt;/&lt;project&gt;, or &lt;project&gt; (search) |
+| `[<org/project>]` | &lt;org&gt;/ (all projects), &lt;org&gt;/&lt;project&gt;, or &lt;name&gt; (a project, else matching versions) |
+| `[<query>]` | Part of a version, or release search syntax; covers all environments unless it names one |
 
 **Flags:**
 - `-n, --limit <value> - Maximum number of releases to list - (default: "25")`
 - `-s, --sort <value> - Sort: date, sessions, users, crash_free_sessions (cfs), crash_free_users (cfu) - (default: "date")`
-- `-e, --environment <value>... - Filter by environment (repeatable, comma-separated)`
-- `-t, --period <value> - Health stats period (e.g., 24h, 7d, 14d, 90d) - (default: "90d")`
+- `-t, --period <value> - Health data period: 1h, 24h, 48h, 7d, 14d, 30d, or 90d - (default: "14d")`
 - `--status <value> - Filter by status: open (default) or archived - (default: "open")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 - `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -53,6 +55,17 @@ List releases with adoption and health metrics
 | `authors` | array | Authors of the release's commits |
 | `owner` | object \| null | Release owner |
 | `projects` | array | Projects in the release |
+| `projects[].healthData` | object \| null | Release health data for the project. Only included when health data is requested |
+| `projects[].dateReleased` | string \| null | When the release was released in the project (ISO 8601) |
+| `projects[].dateCreated` | string \| null | When the release was created (ISO 8601) |
+| `projects[].dateStarted` | string \| null | When work on the release started (ISO 8601) |
+| `projects[].id` | number | ID of the project |
+| `projects[].slug` | string | Slug of the project |
+| `projects[].name` | string | Name of the project |
+| `projects[].platform` | string \| null | Platform of the project |
+| `projects[].platforms` | array \| null | Platforms of the project |
+| `projects[].hasHealthData` | boolean | Whether the release has session data in the project |
+| `projects[].newGroups` | number | Number of new issues first seen in the release in the project |
 | `adoptionStages` | object \| null | Adoption stage of the release in each project, keyed by project slug |
 | `orgSlug` | string | Organization slug |
 | `targetProject` | string | Project slug, when listing several |
@@ -69,11 +82,23 @@ sentry release list my-org/
 # List releases for one project
 sentry release list my-org/my-project
 
-# Sort by crash-free sessions
+# Find releases by part of their version
+sentry release list my-org/ 1.2
+
+# Find releases from a version up
+sentry release list my-org/my-project 'release.version:>=2.0.0'
+
+# Find releases created in the last 30 days
+sentry release list my-org/ 'release.created:-30d'
+
+# Search the detected project
+sentry release list 1.2
+
+# Show the worst crash-free session rates first
 sentry release list --sort cfs
 
 # Filter by environment
-sentry release list --environment production
+sentry release list my-org/ 'environment:production'
 
 # Show the last 7 days of health data
 sentry release list --period 7d
@@ -100,6 +125,8 @@ View release details with health metrics
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | number | Release ID |
@@ -121,6 +148,17 @@ View release details with health metrics
 | `authors` | array | Authors of the release's commits |
 | `owner` | object \| null | Release owner |
 | `projects` | array | Projects in the release |
+| `projects[].healthData` | object \| null | Release health data for the project. Only included when health data is requested |
+| `projects[].dateReleased` | string \| null | When the release was released in the project (ISO 8601) |
+| `projects[].dateCreated` | string \| null | When the release was created (ISO 8601) |
+| `projects[].dateStarted` | string \| null | When work on the release started (ISO 8601) |
+| `projects[].id` | number | ID of the project |
+| `projects[].slug` | string | Slug of the project |
+| `projects[].name` | string | Name of the project |
+| `projects[].platform` | string \| null | Platform of the project |
+| `projects[].platforms` | array \| null | Platforms of the project |
+| `projects[].hasHealthData` | boolean | Whether the release has session data in the project |
+| `projects[].newGroups` | number | Number of new issues first seen in the release in the project |
 | `adoptionStages` | object \| null | Adoption stage of the release in each project, keyed by project slug |
 
 **Examples:**
@@ -150,13 +188,15 @@ Create a release
 | `<org/version>` | [&lt;org&gt;/]&lt;version&gt; - Release version to create |
 
 **Flags:**
-- `-p, --project <value> - Associate with project(s), comma-separated`
+- `-p, --project <value>... - Associate with project(s), repeatable or comma-separated (default: detected project)`
 - `--finalize - Immediately finalize the release (set dateReleased)`
 - `--ref <value> - Git ref (branch or tag name)`
 - `--url <value> - URL to the release source`
 - `-n, --dry-run - Show what would happen without making changes`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -179,6 +219,17 @@ Create a release
 | `authors` | array | Authors of the release's commits |
 | `owner` | object \| null | Release owner |
 | `projects` | array | Projects in the release (only slug with --dry-run) |
+| `projects[].healthData` | object \| null | Release health data for the project. Only included when health data is requested |
+| `projects[].dateReleased` | string \| null | When the release was released in the project (ISO 8601) |
+| `projects[].dateCreated` | string \| null | When the release was created (ISO 8601) |
+| `projects[].dateStarted` | string \| null | When work on the release started (ISO 8601) |
+| `projects[].id` | number | ID of the project |
+| `projects[].slug` | string | Slug of the project |
+| `projects[].name` | string | Name of the project |
+| `projects[].platform` | string \| null | Platform of the project |
+| `projects[].platforms` | array \| null | Platforms of the project |
+| `projects[].hasHealthData` | boolean | Whether the release has session data in the project |
+| `projects[].newGroups` | number | Number of new issues first seen in the release in the project |
 | `adoptionStages` | object \| null | Adoption stage of the release in each project, keyed by project slug |
 | `dryRun` | boolean | True when --dry-run made no change |
 
@@ -224,11 +275,13 @@ Finalize a release
 | `<org/version>` | [&lt;org&gt;/]&lt;version&gt; - Release version to finalize |
 
 **Flags:**
-- `--released <value> - Custom release timestamp (ISO 8601). Defaults to now.`
+- `--released <value> - Custom release timestamp (ISO 8601 or Unix timestamp). Defaults to now.`
 - `--url <value> - URL for the release`
 - `-n, --dry-run - Show what would happen without making changes`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -251,6 +304,17 @@ Finalize a release
 | `authors` | array | Authors of the release's commits |
 | `owner` | object \| null | Release owner |
 | `projects` | array | Projects in the release |
+| `projects[].healthData` | object \| null | Release health data for the project. Only included when health data is requested |
+| `projects[].dateReleased` | string \| null | When the release was released in the project (ISO 8601) |
+| `projects[].dateCreated` | string \| null | When the release was created (ISO 8601) |
+| `projects[].dateStarted` | string \| null | When work on the release started (ISO 8601) |
+| `projects[].id` | number | ID of the project |
+| `projects[].slug` | string | Slug of the project |
+| `projects[].name` | string | Name of the project |
+| `projects[].platform` | string \| null | Platform of the project |
+| `projects[].platforms` | array \| null | Platforms of the project |
+| `projects[].hasHealthData` | boolean | Whether the release has session data in the project |
+| `projects[].newGroups` | number | Number of new issues first seen in the release in the project |
 | `adoptionStages` | object \| null | Adoption stage of the release in each project, keyed by project slug |
 | `dryRun` | boolean | True when --dry-run made no change |
 | `org` | string | Organization slug (--dry-run) |
@@ -326,6 +390,8 @@ Archive a release
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | number | Release ID |
@@ -347,6 +413,17 @@ Archive a release
 | `authors` | array | Authors of the release's commits |
 | `owner` | object \| null | Release owner |
 | `projects` | array | Projects in the release |
+| `projects[].healthData` | object \| null | Release health data for the project. Only included when health data is requested |
+| `projects[].dateReleased` | string \| null | When the release was released in the project (ISO 8601) |
+| `projects[].dateCreated` | string \| null | When the release was created (ISO 8601) |
+| `projects[].dateStarted` | string \| null | When work on the release started (ISO 8601) |
+| `projects[].id` | number | ID of the project |
+| `projects[].slug` | string | Slug of the project |
+| `projects[].name` | string | Name of the project |
+| `projects[].platform` | string \| null | Platform of the project |
+| `projects[].platforms` | array \| null | Platforms of the project |
+| `projects[].hasHealthData` | boolean | Whether the release has session data in the project |
+| `projects[].newGroups` | number | Number of new issues first seen in the release in the project |
 | `adoptionStages` | object \| null | Adoption stage of the release in each project, keyed by project slug |
 | `dryRun` | boolean | True when --dry-run made no change |
 | `org` | string | Organization slug (--dry-run) |
@@ -379,6 +456,8 @@ Restore an archived release
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | number | Release ID |
@@ -400,6 +479,17 @@ Restore an archived release
 | `authors` | array | Authors of the release's commits |
 | `owner` | object \| null | Release owner |
 | `projects` | array | Projects in the release |
+| `projects[].healthData` | object \| null | Release health data for the project. Only included when health data is requested |
+| `projects[].dateReleased` | string \| null | When the release was released in the project (ISO 8601) |
+| `projects[].dateCreated` | string \| null | When the release was created (ISO 8601) |
+| `projects[].dateStarted` | string \| null | When work on the release started (ISO 8601) |
+| `projects[].id` | number | ID of the project |
+| `projects[].slug` | string | Slug of the project |
+| `projects[].name` | string | Name of the project |
+| `projects[].platform` | string \| null | Platform of the project |
+| `projects[].platforms` | array \| null | Platforms of the project |
+| `projects[].hasHealthData` | boolean | Whether the release has session data in the project |
+| `projects[].newGroups` | number | Number of new issues first seen in the release in the project |
 | `adoptionStages` | object \| null | Adoption stage of the release in each project, keyed by project slug |
 | `dryRun` | boolean | True when --dry-run made no change |
 | `org` | string | Organization slug (--dry-run) |
@@ -431,8 +521,8 @@ Create a deploy for a release
 
 **Flags:**
 - `--url <value> - URL for the deploy`
-- `--started <value> - Deploy start time (ISO 8601)`
-- `--finished <value> - Deploy finish time (ISO 8601)`
+- `--started <value> - Deploy start time (ISO 8601 or Unix timestamp)`
+- `--finished <value> - Deploy finish time (ISO 8601 or Unix timestamp)`
 - `-t, --time <value> - Deploy duration in seconds (sets started = now - time, finished = now)`
 - `-n, --dry-run - Show what would happen without making changes`
 
@@ -502,6 +592,56 @@ sentry release deploys my-org/1.0.0
 sentry release deploys 1.0.0 --json
 ```
 
+### `sentry release commits <org/version>`
+
+List commits in a release
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<org/version>` | [&lt;org&gt;/]&lt;version&gt; - Release version |
+
+**Flags:**
+- `-n, --limit <value> - Maximum number of commits to list - (default: "25")`
+- `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Commit SHA |
+| `message` | string \| null | Commit message |
+| `dateCreated` | string | When the commit was made (ISO 8601) |
+| `author` | object | Commit author, or an empty object when unknown |
+| `repository` | object | Repository the commit belongs to |
+| `pullRequest` | object \| null | Pull request the commit belongs to |
+| `releases` | array | Releases that contain the commit |
+| `releases[].version` | string | Version of the release |
+| `releases[].shortVersion` | string | Short version of the release |
+| `releases[].ref` | string \| null | Commit ref of the release |
+| `releases[].url` | string \| null | URL of the release |
+| `releases[].dateReleased` | string \| null | When the release was released (ISO 8601) |
+| `releases[].dateCreated` | string | When the release was created (ISO 8601) |
+
+**Examples:**
+
+```bash
+# List commits in a release
+sentry release commits 1.0.0
+
+# List commits in a release in an explicit organization
+sentry release commits my-org/1.0.0
+
+# Fetch the next page
+sentry release commits my-org/1.0.0 -c next
+
+# Output as JSON
+sentry release commits 1.0.0 --json
+```
+
 ### `sentry release set-commits <org/version>`
 
 Set commits for a release
@@ -522,6 +662,8 @@ Set commits for a release
 - `--initial-depth <value> - Number of commits to read with --local - (default: "20")`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -544,6 +686,17 @@ Set commits for a release
 | `authors` | array | Authors of the release's commits |
 | `owner` | object \| null | Release owner |
 | `projects` | array | Projects in the release |
+| `projects[].healthData` | object \| null | Release health data for the project. Only included when health data is requested |
+| `projects[].dateReleased` | string \| null | When the release was released in the project (ISO 8601) |
+| `projects[].dateCreated` | string \| null | When the release was created (ISO 8601) |
+| `projects[].dateStarted` | string \| null | When work on the release started (ISO 8601) |
+| `projects[].id` | number | ID of the project |
+| `projects[].slug` | string | Slug of the project |
+| `projects[].name` | string | Name of the project |
+| `projects[].platform` | string \| null | Platform of the project |
+| `projects[].platforms` | array \| null | Platforms of the project |
+| `projects[].hasHealthData` | boolean | Whether the release has session data in the project |
+| `projects[].newGroups` | number | Number of new issues first seen in the release in the project |
 | `adoptionStages` | object \| null | Adoption stage of the release in each project, keyed by project slug |
 
 **Examples:**
@@ -574,6 +727,13 @@ sentry release set-commits 1.0.0 --clear
 ### `sentry release propose-version`
 
 Propose a release version
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `version` | string | Proposed release version |
+| `source` | string | Where it came from: an environment variable, or git |
 
 **Examples:**
 

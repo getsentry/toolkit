@@ -40,8 +40,16 @@ changed and needs a manual decision (it flags rather than guesses).
   `sourceMaps.inject`→`sourcemap.inject`, and `execute([...])`→`run(...)`.
   The release version moves into the options object as `orgVersion` (or
   `release` for `sourcemap.upload`).
-- Only touches files that actually import `@sentry/cli`, and only rewrites
-  method calls on instances it can see created via `new SentryCli(...)`.
+- Moves v4 SDK calls of commands that left the top level to their new path:
+  `sdk.proguard`→`sdk["debug-file"].proguard`,
+  `sdk["dart-symbol-map"]`→`sdk["debug-file"]["dart-symbol-map"]`,
+  `sdk["wasm-split"]`→`sdk["debug-file"].wasm.split`, and
+  `sdk["react-native"]`→`sdk.sourcemap["react-native"]`. Imports of their
+  parameter types get the new names, aliased to the old ones
+  (`ProguardUploadParams` → `DebugFileProguardUploadParams as ProguardUploadParams`).
+- Only touches files that actually import `@sentry/cli` or `sentry`, and only
+  rewrites method calls on instances it can see created via
+  `new SentryCli(...)` or `createSentrySDK(...)`.
 
 ## Development
 

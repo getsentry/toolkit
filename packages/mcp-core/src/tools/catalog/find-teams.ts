@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
@@ -28,7 +27,7 @@ export const findTeamsOutputSchema = z.object({
 export default defineTool({
   name: "find_teams",
   title: "Find Teams",
-  skills: ["inspect", "triage", "project-management"], // Team viewing and management
+  access: ["inspect", "triage", "project-management"], // Team viewing and management
   requiredScopes: ["team:read"],
   description: `List or search teams in a Sentry organization. Returns each team's slug and numeric ID, ${RESULT_LIMIT} per page.`,
   inputSchema: {
@@ -48,12 +47,6 @@ export default defineTool({
       regionUrl: params.regionUrl ?? undefined,
     });
     const organizationSlug = params.organizationSlug;
-
-    if (!organizationSlug) {
-      throw new UserInputError(
-        "Organization slug is required. Please provide an organizationSlug parameter.",
-      );
-    }
 
     setTargetTagsAndAttributes({ organizationSlug });
 

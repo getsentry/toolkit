@@ -3,6 +3,8 @@ import {
   extractConversationIdFromSearchQuery,
   getAIConversationUrl,
   getEventsExplorerUrl,
+  getExploreSavedQueriesUrl,
+  getInvestigationUrl,
   getIssuesSearchUrl,
   getIssueUrl,
   getLogUrl,
@@ -11,6 +13,7 @@ import {
   getReleaseUrl,
   getReplaysSearchUrl,
   getReplayUrl,
+  getSeerAutoReloadUrl,
   getTraceMetricsExploreUrl,
   getTraceUrl,
   getUptimeMonitorUrl,
@@ -169,6 +172,14 @@ describe("url-utils", () => {
     });
   });
 
+  describe("getSeerAutoReloadUrl", () => {
+    it("links the org's billing settings on a dedicated host", () => {
+      expect(getSeerAutoReloadUrl("acme.my.sentry.io", "myorg")).toBe(
+        "https://acme.my.sentry.io/settings/myorg/billing/overview/#open-seer-auto-reload-modal",
+      );
+    });
+  });
+
   describe("getReleaseUrl", () => {
     it("should encode release versions in the path segment", () => {
       const result = getReleaseUrl(
@@ -192,7 +203,13 @@ describe("url-utils", () => {
         "backend",
       );
       expect(result).toBe(
-        "https://myorg.sentry.io/crons/backend/daily%2Fimport%201/",
+        "https://myorg.sentry.io/alerts/rules/crons/backend/daily%2Fimport%201/details/",
+      );
+    });
+
+    it("should link to the cron monitors list without a project", () => {
+      expect(getMonitorUrl("sentry.io", "myorg", "daily-backup")).toBe(
+        "https://myorg.sentry.io/monitors/crons/",
       );
     });
 
@@ -205,7 +222,7 @@ describe("url-utils", () => {
         "backend",
       );
       expect(result).toBe(
-        "http://sentry.internal:9000/organizations/myorg/crons/backend/daily-backup/",
+        "http://sentry.internal:9000/organizations/myorg/alerts/rules/crons/backend/daily-backup/details/",
       );
     });
   });
@@ -306,6 +323,20 @@ describe("url-utils", () => {
       const result = getTraceUrl("sentry.example.com", "myorg", "abc123");
       expect(result).toBe(
         "https://sentry.example.com/organizations/myorg/explore/traces/trace/abc123",
+      );
+    });
+  });
+
+  describe("getInvestigationUrl", () => {
+    it("links the investigation on the org subdomain for SaaS", () => {
+      expect(getInvestigationUrl("us.sentry.io", "myorg", "42")).toBe(
+        "https://myorg.sentry.io/seer/investigations/42/",
+      );
+    });
+
+    it("links the investigation under the org path for self-hosted", () => {
+      expect(getInvestigationUrl("sentry.example.com", "myorg", "42")).toBe(
+        "https://sentry.example.com/organizations/myorg/seer/investigations/42/",
       );
     });
   });
@@ -611,5 +642,22 @@ describe("url-utils", () => {
         "https://my-org.sentry.io/monitors/12345/",
       );
     });
+  });
+});
+
+describe("getExploreSavedQueriesUrl", () => {
+  it.each([
+    ["Errors and latency", 'name:"Errors and latency"'],
+    ["http.server:p95", 'name:"http.server:p95"'],
+    ['Checkout "fast" path', 'name:"Checkout"'],
+    ["C:\\temp\\", 'name:"C:\\temp"'],
+  ])("searches for %j as one quoted name", (name, query) => {
+    const url = new URL(
+      getExploreSavedQueriesUrl("sentry.io", "test-org", name, "https"),
+    );
+    expect(url.origin + url.pathname).toBe(
+      "https://test-org.sentry.io/explore/saved-queries/",
+    );
+    expect(url.searchParams.get("query")).toBe(query);
   });
 });

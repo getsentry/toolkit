@@ -2,7 +2,11 @@
  * Output schemas of the `sentry release` commands.
  */
 
-import { vDeployResponse, vOrgReleaseResponse } from "@sentry/api/valibot";
+import {
+  vDeployResponse,
+  vListOrganizationReleaseCommitsResponse,
+  vOrgReleaseResponse,
+} from "@sentry/api/valibot";
 import {
   array,
   boolean,
@@ -85,6 +89,30 @@ export const SentryDeploySchema = looseObject({
   ),
 });
 
+const sdkCommit = vListOrganizationReleaseCommitsResponse.item.entries;
+
+/** `release commits`: a commit in the release. */
+export const SentryCommitSchema = looseObject({
+  id: sdkCommit.id,
+  message: optional(sdkCommit.message),
+  dateCreated: optional(sdkCommit.dateCreated),
+  author: optional(
+    pipe(
+      looseObject({
+        name: optional(pipe(string(), description("Author name"))),
+        email: optional(pipe(string(), description("Author email"))),
+      }),
+      description("Commit author, or an empty object when unknown"),
+    ),
+  ),
+  repository: optional(sdkCommit.repository),
+  pullRequest: optional(sdkCommit.pullRequest),
+  releases: optional(sdkCommit.releases),
+});
+
+/** A commit in a release. */
+export type SentryCommit = InferOutput<typeof SentryCommitSchema>;
+
 /**
  * The fields `--dry-run` changes on the release it reports: the `dryRun`
  * flag, and `projects` as `{ slug }` objects instead of full projects.
@@ -164,4 +192,13 @@ export const ReleaseListItemOutputFields = object({
 export const ReleaseListItemSchema = looseObject({
   ...SentryReleaseSchema.entries,
   ...ReleaseListItemOutputFields.entries,
+});
+
+/** `release propose-version`. */
+export const ReleaseProposeVersionOutputSchema = object({
+  version: pipe(string(), description("Proposed release version")),
+  source: pipe(
+    string(),
+    description("Where it came from: an environment variable, or git"),
+  ),
 });

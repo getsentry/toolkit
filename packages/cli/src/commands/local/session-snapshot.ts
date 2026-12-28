@@ -4,10 +4,9 @@
  * Sessions live only in the daemon's memory, and `sentry __complete` makes
  * no network requests, so the daemon mirrors each session's ID, label, and
  * state to an owner-only file in the CLI's config directory, next to its
- * discovery state and `cli.db`. The file holds no
- * capabilities and no telemetry. It is ignored once the daemon that wrote it
- * has exited, and a stale entry only suggests a session the command then
- * reports as not found.
+ * discovery state and `cli.db`. The file holds no telemetry. It is ignored
+ * once the daemon that wrote it has exited, and a stale entry only suggests a
+ * session the command then reports as not found.
  *
  * Shell completion imports this module on every TAB press, so it loads
  * nothing the completion fast path has not loaded already.

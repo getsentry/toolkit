@@ -24,6 +24,7 @@ export const PLURAL_TO_SINGULAR: Readonly<Record<string, string>> = {
   integrations: "integration",
   issues: "issue",
   orgs: "org",
+  organizations: "org",
   platforms: "platform",
   projects: "project",
   releases: "release",
@@ -33,6 +34,7 @@ export const PLURAL_TO_SINGULAR: Readonly<Record<string, string>> = {
   logs: "log",
   monitors: "monitor",
   replays: "replay",
+  snapshots: "snapshot",
 
   spans: "span",
   traces: "trace",

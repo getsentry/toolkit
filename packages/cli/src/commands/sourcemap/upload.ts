@@ -1,60 +1,72 @@
 /**
- * sentry sourcemap upload <dir>
+ * sentry sourcemap upload [<org>/<project>] <dir>
  *
  * Upload sourcemaps to Sentry using debug-ID-based matching.
- * Org/project are resolved via the standard cascade (DSN auto-detection,
- * env vars, config defaults) — no slash-separated arg parsing needed.
+ * The target is an optional first argument (`upload-target.ts`); without it,
+ * org/project are resolved via the standard cascade (env vars, DSN
+ * auto-detection, config defaults).
  */
 
+import { stat } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import {
   dirname as posixDirname,
   relative as posixRelative,
 } from "node:path/posix";
 import type { SentryContext } from "../../context.js";
+import { SourcemapUploadOutputSchema } from "../../generated/output-schemas/sourcemap.js";
+import type { SourcemapUploadOutputSchema as SourcemapUploadOutputSchemaSource } from "../../output-schemas/sourcemap.js";
+import type { InferOutput } from "valibot";
 import {
   type ArtifactFile,
   uploadSourcemaps,
 } from "../../lib/api/sourcemaps.js";
 import { buildCommand } from "../../lib/command.js";
-import {
-  choiceListParser,
-  parseDirectoryPath,
-  parseFilePath,
-  parseRelease,
-  parseText,
-} from "../../lib/completion-target.js";
-import { ContextError, ValidationError } from "../../lib/errors.js";
+import { parseRelease, parseText } from "../../lib/completion-target.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
-import { resolveOrgAndProject } from "../../lib/resolve-target.js";
+import { logger } from "../../lib/logger.js";
+import { releaseForDist } from "../../lib/release-version.js";
+import { missingDebugIdWarning } from "../../lib/sourcemap/hermes.js";
 import {
   assertDirectoryReadable,
   buildEmptyDiscoveryError,
   buildIgnoreMatcher,
-  DEFAULT_EXTENSIONS,
   diagnoseEmptyDiscovery,
   discoverFilePairs,
   injectDirectory,
   type InjectResult,
+  readExistingDebugIds,
   resolveUploadTarget,
 } from "../../lib/sourcemap/inject.js";
+import { stripArtifactSources } from "../../lib/sourcemap/strip-sources.js";
+import {
+  discoverWasmModules,
+  uploadWasmModules,
+} from "../../lib/sourcemap/wasm.js";
+import {
+  EXT_FLAG,
+  IGNORE_FILE_FLAG,
+  IGNORE_FLAG,
+  NO_WAIT_FLAG,
+  resolveUploadWait,
+  WAIT_FLAG,
+  splitListFlag,
+} from "../../lib/upload-flags.js";
+import {
+  requireOnePath,
+  type UploadArguments,
+  uploadArguments,
+  uploadTargetDescription,
+} from "../../lib/upload-target.js";
 import { sentry } from "../../lib/app-identity.js";
 
+const log = logger.withTag("sourcemap.upload");
+
 /** Result type for the upload command. */
-type UploadCommandResult = {
-  /** Organization slug. Omitted when --allow-empty short-circuits before
-   * org/project resolution. */
-  org?: string;
-  /** Project slug. Omitted in the same short-circuit case. */
-  project?: string;
-  /** Release version, if provided. */
-  release?: string;
-  /** Distribution identifier, if provided. */
-  dist?: string;
-  /** Number of file pairs uploaded. */
-  filesUploaded: number;
-};
+type UploadCommandResult = InferOutput<
+  typeof SourcemapUploadOutputSchemaSource
+>;
 
 /** Format human-readable output for upload results. */
 function formatUploadResult(data: UploadCommandResult): string {
@@ -66,6 +78,9 @@ function formatUploadResult(data: UploadCommandResult): string {
     rows.push(["Project", data.project]);
   }
   rows.push(["Files uploaded", String(data.filesUploaded)]);
+  if (data.wasmModulesUploaded > 0) {
+    rows.push(["WebAssembly modules", String(data.wasmModulesUploaded)]);
+  }
   if (data.release) {
     rows.push(["Release", data.release]);
   }
@@ -75,7 +90,17 @@ function formatUploadResult(data: UploadCommandResult): string {
   return renderMarkdown(mdKvTable(rows));
 }
 
-const usageHint = () => sentry`sourcemap upload <directory>`;
+const usageHint = () => sentry`sourcemap upload [<org>/<project>] <directory>`;
+
+/** Whether `path` does not exist. Other stat failures (e.g. EACCES) are not "missing". */
+async function isMissingPath(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return false;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
 
 /**
  * Compute the longest common directory prefix across a list of paths.
@@ -105,15 +130,24 @@ function computeCommonPrefix(paths: string[]): string {
   return first.slice(0, common);
 }
 
+/** The file-path strips for one upload, each prefix ending in `/`. */
+type PathStrip = {
+  /** `--strip-prefix` values; the first one a path starts with is removed. */
+  prefixes: string[];
+  /** Common prefix (`--strip-common-prefix`) removed after them, or `""`. */
+  common: string;
+};
+
 /**
- * Strip a prefix from a file path. If the path doesn't start with
- * the prefix, returns it unchanged.
+ * Strip a file path: the first matching explicit prefix, then the common
+ * prefix. A prefix the path doesn't start with leaves it unchanged.
  */
-function stripPrefix(path: string, prefix: string): string {
-  if (prefix && path.startsWith(prefix)) {
-    return path.slice(prefix.length);
-  }
-  return path;
+function stripPath(path: string, strip: PathStrip): string {
+  const prefix = strip.prefixes.find((p) => path.startsWith(p));
+  const rest = prefix ? path.slice(prefix.length) : path;
+  return strip.common && rest.startsWith(strip.common)
+    ? rest.slice(strip.common.length)
+    : rest;
 }
 
 /** Context shared across artifact-file construction for one upload. */
@@ -122,16 +156,18 @@ type ArtifactContext = {
   resolvedDir: string;
   /** URL prefix applied to every artifact URL (e.g. `"~/"`). */
   urlPrefix: string;
-  /** Directory prefix to strip from relative paths (may be empty). */
-  pathPrefixToStrip: string;
-  /** True when `--no-rewrite` is set (upload as-is, no debug IDs injected). */
+  /** Directory prefixes to strip from relative paths. */
+  pathStrip: PathStrip;
+  /** True when `--no-rewrite` is set (upload as-is, keeping existing debug IDs). */
   noRewrite: boolean;
 };
 
 /** Compute a JS file's URL-space relative path (post-strip, forward slashes). */
 function jsRelativePath(jsPath: string, ctx: ArtifactContext): string {
-  const rel = relative(ctx.resolvedDir, jsPath).replaceAll("\\", "/");
-  return ctx.pathPrefixToStrip ? stripPrefix(rel, ctx.pathPrefixToStrip) : rel;
+  return stripPath(
+    relative(ctx.resolvedDir, jsPath).replaceAll("\\", "/"),
+    ctx.pathStrip,
+  );
 }
 
 /**
@@ -184,18 +220,13 @@ function buildArtifactPair(
   }
 
   // External map on disk.
-  let mapRelative = relative(ctx.resolvedDir, map.mapPath).replaceAll(
-    "\\",
-    "/",
+  const mapRelative = stripPath(
+    relative(ctx.resolvedDir, map.mapPath).replaceAll("\\", "/"),
+    ctx.pathStrip,
   );
-  if (ctx.pathPrefixToStrip) {
-    mapRelative = stripPrefix(mapRelative, ctx.pathPrefixToStrip);
-  }
   return [
     {
       path: jsPath,
-      // Empty debugId when --no-rewrite: files uploaded without debug IDs,
-      // relying on release/URL-based matching instead.
       ...debugIdField,
       type: "minified_source",
       url: `${ctx.urlPrefix}${jsRelative}`,
@@ -216,18 +247,33 @@ export const uploadCommand = buildCommand({
   docs: {
     brief: "Upload sourcemaps to Sentry",
     fullDescription:
-      "Upload JavaScript sourcemaps and source files to Sentry using " +
-      "debug-ID-based matching.\n\n" +
-      "Automatically injects missing debug IDs and runtime registration snippets, preserving existing IDs.\n" +
-      "Org/project are auto-detected from DSN, env vars, or config defaults.\n\n" +
-      "Exits with an error if zero JS + sourcemap pairs are discovered " +
-      "(typical cause: bundler not emitting .map files). Pass " +
-      "--allow-empty to suppress this check for directories that may " +
-      "legitimately be empty.",
+      "Upload JavaScript sourcemaps and source files to Sentry, which matches " +
+      "them to events by debug ID.\n\n" +
+      "Files without a debug ID get one first, along with the snippet that " +
+      "registers it at runtime. Hermes bytecode is never modified: a bundle " +
+      "without a debug ID matches events only by --release and --dist.\n\n" +
+      `${uploadTargetDescription(true)}\n\n` +
+      "WebAssembly modules with a source map next to them (app.wasm + " +
+      "app.wasm.map) are uploaded too, as debug files. A module without a " +
+      "build id gets one, unless --no-rewrite is set.\n\n" +
+      "Finding no sourcemaps is an error, usually because the bundler emits " +
+      "no .map files. Pass --allow-empty for a directory that may be empty " +
+      "or missing.\n\n" +
+      "--dist without --release uses the release that `sentry release " +
+      "propose-version` detects.\n\n" +
+      "In CI, the command waits up to five minutes for Sentry to finish " +
+      "processing the upload and exits with an error if processing fails. " +
+      "Elsewhere it exits once Sentry accepts the upload. Pass --wait or " +
+      "--no-wait to override, and --wait=<seconds> to change the limit " +
+      "(--wait=0 waits with no limit). The value must be attached with =.",
     examples: [
       {
         description: "Upload sourcemaps from dist/",
         run: "sourcemap upload ./dist",
+      },
+      {
+        description: "Upload to a given org and project",
+        run: "sourcemap upload my-org/my-project ./dist",
       },
       {
         description: "Upload only the files a glob matches",
@@ -257,22 +303,31 @@ export const uploadCommand = buildCommand({
         description: "Only upload some extensions",
         run: "sourcemap upload ./dist --ext .js,.mjs",
       },
+      {
+        description: "Wait for Sentry to process the upload outside CI",
+        run: "sourcemap upload ./dist --wait",
+      },
+      {
+        description: "Wait up to ten minutes for processing",
+        run: "sourcemap upload ./dist --wait=600",
+      },
     ],
   },
   output: {
     human: formatUploadResult,
+    schema: SourcemapUploadOutputSchema,
   },
   parameters: {
-    positional: {
-      kind: "tuple",
-      parameters: [
-        {
-          brief: "Directory containing sourcemaps, or a glob like 'dist/**'",
-          parse: parseDirectoryPath,
-          placeholder: "directory",
-        },
-      ],
-    },
+    positional: uploadArguments({
+      brief:
+        "[<org>/<project>] <directory containing sourcemaps, or a glob like 'dist/**'>",
+      usageHint,
+      single: {
+        name: "directory",
+        brief: "Directory containing sourcemaps, or a glob like 'dist/**'",
+      },
+      directory: true,
+    }),
     flags: {
       release: {
         kind: "parsed",
@@ -294,35 +349,23 @@ export const uploadCommand = buildCommand({
         optional: true,
         default: "~/",
       },
-      ext: {
-        kind: "parsed",
-        parse: choiceListParser([...DEFAULT_EXTENSIONS]),
-        brief:
-          "Comma-separated file extensions to process (default: .js,.cjs,.mjs)",
-        optional: true,
-      },
-      ignore: {
-        kind: "parsed",
-        parse: parseText,
-        brief: "Comma-separated glob patterns to exclude (gitignore-style)",
-        optional: true,
-      },
-      "ignore-file": {
-        kind: "parsed",
-        parse: parseFilePath,
-        brief: "Path to a file with gitignore-style patterns to exclude",
-        optional: true,
-      },
+      ext: EXT_FLAG,
+      ignore: IGNORE_FLAG,
+      "ignore-file": IGNORE_FILE_FLAG,
       "strip-prefix": {
         kind: "parsed",
         parse: parseText,
-        brief: "Strip a prefix from uploaded file paths (e.g. 'build/')",
+        variadic: true,
+        brief:
+          "Strip a prefix from uploaded file paths and from the sources " +
+          "paths inside sourcemaps (e.g. 'build/'; repeatable, first match wins)",
         optional: true,
       },
       "strip-common-prefix": {
         kind: "boolean",
         brief:
-          "Automatically strip the longest common path prefix from all files",
+          "Automatically strip the longest common path prefix from all " +
+          "files, and each sourcemap's common sources directory",
         optional: true,
         default: false,
       },
@@ -335,11 +378,14 @@ export const uploadCommand = buildCommand({
       "allow-empty": {
         kind: "boolean",
         brief:
-          "Exit successfully when no JS + sourcemap pairs are found " +
-          "(default: error out to catch silent build misconfigurations)",
+          "Exit successfully when no JS + sourcemap pairs are found or " +
+          "the directory does not exist (default: error out to catch " +
+          "silent build misconfigurations)",
         optional: true,
         default: false,
       },
+      wait: WAIT_FLAG,
+      "no-wait": NO_WAIT_FLAG,
     },
   },
   async *func(
@@ -348,43 +394,61 @@ export const uploadCommand = buildCommand({
       release?: string;
       dist?: string;
       "url-prefix"?: string;
-      ext?: string;
-      ignore?: string;
-      "ignore-file"?: string;
-      "strip-prefix"?: string;
+      ext?: readonly string[];
+      ignore?: readonly string[];
+      "ignore-file"?: string[];
+      "strip-prefix"?: string[];
       "strip-common-prefix"?: boolean;
       "no-rewrite"?: boolean;
       "allow-empty"?: boolean;
+      wait?: number | string;
+      "no-wait"?: boolean;
     },
-    dir: string,
+    args: UploadArguments,
   ) {
+    const dir = requireOnePath(args.parsed, "Sourcemap directory", usageHint());
+    const { wait, maxWaitMs } = resolveUploadWait(flags, this.env);
+
     // Validate the directory and discover pairs read-only first so we
     // don't write debug IDs when the upload won't proceed (empty dir,
     // typoed path, missing credentials).
     const target = await resolveUploadTarget(dir);
-    await assertDirectoryReadable(target.dir);
+    // --allow-empty treats a missing directory like an empty one, so callers
+    // that upload several build outputs one at a time (the bundler plugins)
+    // can skip an output this build didn't produce.
+    const missing = flags["allow-empty"] && (await isMissingPath(target.dir));
+    if (!missing) {
+      await assertDirectoryReadable(target.dir);
+    }
 
-    const extensions = flags.ext?.split(",").map((e) => e.trim());
+    const extensions = splitListFlag(flags.ext);
     const extSet = extensions
       ? new Set(extensions.map((e) => (e.startsWith(".") ? e : `.${e}`)))
       : undefined;
 
-    const ignorePatterns = flags.ignore
-      ? flags.ignore.split(",").map((p) => p.trim())
-      : undefined;
+    const ignorePatterns = splitListFlag(flags.ignore);
     const ignoreMatcher = await buildIgnoreMatcher(
       ignorePatterns,
       flags["ignore-file"],
     );
 
-    const pairs = await discoverFilePairs(
-      target.dir,
-      extSet,
-      ignoreMatcher,
-      target.include,
-    );
+    const pairs = missing
+      ? []
+      : await discoverFilePairs(
+          target.dir,
+          extSet,
+          ignoreMatcher,
+          target.include,
+        );
 
-    if (pairs.length === 0) {
+    const wasmModules = missing
+      ? []
+      : await discoverWasmModules(target.dir, {
+          ignoreMatcher,
+          include: target.include,
+        });
+
+    if (pairs.length === 0 && wasmModules.length === 0) {
       if (!flags["allow-empty"]) {
         const diag = await diagnoseEmptyDiscovery(target.dir, {
           extensions,
@@ -399,82 +463,103 @@ export const uploadCommand = buildCommand({
         release: flags.release,
         dist: flags.dist,
         filesUploaded: 0,
+        wasmModulesUploaded: 0,
       });
       return {
-        hint:
-          "No JS + sourcemap pairs found in the target directory. " +
-          "If this is unexpected, check your bundler emits .map files.",
+        hint: missing
+          ? `Directory '${target.dir}' does not exist, so nothing was uploaded from it.`
+          : "No JS + sourcemap pairs found in the target directory. " +
+            "If this is unexpected, check your bundler emits .map files.",
       };
     }
 
-    // Validate mutually exclusive flags before any file mutation
-    if (flags["strip-prefix"] && flags["strip-common-prefix"]) {
-      throw new ValidationError(
-        "--strip-prefix and --strip-common-prefix are mutually exclusive",
-      );
-    }
-
-    const resolved = await resolveOrgAndProject({
-      cwd: this.cwd,
-      usageHint: usageHint(),
-    });
-    if (!resolved) {
-      throw new ContextError("Organization and project", usageHint());
-    }
-    const { org, project } = resolved;
+    const { org, project } = await args.resolved;
+    const release = releaseForDist(
+      flags.release,
+      Boolean(flags.dist),
+      this.env,
+      this.cwd,
+    );
 
     const results: InjectResult[] = flags["no-rewrite"]
-      ? pairs.map((p) => ({
-          jsPath: p.jsPath,
-          map: p.map,
-          mapPath: p.map.kind === "external" ? p.map.mapPath : undefined,
-          injected: false,
-          debugId: "",
-        }))
+      ? await readExistingDebugIds(pairs)
       : await injectDirectory(target.dir, {
           extensions,
           ignoreMatcher,
           include: target.include,
         });
 
+    for (const r of results) {
+      if (r.skipReason === "hermes_bytecode") {
+        log.warn(missingDebugIdWarning({ bundle: r.jsPath, release }));
+      }
+    }
+
     const urlPrefix = flags["url-prefix"] ?? "~/";
 
     // Build artifact file list with paths relative to the upload directory
     const resolvedDir = resolve(target.dir);
-    // Normalize --strip-prefix to end with "/" so it strips at directory
-    // boundaries. Without this, "build" would strip from "build/app.js"
-    // leaving "/app.js" instead of "app.js".
-    let pathPrefixToStrip = flags["strip-prefix"] ?? "";
-    if (pathPrefixToStrip && !pathPrefixToStrip.endsWith("/")) {
-      pathPrefixToStrip = `${pathPrefixToStrip}/`;
-    }
+    // Normalize each --strip-prefix to end with "/" so it strips at
+    // directory boundaries. Without this, "build" would strip from
+    // "build/app.js" leaving "/app.js" instead of "app.js".
+    const prefixes = (flags["strip-prefix"] ?? [])
+      .filter(Boolean)
+      .map((p) => (p.endsWith("/") ? p : `${p}/`));
+    const pathStrip: PathStrip = { prefixes, common: "" };
     if (flags["strip-common-prefix"]) {
+      // The common prefix of the paths left after the explicit prefixes.
       // Only the JS path participates for inline maps (no standalone .map file).
-      const allRelative = results.flatMap((r) => {
-        const rels = [relative(resolvedDir, r.jsPath).replaceAll("\\", "/")];
-        if (r.mapPath) {
-          rels.push(relative(resolvedDir, r.mapPath).replaceAll("\\", "/"));
-        }
-        return rels;
-      });
-      pathPrefixToStrip = computeCommonPrefix(allRelative);
+      const allRelative = results.flatMap((r) =>
+        [r.jsPath, r.mapPath]
+          .filter((path): path is string => path !== undefined)
+          .map((path) =>
+            stripPath(
+              relative(resolvedDir, path).replaceAll("\\", "/"),
+              pathStrip,
+            ),
+          ),
+      );
+      pathStrip.common = computeCommonPrefix(allRelative);
     }
 
     const artifactFiles: ArtifactFile[] = results.flatMap((result) =>
       buildArtifactPair(result, {
         resolvedDir,
         urlPrefix,
-        pathPrefixToStrip,
+        pathStrip,
         noRewrite: flags["no-rewrite"] ?? false,
       }),
     );
 
-    await uploadSourcemaps({
+    // As in sentry-cli, the strip flags also rewrite each map's `sources`.
+    // Only the uploaded copy changes, so this applies with --no-rewrite too.
+    if (prefixes.length > 0 || flags["strip-common-prefix"]) {
+      await stripArtifactSources(artifactFiles, {
+        prefixes,
+        common: flags["strip-common-prefix"] ?? false,
+      });
+    }
+
+    // A build output with only wasm modules has no artifact bundle to send.
+    if (artifactFiles.length > 0) {
+      await uploadSourcemaps({
+        org,
+        project,
+        release,
+        dist: flags.dist,
+        files: artifactFiles,
+        wait,
+        maxWaitMs,
+      });
+    }
+
+    const wasm = await uploadWasmModules({
+      modules: wasmModules,
       org,
       project,
-      release: flags.release,
-      dist: flags.dist,
-      files: artifactFiles,
+      rewrite: !flags["no-rewrite"],
+      wait,
+      maxWaitMs,
     });
 
     // Count actually-uploaded pairs (one minified_source entry per pair).
@@ -487,9 +572,25 @@ export const uploadCommand = buildCommand({
     yield new CommandOutput({
       org,
       project,
-      release: flags.release,
+      release,
       dist: flags.dist,
       filesUploaded,
+      wasmModulesUploaded: wasm.modulesUploaded,
     });
+
+    const problems = [
+      ...wasm.skipped.map((m) => `${m.path} was not uploaded: ${m.reason}`),
+      ...wasm.failures.map(
+        (r) => `${r.name}: ${r.state}${r.detail ? ` (${r.detail})` : ""}`,
+      ),
+    ];
+    if (problems.length > 0) {
+      // A module that isn't uploaded can't be symbolicated, so CI must notice.
+      this.process.exitCode = 1;
+      return {
+        hint: `WebAssembly upload incomplete: ${problems.join("; ")}`,
+      };
+    }
+    return;
   },
 });

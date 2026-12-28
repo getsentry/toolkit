@@ -9,7 +9,6 @@ import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  readFileSync,
   realpathSync,
   renameSync,
   unlinkSync,
@@ -18,7 +17,7 @@ import {
 import { chmod, copyFile, mkdir, realpath, unlink } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { compare as semverCompare } from "semver";
-import { getUserAgent } from "./constants.js";
+import { getUserAgent, NODE_MODULES_DIRNAME } from "./constants.js";
 import {
   buildTlsErrorDetail,
   customFetch,
@@ -30,7 +29,12 @@ import {
   UpgradeTransportError,
 } from "./errors.js";
 import { logger } from "./logger.js";
-import { isProcessRunning } from "./process-utils.js";
+import {
+  createLockFile,
+  isLockHolderRunning,
+  readLockPid,
+  removeLockFile,
+} from "./pid-lock.js";
 /** Known directories where the curl installer may place the binary */
 export const KNOWN_CURL_DIRS = [".local/bin", "bin", ".sentry/bin"];
 
@@ -123,6 +127,54 @@ export function isHomebrewInstall(): boolean {
 }
 
 /**
+ * npm packages that install the CLI (see `.craft.yml`): `sentry`, and
+ * `@sentry/cli`, which v3 used.
+ */
+type NpmPackageName = "sentry" | "@sentry/cli";
+
+/**
+ * The npm package that a global package-manager install runs from, read from
+ * the script path (`.../node_modules/@sentry/cli/dist/bin.cjs`). Upgrades and
+ * uninstalls must name that package: `sentry` and `@sentry/cli` both install
+ * the `sentry` command, so installing one over the other fails.
+ */
+export function getNpmPackageName(
+  scriptPath = process.argv[1] ?? "",
+): NpmPackageName {
+  const segments = scriptPath.split(/[\\/]/);
+  const packageIndex = segments.lastIndexOf(NODE_MODULES_DIRNAME) + 1;
+  return packageIndex > 0 &&
+    segments[packageIndex] === "@sentry" &&
+    segments[packageIndex + 1] === "cli"
+    ? "@sentry/cli"
+    : "sentry";
+}
+
+/**
+ * The command that removes a package-manager install of the CLI, or
+ * undefined when `method` is not a package manager.
+ */
+export function getPackageManagerUninstallCommand(
+  method: string,
+): string | undefined {
+  const packageName = getNpmPackageName();
+  switch (method) {
+    case "npm":
+      return `npm uninstall -g ${packageName}`;
+    case "pnpm":
+      return `pnpm remove -g ${packageName}`;
+    case "bun":
+      return `bun remove -g ${packageName}`;
+    case "yarn":
+      return `yarn global remove ${packageName}`;
+    case "brew":
+      return "brew uninstall getsentry/tools/sentry";
+    default:
+      return;
+  }
+}
+
+/**
  * How the CLI was installed. Determines the upgrade strategy.
  *
  * Defined here (alongside other installation constants like
@@ -149,22 +201,12 @@ export type UpgradeSource = {
   readonly tagPrefix: string;
 };
 
-/** Ordered CLI release sources. The resolver falls through only on HTTP 404. */
-export const UPGRADE_SOURCES = [
-  {
-    githubRepo: "getsentry/toolkit",
-    ghcrRepo: "getsentry/toolkit",
-    tagPrefix: "cli@",
-  },
-  {
-    githubRepo: "getsentry/cli",
-    ghcrRepo: "getsentry/cli",
-    tagPrefix: "",
-  },
-] as const satisfies readonly [UpgradeSource, ...UpgradeSource[]];
-
-/** The first source used by direct helper calls that do not resolve a source. */
-export const PRIMARY_UPGRADE_SOURCE = UPGRADE_SOURCES[0];
+/** The repository pair that hosts CLI releases (tags `cli@<version>`). */
+export const UPGRADE_SOURCE = {
+  githubRepo: "getsentry/toolkit",
+  ghcrRepo: "getsentry/toolkit",
+  tagPrefix: "cli@",
+} as const satisfies UpgradeSource;
 
 /** Valid methods that can be specified via --method flag */
 export const INSTALLATION_METHODS: readonly InstallationMethod[] = [
@@ -265,7 +307,7 @@ export function getPlatformBinaryName(): string {
  */
 export function getBinaryDownloadUrl(
   version: string,
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): string {
   const tag = `${source.tagPrefix}${version}`;
   return `https://github.com/${source.githubRepo}/releases/download/${tag}/${getPlatformBinaryName()}`;
@@ -273,7 +315,7 @@ export function getBinaryDownloadUrl(
 
 /** Build the GitHub API base URL for a release source. */
 export function getGitHubReleasesUrl(
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): string {
   return `https://api.github.com/repos/${source.githubRepo}/releases`;
 }
@@ -281,7 +323,7 @@ export function getGitHubReleasesUrl(
 /** Build the GitHub API URL for one source-specific release tag. */
 export function getGitHubReleaseByTagUrl(
   version: string,
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): string {
   const tag = `${source.tagPrefix}${version}`;
   return `${getGitHubReleasesUrl(source)}/tags/${encodeURIComponent(tag)}`;
@@ -289,103 +331,48 @@ export function getGitHubReleaseByTagUrl(
 
 /** Build the GitHub API URL used to discover a source's latest CLI release. */
 export function getGitHubLatestReleaseUrl(
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): string {
-  return source.tagPrefix
-    ? `${getGitHubReleasesUrl(source)}?per_page=100`
-    : `${getGitHubReleasesUrl(source)}/latest`;
+  return `${getGitHubReleasesUrl(source)}?per_page=100`;
 }
 
-/** Build the GitHub API URL used to verify that a source repository exists. */
-export function getGitHubRepositoryUrl(
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
-): string {
-  return `https://api.github.com/repos/${source.githubRepo}`;
-}
-
-/** GitHub API base URL for the primary release source. */
+/** GitHub API base URL for CLI releases. */
 export const GITHUB_RELEASES_URL = getGitHubReleasesUrl();
 
-/** Result of selecting one source for an upgrade operation. */
-export type ResolvedUpgradeSource = {
-  /** The selected release source. */
-  readonly source: UpgradeSource;
-  /** The successful response from the source probe. */
-  readonly response: Response;
-};
-
-/** All configured upgrade sources returned an HTTP 404 response. */
-export class UpgradeSourceNotFoundError extends UpgradeError {
+/** A CLI release lookup returned HTTP 404. */
+export class UpgradeReleaseNotFoundError extends UpgradeError {
   constructor() {
-    super(
-      "network_error",
-      "No CLI upgrade source was found: every source returned HTTP 404",
-    );
-    this.name = "UpgradeSourceNotFoundError";
-  }
-}
-
-/** Configuration for selecting the first available upgrade source. */
-export type ResolveUpgradeSourceOptions = {
-  /** Build the source-specific URL whose response proves source availability. */
-  readonly getProbeUrl: (source: UpgradeSource) => string;
-  /** Fetch implementation used for the probe. Defaults to the CLI CA-aware fetch. */
-  readonly fetch?: typeof fetch;
-  /** Optional cancellation signal shared by every source probe. */
-  readonly signal?: AbortSignal;
-  /** Ordered sources to probe. Defaults to all configured upgrade sources. */
-  readonly sources?: readonly UpgradeSource[];
-};
-
-async function fetchUpgradeProbe(
-  source: UpgradeSource,
-  options: ResolveUpgradeSourceOptions,
-): Promise<Response> {
-  try {
-    return await (options.fetch ?? customFetch)(options.getProbeUrl(source), {
-      headers: getGitHubHeaders(),
-      signal: options.signal,
-    });
-  } catch (error) {
-    if (options.signal?.aborted) {
-      throw options.signal.reason;
-    }
-    if (error instanceof Error && error.name === "AbortError") {
-      throw error;
-    }
-    if (error instanceof Error && isTlsCertError(error)) {
-      throw new UpgradeTransportError(buildTlsErrorDetail(error));
-    }
-    throw new UpgradeTransportError(
-      `Failed to connect to GitHub: ${stringifyUnknown(error)}`,
-    );
+    super("network_error", "No CLI release was found (HTTP 404)");
+    this.name = "UpgradeReleaseNotFoundError";
   }
 }
 
 /**
- * Select the first available upgrade source.
+ * Request CLI release metadata from GitHub.
  *
- * The caller receives the successful probe response so it never repeats the
- * request. Only HTTP 404 advances to the next source. Every other HTTP or
- * network failure aborts immediately.
+ * Returns the successful response. HTTP 404 throws
+ * {@link UpgradeReleaseNotFoundError}; every other HTTP or network failure
+ * throws an {@link UpgradeError}.
  */
-export async function resolveUpgradeSource(
-  options: ResolveUpgradeSourceOptions,
-): Promise<ResolvedUpgradeSource> {
-  for (const source of options.sources ?? UPGRADE_SOURCES) {
-    const response = await fetchUpgradeProbe(source, options);
-    if (response.ok) {
-      return { source, response };
-    }
-    if (response.status !== 404) {
-      throw new UpgradeError(
-        "network_error",
-        `Failed to fetch from GitHub: HTTP ${response.status}`,
-      );
-    }
+export async function fetchUpgradeRelease(
+  url: string,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const response = await fetchWithUpgradeError(
+    url,
+    { headers: getGitHubHeaders(), ...(signal && { signal }) },
+    "GitHub",
+  );
+  if (response.status === 404) {
+    throw new UpgradeReleaseNotFoundError();
   }
-
-  throw new UpgradeSourceNotFoundError();
+  if (!response.ok) {
+    throw new UpgradeError(
+      "network_error",
+      `Failed to fetch from GitHub: HTTP ${response.status}`,
+    );
+  }
+  return response;
 }
 
 /**
@@ -472,15 +459,15 @@ export function determineInstallDir(
   homeDir: string,
   env: NodeJS.ProcessEnv,
 ): string {
-  const pathDirs = (env.PATH ?? "").split(delimiter);
+  const pathDirs = (env["PATH"] ?? "").split(delimiter);
 
   // 1. Explicit override via environment variable
-  if (env.SENTRY_INSTALL_DIR) {
-    return env.SENTRY_INSTALL_DIR;
+  if (env["SENTRY_INSTALL_DIR"]) {
+    return env["SENTRY_INSTALL_DIR"];
   }
 
   // 2. XDG_BIN_HOME override — honored only when absolute, per the XDG spec
-  const xdgBinHome = env.XDG_BIN_HOME;
+  const xdgBinHome = env["XDG_BIN_HOME"];
   if (xdgBinHome && isAbsolute(xdgBinHome)) {
     return xdgBinHome;
   }
@@ -642,74 +629,33 @@ export function acquireLock(lockPath: string): void {
   // SENTRY_INSTALL_DIR). Without this, writeFileSync crashes with
   // `ENOENT ... open '.../sentry.lock'` (CLI-1E1, CLI-1RV).
   //
-  // Kept OUTSIDE the try/catch below so mkdir failures (EEXIST when the parent
+  // Kept OUTSIDE the lock loop below so mkdir failures (EEXIST when the parent
   // path is a regular file, ENOTDIR, EACCES) propagate directly as the genuine
-  // errors they are. If mkdir ran inside the try, its EEXIST would be routed
-  // into handleExistingLock and re-interpreted as a lock-contention case —
-  // surfacing a misleading ENOTDIR (from reading the lock under a non-dir)
-  // instead of the real EEXIST.
+  // errors they are. If mkdir's EEXIST reached the loop, it would be
+  // re-interpreted as a lock-contention case — surfacing a misleading ENOTDIR
+  // (from reading the lock under a non-dir) instead of the real EEXIST.
   mkdirSync(dirname(lockPath), { recursive: true, mode: 0o755 });
 
-  try {
-    // Try atomic exclusive creation — fails if file exists
-    writeFileSync(lockPath, String(process.pid), { flag: "wx" });
-  } catch (error) {
-    // If error is not "file exists", re-throw
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-      throw error;
+  // A dead holder's lock, or one with no PID, is stale: remove it and try
+  // again. Another process can win the next create, so this loops.
+  while (!createLockFile(lockPath, String(process.pid))) {
+    const existingPid = readLockPid(lockPath);
+    if (isLockHolderRunning(existingPid)) {
+      // If the lock holder is our parent process (upgrade command spawned
+      // setup --install), take over the lock instead of failing. This allows
+      // the download→install pipeline to stay locked against concurrent upgrades
+      // while handing off from parent to child.
+      if (existingPid === process.ppid) {
+        writeFileSync(lockPath, String(process.pid));
+        return;
+      }
+      throw new UpgradeError(
+        "execution_failed",
+        "Another upgrade is already in progress",
+      );
     }
-    // File exists — check if it's a stale lock
-    handleExistingLock(lockPath);
+    removeLockFile(lockPath);
   }
-}
-
-/**
- * Handle an existing lock file by checking if it's stale.
- * If stale, removes it and retries acquisition. If active, throws.
- */
-function handleExistingLock(lockPath: string): void {
-  let content: string;
-  try {
-    content = readFileSync(lockPath, "utf-8").trim();
-  } catch (error) {
-    // Only retry if file disappeared (ENOENT) — race condition with another process
-    // For other errors (EACCES, etc.), re-throw to avoid infinite recursion
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      acquireLock(lockPath);
-      return;
-    }
-    throw error;
-  }
-
-  const existingPid = Number.parseInt(content, 10);
-
-  if (!Number.isNaN(existingPid) && isProcessRunning(existingPid)) {
-    // If the lock holder is our parent process (upgrade command spawned
-    // setup --install), take over the lock instead of failing. This allows
-    // the download→install pipeline to stay locked against concurrent upgrades
-    // while handing off from parent to child.
-    if (existingPid === process.ppid) {
-      writeFileSync(lockPath, String(process.pid));
-      return;
-    }
-    throw new UpgradeError(
-      "execution_failed",
-      "Another upgrade is already in progress",
-    );
-  }
-
-  // Stale lock from dead process — remove and retry
-  try {
-    unlinkSync(lockPath);
-  } catch (error) {
-    // Only proceed if file already gone (ENOENT)
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      throw error;
-    }
-  }
-
-  // Retry acquisition (recursive call handles race with other processes)
-  acquireLock(lockPath);
 }
 
 /**

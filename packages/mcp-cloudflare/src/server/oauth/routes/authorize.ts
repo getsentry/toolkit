@@ -1,13 +1,14 @@
 import {
   AuthorizationError,
   type AuthRequest,
+  CimdFetchError,
 } from "@cloudflare/workers-oauth-provider";
 import * as Sentry from "@sentry/cloudflare";
 import { logWarn } from "@sentry/mcp-core/telem/logging";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { SCOPES } from "../../../constants";
 import {
-  getRememberedSkillsForClient,
+  getRememberedAccessForClient,
   parseRedirectApproval,
   renderApprovalDialog,
 } from "../../lib/approval-dialog";
@@ -15,15 +16,19 @@ import { resolveClientFamilyFromName } from "../../lib/client-family";
 import { redirectUriHasUserInfo } from "../../lib/html-utils";
 import { isRegisteredRedirectUri } from "../../lib/redirect-uri";
 import type { Env } from "../../types";
+import { classifyClientMetadataFailure } from "../client-metadata-failure";
 import { SENTRY_AUTH_URL } from "../constants";
 import {
+  ACCESS_DENIED_DESCRIPTION,
   createAuthorizationErrorRedirect,
   createResourceValidationError,
   getAuthorizationServerIssuer,
   getUpstreamAuthorizeUrl,
+  parseIdpHint,
   promptRequestsAccountSelection,
   validateResourceParameter,
 } from "../helpers";
+import { withProviderResource } from "../resource";
 import { parseResourceMcpConstraints } from "../resource-scope";
 import { type OAuthState, signState } from "../state";
 import {
@@ -32,20 +37,27 @@ import {
 } from "../telemetry";
 
 /**
- * Extended AuthRequest that includes skills and resource parameter
+ * Extended AuthRequest that includes access and resource parameter
  */
-interface AuthRequestWithSkills extends AuthRequest {
-  skills?: unknown;
+interface AuthRequestWithAccess extends AuthRequest {
+  access?: unknown;
   resource?: string;
 }
+
+// Long enough to sign in, sign up for Sentry, and approve consent on Sentry.
+const UPSTREAM_STATE_TTL_MS = 30 * 60 * 1000;
 
 async function redirectToUpstream(
   env: Env,
   request: Request,
-  oauthReqInfo: AuthRequest | AuthRequestWithSkills,
+  // Only serialized into the upstream state when no override is given.
+  oauthReqInfo: object,
   headers: HeadersInit = {},
   stateOverride?: string,
-  forcePrompt = false,
+  {
+    forcePrompt = false,
+    idpHint,
+  }: { forcePrompt?: boolean; idpHint?: string | undefined } = {},
 ) {
   const responseHeaders = new Headers(headers);
   responseHeaders.set(
@@ -60,6 +72,7 @@ async function redirectToUpstream(
       redirect_uri: new URL("/oauth/callback", request.url).href,
       state: stateOverride ?? btoa(JSON.stringify(oauthReqInfo)),
       force_prompt: forcePrompt,
+      idp_hint: idpHint,
     }),
   );
 
@@ -67,6 +80,54 @@ async function redirectToUpstream(
     status: 302,
     headers: responseHeaders,
   });
+}
+
+function getUrlHost(value: string): string | undefined {
+  try {
+    return new URL(value).host;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Renders a failure to resolve a CIMD client's metadata document locally.
+ * Without client metadata the redirect URI cannot be validated, so the error
+ * is never relayed to the client (CIMD draft §6.1). Returns undefined for
+ * unclassified failures so they keep reaching Sentry.
+ */
+function createClientMetadataFailureResponse(
+  c: Context<{ Bindings: Env }>,
+  error: unknown,
+): Response | undefined {
+  if (!(error instanceof CimdFetchError)) {
+    return undefined;
+  }
+  const failure = classifyClientMetadataFailure(error);
+  if (!failure) {
+    return undefined;
+  }
+
+  logWarn("OAuth client metadata could not be resolved", {
+    loggerScope: ["cloudflare", "oauth", "authorize"],
+    extra: {
+      clientIdHost: getUrlHost(error.metadataUrl),
+      failureClass: failure.failureClass,
+      failureReason: failure.reason,
+      metadataStatus: failure.status,
+    },
+  });
+
+  if (failure.failureClass === "transient") {
+    return c.text(
+      "Client metadata is temporarily unavailable. Try again later.",
+      503,
+    );
+  }
+  return c.text(
+    "Invalid client_id: client metadata could not be retrieved or is invalid",
+    400,
+  );
 }
 
 // Export Hono app for /authorize endpoints
@@ -79,7 +140,11 @@ export default new Hono<{ Bindings: Env }>()
   .get("/", async (c) => {
     let oauthReqInfo: AuthRequest;
     try {
-      oauthReqInfo = await c.env.OAUTH_PROVIDER.parseAuthRequest(c.req.raw);
+      // The provider binds every grant to one resource; the original
+      // `resource`, which carries the org/project scope, is read below.
+      oauthReqInfo = await c.env.OAUTH_PROVIDER.parseAuthRequest(
+        await withProviderResource(c.req.raw),
+      );
     } catch (err) {
       // workers-oauth-provider >= 0.10.0 throws AuthorizationError for
       // expected authorization-request validation failures (missing
@@ -137,6 +202,10 @@ export default new Hono<{ Bindings: Env }>()
 
         return c.text(errorMessage, 400);
       }
+      const clientMetadataFailure = createClientMetadataFailureResponse(c, err);
+      if (clientMetadataFailure) {
+        return clientMetadataFailure;
+      }
       // Re-throw other errors to be captured by Sentry
       throw err;
     }
@@ -180,7 +249,7 @@ export default new Hono<{ Bindings: Env }>()
       if (oauthReqInfo.redirectUri) {
         return createResourceValidationError(
           oauthReqInfo.redirectUri,
-          oauthReqInfo.state ?? undefined,
+          oauthReqInfo.state,
           c.req.url,
         );
       }
@@ -189,10 +258,10 @@ export default new Hono<{ Bindings: Env }>()
     }
 
     const { resource: _resource, ...oauthReqInfoWithoutResource } =
-      oauthReqInfo as AuthRequestWithSkills;
+      oauthReqInfo as AuthRequestWithAccess;
 
     // Preserve resource in state (library's AuthRequest doesn't include it)
-    const oauthReqInfoWithResource: AuthRequestWithSkills = {
+    const oauthReqInfoWithResource: AuthRequestWithAccess = {
       ...oauthReqInfoWithoutResource,
       ...(resourceParam ? { resource: resourceParam } : {}),
     };
@@ -216,7 +285,7 @@ export default new Hono<{ Bindings: Env }>()
     // }
 
     const client = await c.env.OAUTH_PROVIDER.lookupClient(clientId);
-    const defaultSkills = await getRememberedSkillsForClient(
+    const defaultAccess = await getRememberedAccessForClient(
       c.req.raw.headers.get("Cookie"),
       clientId,
       c.env.COOKIE_SECRET,
@@ -235,9 +304,10 @@ export default new Hono<{ Bindings: Env }>()
         forcePrompt: promptRequestsAccountSelection(
           requestUrl.searchParams.get("prompt"),
         ),
+        idpHint: parseIdpHint(requestUrl.searchParams.getAll("idp_hint")),
       },
       cookieSecret: c.env.COOKIE_SECRET,
-      defaultSkills,
+      defaultAccess,
     });
 
     const registrationMethodTelemetry =
@@ -264,7 +334,7 @@ export default new Hono<{ Bindings: Env }>()
    */
   .post("/", async (c) => {
     // Validates form submission and extracts state. Approve also sets cookies
-    // so the next consent prompt can remember this client and its skills.
+    // so the next consent prompt can remember this client and its access.
     let result: Awaited<ReturnType<typeof parseRedirectApproval>>;
     try {
       result = await parseRedirectApproval(c.req.raw, c.env.COOKIE_SECRET);
@@ -276,26 +346,22 @@ export default new Hono<{ Bindings: Env }>()
       return c.text("Invalid request", 400);
     }
 
-    const { state, headers, skills, decision } = result;
+    const { state, headers, access, decision } = result;
 
-    if (!state.oauthReqInfo) {
-      return c.text("Invalid request", 400);
-    }
-
-    // Store the selected skills in the OAuth request info
+    // Store the selected access in the OAuth request info
     // This will be passed through to the callback via the state parameter
-    const oauthReqWithSkills = {
+    const oauthReqWithAccess = {
       ...state.oauthReqInfo,
-      skills,
+      access,
     };
 
     // Reject redirect URIs with userinfo components
-    if (redirectUriHasUserInfo(oauthReqWithSkills.redirectUri)) {
+    if (redirectUriHasUserInfo(oauthReqWithAccess.redirectUri)) {
       logWarn("Rejected redirect URI with userinfo component", {
         loggerScope: ["cloudflare", "oauth", "authorize"],
         extra: {
-          clientId: oauthReqWithSkills.clientId,
-          redirectUri: oauthReqWithSkills.redirectUri,
+          clientId: oauthReqWithAccess.clientId,
+          redirectUri: oauthReqWithAccess.redirectUri,
         },
       });
       return c.text("Invalid redirect URI", 400);
@@ -305,18 +371,18 @@ export default new Hono<{ Bindings: Env }>()
     let client = null;
     try {
       client = await c.env.OAUTH_PROVIDER.lookupClient(
-        oauthReqWithSkills.clientId,
+        oauthReqWithAccess.clientId,
       );
       const uriIsAllowed = isRegisteredRedirectUri(
-        oauthReqWithSkills.redirectUri,
+        oauthReqWithAccess.redirectUri,
         client?.redirectUris,
       );
       if (!uriIsAllowed) {
         logWarn("Redirect URI not registered for client", {
           loggerScope: ["cloudflare", "oauth", "authorize"],
           extra: {
-            clientId: oauthReqWithSkills.clientId,
-            redirectUri: oauthReqWithSkills.redirectUri,
+            clientId: oauthReqWithAccess.clientId,
+            redirectUri: oauthReqWithAccess.redirectUri,
             registeredUris: client?.redirectUris,
             clientName: client?.clientName,
           },
@@ -333,16 +399,16 @@ export default new Hono<{ Bindings: Env }>()
 
     if (decision === "deny") {
       return createAuthorizationErrorRedirect(
-        oauthReqWithSkills.redirectUri,
+        oauthReqWithAccess.redirectUri,
         "access_denied",
-        "The user denied the authorization request",
-        oauthReqWithSkills.state ?? undefined,
+        ACCESS_DENIED_DESCRIPTION,
+        oauthReqWithAccess.state,
         getAuthorizationServerIssuer(c.req.url),
       );
     }
 
     // Validate resource parameter (RFC 8707)
-    const resourceFromState = oauthReqWithSkills.resource;
+    const resourceFromState = oauthReqWithAccess.resource;
     if (
       resourceFromState !== undefined &&
       !validateResourceParameter(resourceFromState, c.req.url)
@@ -351,28 +417,27 @@ export default new Hono<{ Bindings: Env }>()
         loggerScope: ["cloudflare", "oauth", "authorize"],
         extra: {
           resource: resourceFromState,
-          clientId: oauthReqWithSkills.clientId,
+          clientId: oauthReqWithAccess.clientId,
         },
       });
 
       return createResourceValidationError(
-        oauthReqWithSkills.redirectUri,
-        oauthReqWithSkills.state,
+        oauthReqWithAccess.redirectUri,
+        oauthReqWithAccess.state,
         c.req.url,
       );
     }
 
-    // Build signed state for redirect to Sentry (10 minute validity)
     const now = Date.now();
     const payload: OAuthState = {
-      req: oauthReqWithSkills,
+      req: oauthReqWithAccess,
       iat: now,
-      exp: now + 10 * 60 * 1000,
+      exp: now + UPSTREAM_STATE_TTL_MS,
     };
     const signedState = await signState(payload, c.env.COOKIE_SECRET);
 
     const registrationMethodTelemetry = getClientRegistrationMethodTelemetry(
-      oauthReqWithSkills.clientId,
+      oauthReqWithAccess.clientId,
     );
     Sentry.getActiveSpan()?.setAttribute(
       CLIENT_REGISTRATION_METHOD_ATTRIBUTE,
@@ -388,9 +453,14 @@ export default new Hono<{ Bindings: Env }>()
     return await redirectToUpstream(
       c.env,
       c.req.raw,
-      oauthReqWithSkills,
+      oauthReqWithAccess,
       headers,
       signedState,
-      state.forcePrompt === true,
+      {
+        // A hinted sign-in always ends on Sentry's consent screen, so the
+        // user sees which account and org they are connecting.
+        forcePrompt: state.forcePrompt === true || state.idpHint !== undefined,
+        idpHint: state.idpHint,
+      },
     );
   });

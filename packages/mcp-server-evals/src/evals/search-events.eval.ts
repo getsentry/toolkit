@@ -2,7 +2,8 @@ import { describeEval } from "vitest-evals/legacy";
 import { FIXTURES, NoOpTaskRunner, ToolPredictionScorer } from "./utils";
 
 // Note: This eval requires OPENROUTER_API_KEY to be set in the environment
-// The dataset search tools (search_errors, search_traces, search_logs, ...) use the AI SDK to translate natural language queries
+// The dataset search tools (search_errors, search_traces, search_logs, ...) run
+// the query as written, so the caller writes Sentry search syntax
 describeEval("search-events", {
   data: async () => {
     return [
@@ -18,7 +19,8 @@ describeEval("search-events", {
             name: "search_errors",
             arguments: {
               organizationSlug: FIXTURES.organizationSlug,
-              query: "database timeouts from the last week",
+              query: "message:*timeout* message:*database*",
+              period: "7d",
             },
           },
         ],
@@ -35,7 +37,7 @@ describeEval("search-events", {
             name: "search_traces",
             arguments: {
               organizationSlug: FIXTURES.organizationSlug,
-              query: "slow API calls taking over 5 seconds",
+              query: "span.op:http.client span.duration:>5s",
             },
           },
         ],
@@ -52,7 +54,8 @@ describeEval("search-events", {
             name: "search_logs",
             arguments: {
               organizationSlug: FIXTURES.organizationSlug,
-              query: "error logs from the last hour",
+              query: "severity:error",
+              period: "1h",
             },
           },
         ],
@@ -70,7 +73,7 @@ describeEval("search-events", {
             arguments: {
               organizationSlug: FIXTURES.organizationSlug,
               projectSlug: FIXTURES.projectSlug,
-              query: "authentication errors",
+              query: "message:*auth*",
             },
           },
         ],
@@ -91,7 +94,7 @@ describeEval("search-events", {
             name: "search_errors",
             arguments: {
               organizationSlug: FIXTURES.organizationSlug,
-              query: "errors affecting user.id:12345",
+              query: "user.id:12345",
             },
           },
         ],

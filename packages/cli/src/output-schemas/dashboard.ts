@@ -31,7 +31,7 @@ export { DashboardRevisionSchema } from "../types/dashboard.js";
 /** Schema for dashboard list items (lightweight, from GET /dashboards/) */
 export const DashboardListItemSchema = looseObject({
   id: string(),
-  title: string(),
+  title: optional(string()),
   dateCreated: optional(string()),
   createdBy: optional(
     object({
@@ -62,9 +62,44 @@ export const DashboardViewOutputSchema = object({
   environment: optional(
     pipe(array(string()), description("Environment filter")),
   ),
+  projects: optional(
+    pipe(
+      array(number()),
+      description("Project IDs of the saved filter; [-1] means all projects"),
+    ),
+  ),
+  filters: optional(
+    pipe(
+      object({
+        releases: pipe(array(string()), description("Release filter")),
+        releaseIds: pipe(array(string()), description("Release ID filter")),
+        globalFilters: pipe(
+          array(
+            object({
+              dataset: pipe(
+                nullable(string()),
+                description("Dataset (`widgetType`) the filter applies to"),
+              ),
+              tagKey: pipe(
+                nullable(string()),
+                description("Tag or attribute being filtered"),
+              ),
+              value: pipe(
+                nullable(string()),
+                description("Search condition, such as browser.name:[Chrome]"),
+              ),
+            }),
+          ),
+          description("Filters that apply to widgets of one dataset"),
+        ),
+      }),
+      description("Saved filters, applied to the widgets' data"),
+    ),
+  ),
   widgets: pipe(
     array(
       object({
+        id: optional(pipe(string(), description("Widget ID"))),
         title: pipe(string(), description("Widget title")),
         displayType: pipe(nullable(string()), description("Display type")),
         widgetType: optional(pipe(string(), description("Dataset"))),
@@ -72,11 +107,47 @@ export const DashboardViewOutputSchema = object({
           pipe(string(), description("Markdown content of a text widget")),
         ),
         layout: optional(DashboardWidgetLayoutSchema),
+        interval: optional(
+          pipe(string(), description("Saved series interval, such as 5m")),
+        ),
+        limit: optional(
+          pipe(
+            nullable(number()),
+            description("Saved maximum number of series or rows"),
+          ),
+        ),
         queries: optional(array(DashboardWidgetQuerySchema)),
         data: WidgetDataResultSchema,
       }),
     ),
     description("Widgets with their query results"),
+  ),
+  droppedData: optional(
+    pipe(
+      array(
+        object({
+          dataset: pipe(
+            string(),
+            description("Dataset, as `event analytics --dataset` names it"),
+          ),
+          totalDropped: pipe(
+            number(),
+            description("Events Sentry dropped unintentionally"),
+          ),
+          share: pipe(
+            number(),
+            description("Dropped share of accepted plus dropped, from 0 to 1"),
+          ),
+          dominantReasons: pipe(
+            array(string()),
+            description("Up to three drop reasons, highest volume first"),
+          ),
+        }),
+      ),
+      description(
+        "Datasets of the time-series widgets where Sentry dropped at least 5% of events unintentionally (quota, rate limits, abuse) over the dashboard's projects, environments, and period; omitted when none",
+      ),
+    ),
   ),
 });
 

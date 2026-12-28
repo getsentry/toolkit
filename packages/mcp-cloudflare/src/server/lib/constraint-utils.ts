@@ -29,6 +29,12 @@ type NullableProjectCapabilities = Exclude<
  */
 export type CachedConstraints = {
   regionUrl: string | null;
+  /**
+   * The project's slug as Sentry returned it, so a numeric project ID in the
+   * URL becomes the slug tools compare against. Null or absent for org-only
+   * entries, a project verification timeout, and entries written before it.
+   */
+  projectSlug?: string | null;
   /** Null for org-only entries or a project verification timeout. */
   projectCapabilities: NullableProjectCapabilities;
   cachedAt: number;
@@ -126,7 +132,14 @@ export async function verifyConstraintsAccess(
       ok: true;
       constraints: Constraints;
     }
-  | { ok: false; status?: number; message: string; eventId?: string }
+  | {
+      ok: false;
+      // Forwarded from ApiError.status and logIssue(), which may be
+      // undefined; callers treat that as absent.
+      status?: number | undefined;
+      message: string;
+      eventId?: string | undefined;
+    }
 > {
   if (!organizationSlug) {
     // No constraints specified, nothing to verify
@@ -168,7 +181,7 @@ export async function verifyConstraintsAccess(
         ok: true,
         constraints: {
           organizationSlug,
-          projectSlug: projectSlug || null,
+          projectSlug: cached.projectSlug ?? (projectSlug || null),
           regionUrl: cached.regionUrl,
           projectCapabilities: cached.projectCapabilities,
         },
@@ -181,7 +194,7 @@ export async function verifyConstraintsAccess(
 
   const { organization, regionUrl, project } = await lookupConstraints(
     api,
-    { organizationSlug, projectSlug },
+    { organizationSlug, projectSlug: projectSlug ?? null },
     {
       // The region URL's host as given; an invalid URL fails as a 502.
       projectHost: (regionUrl) =>
@@ -215,7 +228,11 @@ export async function verifyConstraintsAccess(
 
   // Verify project access if specified
   let projectCapabilities: NullableProjectCapabilities = null;
+  // The URL may name the project by numeric ID. Tools compare the constraint
+  // with each resource's `project.slug`, so carry the slug Sentry returned.
+  let verifiedProjectSlug: string | null = null;
   if (project?.status === "ok") {
+    verifiedProjectSlug = project.value.slug;
     // Extract capability flags from project response
     // If fields are missing, === true comparison safely defaults to false
     projectCapabilities = {
@@ -266,6 +283,7 @@ export async function verifyConstraintsAccess(
         isProjectTimeout ? `timeout:${cacheKey}` : cacheKey,
         {
           regionUrl: regionUrl || null,
+          projectSlug: verifiedProjectSlug,
           projectCapabilities,
           cachedAt: Date.now(),
         },
@@ -280,7 +298,7 @@ export async function verifyConstraintsAccess(
     ok: true,
     constraints: {
       organizationSlug,
-      projectSlug: projectSlug || null,
+      projectSlug: verifiedProjectSlug ?? (projectSlug || null),
       regionUrl: regionUrl || null,
       projectCapabilities,
     },

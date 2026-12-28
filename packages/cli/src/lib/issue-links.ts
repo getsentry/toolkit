@@ -4,6 +4,7 @@
  */
 
 import { API_BASE_PATH } from "@sentry/api/client";
+import type { IssueLinkOutput } from "../output-schemas/issue.js";
 import {
   type AppIssueLink,
   findAppIssueLink,
@@ -33,45 +34,21 @@ export type ExternalIssueLinkOptions = {
   /** Numeric Sentry issue ID. */
   issueId: string;
   /** Project context required by some Sentry App searches. */
-  projectId?: string;
+  projectId?: string | undefined;
   /** URL of an existing external issue. */
   url: string;
   /** Native integration ID, when multiple installations match. */
-  integrationId?: string;
+  integrationId?: string | undefined;
   /** Sentry App slug; Linear URLs select the Linear app automatically. */
-  appSlug?: string;
+  appSlug?: string | undefined;
   /** Additional fields required by a Sentry App's link form. */
-  fields?: Record<string, string>;
+  fields?: Record<string, string> | undefined;
   /** Inspect the operation without submitting a mutation. */
   dryRun?: boolean;
 };
 
 /** Result shared by human and JSON output for external issue mutations. */
-export type ExternalIssueLinkResult = {
-  /** Organization containing the Sentry issue. */
-  org: string;
-  /** Numeric Sentry issue ID. */
-  issueId: string;
-  /** Requested operation. */
-  action: "link" | "unlink";
-  /** Whether the external issue remains linked after the operation. */
-  linked: boolean;
-  /** Whether this invocation changed an association. */
-  changed: boolean;
-  /** True when no mutation was submitted. */
-  dryRun?: boolean;
-  /** Canonical external issue identity when available. */
-  externalIssue: {
-    /** Sentry's internal external-issue record ID, not the tracker key. */
-    id?: string;
-    /** Tracker key or display name. */
-    identifier?: string;
-    /** External issue URL. */
-    url: string;
-    /** Native provider key or Sentry App slug. */
-    provider?: string;
-  };
-};
+export type ExternalIssueLinkResult = IssueLinkOutput;
 
 type ExternalIssueRef = ExternalIssueLinkResult["externalIssue"];
 

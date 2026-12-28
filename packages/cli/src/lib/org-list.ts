@@ -53,6 +53,7 @@ import {
   resolveCursor,
 } from "./db/pagination.js";
 import {
+  ApiError,
   type AuthGuardSuccess,
   ResolutionError,
   ValidationError,
@@ -101,15 +102,15 @@ export type ListResult<T> = {
   /** Whether a previous page exists (for bidirectional hint generation) */
   hasPrev?: boolean;
   /** Cursor for fetching the next page (only in paginated modes) */
-  nextCursor?: string | null;
+  nextCursor?: string | null | undefined;
   /** Human-readable hint lines (tips, warnings, notes). Suppressed in JSON mode. */
-  hint?: string;
+  hint?: string | undefined;
   /** Header/title text shown above the table in human mode */
-  header?: string;
+  header?: string | undefined;
   /** Fetch errors from partial failures (included in JSON output as `errors` key) */
-  errors?: unknown[];
+  errors?: unknown[] | undefined;
   /** Extra metadata to include in the JSON envelope */
-  jsonExtra?: Record<string, unknown>;
+  jsonExtra?: Record<string, unknown> | undefined;
 };
 
 /**
@@ -140,8 +141,17 @@ export type ListJson<T> = ListEnvelope<T> | Partial<T>[];
  * Field filtering is applied per-element inside `data`, not to the wrapper.
  *
  * This is the canonical implementation used by all list commands — callers
- * should not duplicate this logic.
+ * should not duplicate this logic. A result that always sets `hasMore` is
+ * typed as the envelope.
  */
+export function jsonTransformListResult<T>(
+  result: ListResult<T> & { hasMore: boolean },
+  fields?: string[],
+): ListEnvelope<T>;
+export function jsonTransformListResult<T>(
+  result: ListResult<T>,
+  fields?: string[],
+): ListJson<T>;
 export function jsonTransformListResult<T>(
   result: ListResult<T>,
   fields?: string[],
@@ -231,9 +241,9 @@ export function distributeFetchBudget(
 /** Cursor metadata required by the shared multi-group fetcher. */
 export type ListFetchPage = {
   /** Whether the group has additional items. */
-  hasMore?: boolean;
+  hasMore?: boolean | undefined;
   /** Server cursor, absent when the group is exhausted. */
-  nextCursor?: string;
+  nextCursor?: string | undefined;
 };
 
 /** A group's item budget and optional position within that group's results. */
@@ -241,7 +251,7 @@ export type GroupFetchOptions = {
   /** Maximum items to fetch for this group. */
   limit: number;
   /** Resume cursor; undefined starts at the group's first page. */
-  startCursor?: string;
+  startCursor?: string | undefined;
 };
 
 /** Domain adapters for fetching pages within one global item budget. */
@@ -452,7 +462,11 @@ export type OrgListConfig<
    */
   listPaginated: (
     orgSlug: string,
-    opts: { cursor?: string; perPage: number; query?: string },
+    opts: {
+      cursor?: string | undefined;
+      perPage: number;
+      query?: string | undefined;
+    },
   ) => Promise<PaginatedResponse<TEntity[]>>;
 
   /**
@@ -516,6 +530,13 @@ export type OrgListConfig<
    * can't hide a better one from a later fetch.
    */
   rankMerged?: (items: TWithOrg[]) => TWithOrg[];
+
+  /**
+   * Search and flags of this run as the user would type them after the
+   * target, such as `'1.2' --sort "users"`. The `-c next`/`-c prev` hints
+   * repeat them, and each combination keeps its own cursors.
+   */
+  hintArgs?: string | undefined;
 };
 
 /** Extract a specific variant from the {@link ParsedOrgProject} union by its `type` discriminant. */
@@ -546,13 +567,13 @@ export type HandlerContext<
    *
    * Present only when project-search mode continues to a handler.
    */
-  projectSearchResolution?: ProjectSearchTargetResolution;
+  projectSearchResolution?: ProjectSearchTargetResolution | undefined;
   /**
    * Name filter (glob or fuzzy text) from the command line, if any. Handlers
    * must apply it to the whole result set before `--limit`; the dispatcher
    * already rejects it with `--cursor`.
    */
-  filter?: string;
+  filter?: string | undefined;
 };
 
 /**
@@ -651,7 +672,7 @@ function runOrgAll<TEntity, TWithOrg>(
   org: string,
   flags: BaseListFlags,
 ): Promise<ListResult<TWithOrg>> {
-  const contextKey = buildOrgContextKey(org);
+  const contextKey = buildOrgContextKey(org, config.hintArgs);
   return handleOrgAll({
     config,
     org,
@@ -710,7 +731,8 @@ export async function handleOrgAll<TEntity, TWithOrg>(
   let hint: string | undefined;
   let header: string | undefined;
 
-  const base = `${config.commandPrefix()} ${org}/`;
+  const hintArgs = config.hintArgs ? ` ${config.hintArgs}` : "";
+  const base = `${config.commandPrefix()} ${org}/${hintArgs}`;
   const navHint = paginationHint({
     hasPrev,
     hasMore,
@@ -1007,16 +1029,18 @@ export async function handleProjectSearch<TEntity, TWithOrg>(
     flags: BaseListFlags;
     orgAllFallback?: (orgSlug: string) => Promise<ListResult<TWithOrg>>;
     /** Original user input before normalization — for clearer messages. */
-    originalSlug?: string;
+    originalSlug?: string | undefined;
     /** Organization slug to scope the search to (e.g. from "org/My Project"). */
-    org?: string;
+    org?: string | undefined;
     /** Classification supplied by the dispatcher after its target pre-check. */
-    projectSearchResolution?: ProjectSearchTargetResolution;
+    projectSearchResolution?: ProjectSearchTargetResolution | undefined;
     /**
      * Tried when no project matches: entities named like the slug, or
      * `undefined` to report the missing project as before.
      */
-    notFoundFallback?: () => Promise<ListResult<TWithOrg> | undefined>;
+    notFoundFallback?:
+      | (() => Promise<ListResult<TWithOrg> | undefined>)
+      | undefined;
   },
 ): Promise<ListResult<TWithOrg>> {
   const {
@@ -1097,6 +1121,14 @@ export async function handleProjectSearch<TEntity, TWithOrg>(
         }),
       ),
     );
+    // A 400 rejects the request itself, such as a flag or search the server
+    // can't handle, so it must not read as "none found"
+    const rejected = results.find(
+      (r) => !r.ok && r.error instanceof ApiError && r.error.status === 400,
+    );
+    if (rejected && !rejected.ok) {
+      throw rejected.error;
+    }
     allItems = results
       .filter((r): r is AuthGuardSuccess<TWithOrg[]> => r.ok)
       .flatMap((r) => r.value);
@@ -1402,7 +1434,7 @@ function buildDefaultHandlers<TEntity, TWithOrg>(
       if (filtered) {
         return handleOrgAllFiltered(config, ctx.parsed.org, ctx.flags);
       }
-      const contextKey = buildOrgContextKey(ctx.parsed.org);
+      const contextKey = buildOrgContextKey(ctx.parsed.org, config.hintArgs);
       const { cursor, direction } = resolveCursor(
         ctx.flags.cursor,
         config.paginationKey,
@@ -1446,7 +1478,16 @@ export type DispatchOptions<TEntity = unknown, TWithOrg = unknown> = {
    * handlers apply it with the config's `namesOf`; overrides receive it as
    * `ctx.filter`. Rejected together with `--cursor`.
    */
-  filter?: string;
+  filter?: string | undefined;
+  /**
+   * Search for a word without a slash that names no project, for a command
+   * whose server does the search. Runs before a similarly named project is
+   * picked: `1.2` is a version, not a typo of the project `v2`. Return
+   * `undefined` when nothing matches, to go on as without it.
+   */
+  searchMissingProject?:
+    | ((word: string) => Promise<ListResult<TWithOrg> | undefined>)
+    | undefined;
 };
 
 type OrgSlugMatchResult = {
@@ -1527,7 +1568,8 @@ export async function dispatchOrgScopedList<TEntity, TWithOrg>(
   options: DispatchOptions<TEntity, TWithOrg>,
   // oxlint-disable-next-line typescript/no-explicit-any -- TWithOrg varies per command; callers narrow the return type
 ): Promise<ListResult<any>> {
-  const { config, cwd, flags, parsed, overrides } = options;
+  const { config, cwd, flags, parsed, overrides, searchMissingProject } =
+    options;
 
   let effectiveParsed: ParsedOrgProject = parsed;
   let projectSearchResolution: ProjectSearchTargetResolution | undefined;
@@ -1550,8 +1592,9 @@ export async function dispatchOrgScopedList<TEntity, TWithOrg>(
     const resolution = await resolveOrgSlugMatch(
       effectiveParsed,
       config,
-      flags.cursor === undefined ||
-        cursorAllowedModes.includes("project-search"),
+      !searchMissingProject &&
+        (flags.cursor === undefined ||
+          cursorAllowedModes.includes("project-search")),
     );
     effectiveParsed = resolution.parsed;
     projectSearchResolution = resolution.projectSearchResolution;
@@ -1572,6 +1615,20 @@ export async function dispatchOrgScopedList<TEntity, TWithOrg>(
   }
 
   effectiveParsed = await resolveOrgInParsed(effectiveParsed);
+
+  if (
+    searchMissingProject &&
+    effectiveParsed.type === "project-search" &&
+    effectiveParsed.org === undefined &&
+    !projectSearchResolution
+  ) {
+    const found = await searchMissingProject(
+      effectiveParsed.originalSlug ?? effectiveParsed.projectSlug,
+    );
+    if (found) {
+      return found;
+    }
+  }
 
   const defaults = buildDefaultHandlers(config, filter);
   const handlers: ModeHandlerMap = { ...defaults, ...overrides };

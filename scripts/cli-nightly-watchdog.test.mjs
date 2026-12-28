@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { assessNightly, nightlyTimestamp } from "./cli-nightly-watchdog.mjs";
+import {
+  assessNightly,
+  nightlyTimestamp,
+  onlyLibrariesFailed,
+  ranPublish,
+} from "./cli-nightly-watchdog.mjs";
 
 const HOUR = 60 * 60 * 1000;
 const now = Date.parse("2026-10-16T22:30:00Z");
@@ -89,6 +94,39 @@ test("flags the latest finished build failing, ignoring superseded runs", () => 
   assert.match(problems[0], /runs\/2\).*concluded `failure`/);
 });
 
+test("ignores a build that failed only in the npm libraries job", () => {
+  const problems = assessNightly({
+    now,
+    runs: [
+      run(2, "completed", "failure", "2026-10-16T21:00:00Z"),
+      run(1, "completed", "success", "2026-10-16T20:00:00Z"),
+    ],
+    nightlyVersion: `0.48.0-dev.${Date.parse("2026-10-16T20:00:00Z") / 1000}`,
+    expected: expected("2026-10-16T20:00:00Z"),
+    libraryFailures: new Set([2]),
+  });
+  assert.deepEqual(problems, []);
+});
+
+test("tells library-only failures from CLI failures", () => {
+  const job = (name, conclusion) => ({ name, conclusion });
+  assert.equal(
+    onlyLibrariesFailed([
+      job("Build npm Libraries", "failure"),
+      job("Publish Toolkit nightly to GHCR", "success"),
+    ]),
+    true,
+  );
+  assert.equal(
+    onlyLibrariesFailed([
+      job("Build npm Libraries", "failure"),
+      job("Build Binary (linux-x64)", "failure"),
+    ]),
+    false,
+  );
+  assert.equal(onlyLibrariesFailed([job("Select packages", "failure")]), false);
+});
+
 test("treats an unreadable nightly manifest as a problem once the grace period passes", () => {
   const problems = assessNightly({
     now,
@@ -100,15 +138,32 @@ test("treats an unreadable nightly manifest as a problem once the grace period p
   assert.match(problems[0], /Could not read the published nightly/);
 });
 
+test("counts only Build runs that ran the nightly publish job", () => {
+  const publish = (conclusion) => ({
+    name: "Publish Toolkit nightly to GHCR",
+    conclusion,
+  });
+  assert.equal(ranPublish([publish("success")]), true);
+  assert.equal(ranPublish([publish("failure")]), true);
+  assert.equal(ranPublish([publish("skipped")]), false);
+  assert.equal(
+    ranPublish([{ name: "Select packages", conclusion: "success" }]),
+    false,
+  );
+});
+
 test("Build jobs time out and the watchdog follows Build completions", () => {
   const build = readFileSync(
-    new URL("../.github/workflows/cli-build.yml", import.meta.url),
+    new URL("../.github/workflows/build.yml", import.meta.url),
     "utf8",
   );
   const jobs = build.split(/^jobs:\n/m)[1].split(/^ {2}(?=[a-z-]+:\n)/m);
   for (const job of jobs.filter(Boolean)) {
     assert.match(job, /^ {4}timeout-minutes: \d+$/m, job.split("\n")[0]);
   }
+  // ranPublish and onlyLibrariesFailed look these jobs up by name.
+  assert.match(build, /^ {4}name: Publish Toolkit nightly to GHCR$/m);
+  assert.match(build, /^ {4}name: Build npm Libraries$/m);
 
   const watchdog = readFileSync(
     new URL("../.github/workflows/cli-nightly-watchdog.yml", import.meta.url),

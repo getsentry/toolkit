@@ -12,6 +12,7 @@
 
 import { tableCell } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../../context.js";
+import { IssueAlertRuleSchema } from "../../../generated/output-schemas/alert.js";
 import { buildProjectAliasMap } from "../../../lib/alias.js";
 import type { IssueAlertRule } from "../../../lib/api/alerts.js";
 import { paginate } from "../../../lib/api/infrastructure.js";
@@ -29,6 +30,7 @@ import {
   encodeCompoundCursor,
   hasPreviousPage,
   resolveCursor,
+  targetCursorKey,
 } from "../../../lib/db/pagination.js";
 import {
   clearProjectAliases,
@@ -41,7 +43,10 @@ import {
   withAuthGuard,
 } from "../../../lib/errors.js";
 import { colorTag } from "../../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../../lib/formatters/output.js";
+import {
+  CommandOutput,
+  listOrArrayOf,
+} from "../../../lib/formatters/output.js";
 import { type Column, writeTable } from "../../../lib/formatters/table.js";
 import {
   buildListCommand,
@@ -56,6 +61,7 @@ import { logger } from "../../../lib/logger.js";
 import {
   dispatchOrgScopedList,
   type FetchResult as FetchResultOf,
+  type GroupFetchOptions,
   jsonTransformListResult,
   type ListCommandMeta,
   type ListResult,
@@ -65,6 +71,8 @@ import {
 import { withProgress } from "../../../lib/polling.js";
 import {
   classifyProjectSearchTarget,
+  nameFooter,
+  nameTargets,
   type ProjectSearchTargetResolution,
   type ResolvedTarget,
   resolveProjectBoundTargets,
@@ -100,7 +108,7 @@ type AlertRuleListFetchResult = {
   target: ResolvedTarget;
   rules: IssueAlertRule[];
   hasMore?: boolean;
-  nextCursor?: string;
+  nextCursor?: string | undefined;
 };
 
 /** Success/failure wrapper for per-target fetches */
@@ -116,8 +124,8 @@ type AlertRuleRow = { rule: IssueAlertRule; target: ResolvedTarget };
 type IssueAlertListResult = ListResult<IssueAlertRule> & {
   displayRows?: AlertRuleRow[];
   title?: string;
-  moreHint?: string;
-  footer?: string;
+  moreHint?: string | undefined;
+  footer?: string | undefined;
 };
 
 const issueAlertListMeta: ListCommandMeta = {
@@ -134,7 +142,7 @@ const issueAlertListMeta: ListCommandMeta = {
  */
 async function fetchRulesForTarget(
   target: ResolvedTarget,
-  options: { limit: number; startCursor?: string },
+  options: GroupFetchOptions,
 ): Promise<FetchResult> {
   const result = await withAuthGuard(async () => {
     const { data: rules, nextCursor } = await paginate(
@@ -216,7 +224,7 @@ type ResolvedTargetsOptions = {
   parsed: ParsedOrgProject;
   flags: ListFlags;
   cwd: string;
-  projectSearchResolution?: ProjectSearchTargetResolution;
+  projectSearchResolution?: ProjectSearchTargetResolution | undefined;
 };
 
 // inherent multi-target resolution, compound cursor, error handling, and display logic
@@ -238,7 +246,7 @@ async function handleResolvedTargets(
     query: flags.query,
   });
 
-  const sortedTargetKeys = targets.map((t) => `${t.org}/${t.project}`).sort();
+  const sortedTargetKeys = targets.map(targetCursorKey).sort();
   const { cursor: rawCursor, direction } = resolveCursor(
     flags.cursor,
     PAGINATION_KEY,
@@ -251,8 +259,12 @@ async function handleResolvedTargets(
 
   const activeTargets =
     exhaustedTargets.size > 0
-      ? targets.filter((t) => !exhaustedTargets.has(`${t.org}/${t.project}`))
+      ? targets.filter((t) => !exhaustedTargets.has(targetCursorKey(t)))
       : targets;
+
+  // Uncached DSN targets carry numeric IDs. The fetch uses them as is, and
+  // the slugs for display and aliases resolve alongside it.
+  const naming = nameTargets(targets);
 
   const targetCount = activeTargets.length;
   const baseMessage =
@@ -266,7 +278,7 @@ async function handleResolvedTargets(
       fetchAlertRulesWithBudget(activeTargets, {
         limit: flags.limit,
         startCursors,
-        getGroupKey: (target) => `${target.org}/${target.project}`,
+        getGroupKey: targetCursorKey,
         fetchGroup: fetchRulesForTarget,
         onProgress: (fetched) => {
           setMessage(
@@ -308,12 +320,21 @@ async function handleResolvedTargets(
     );
   }
 
+  const named = await naming;
   const isMultiProject = validResults.length > 1;
   const isSingleProject = validResults.length === 1;
-  const firstTarget = validResults[0]?.target;
+  const firstTarget = validResults[0] && named(validResults[0].target);
+  const namedFooter = nameFooter(
+    footer,
+    targets,
+    failures.map((f) => f.target),
+    named,
+  );
 
   const { entries } = isMultiProject
-    ? buildProjectAliasMap(validResults)
+    ? buildProjectAliasMap(
+        validResults.map((r) => ({ target: named(r.target) })),
+      )
     : { entries: {} as Record<string, ProjectAliasEntry> };
 
   if (isMultiProject) {
@@ -325,13 +346,11 @@ async function handleResolvedTargets(
 
   // Apply client-side name filter
   const allRows: AlertRuleRow[] = validResults.flatMap((r) =>
-    r.rules.map((rule) => ({ rule, target: r.target })),
+    r.rules.map((rule) => ({ rule, target: named(r.target) })),
   );
   const filteredRows = flags.query
     ? allRows.filter((row) =>
-        (row.rule.name ?? "")
-          .toLowerCase()
-          .includes(flags.query?.toLowerCase() ?? ""),
+        row.rule.name.toLowerCase().includes(flags.query?.toLowerCase() ?? ""),
       )
     : allRows;
 
@@ -349,7 +368,7 @@ async function handleResolvedTargets(
       if (!r.success) {
         return false;
       }
-      return `${r.data.target.org}/${r.data.target.project}` === key;
+      return targetCursorKey(r.data.target) === key;
     });
     if (result?.success) {
       return result.data.nextCursor ?? null;
@@ -399,8 +418,8 @@ async function handleResolvedTargets(
     if (moreHint) {
       parts.push(moreHint);
     }
-    if (footer) {
-      parts.push(footer);
+    if (namedFooter) {
+      parts.push(namedFooter);
     }
     return {
       items: [],
@@ -423,7 +442,7 @@ async function handleResolvedTargets(
     displayRows,
     title,
     moreHint,
-    footer,
+    footer: namedFooter,
     errors,
   };
 }
@@ -453,7 +472,7 @@ function formatIssueAlertListHuman(result: IssueAlertListResult): string {
 
   const tableRows: Row[] = rows.map(({ rule: r, target }) => ({
     id: r.id,
-    name: tableCell(r.name ?? "(untitled)"),
+    name: tableCell(r.name),
     ...(isMultiProject && {
       project: `${target.org}/${target.project}`,
     }),
@@ -490,7 +509,12 @@ function formatIssueAlertListHuman(result: IssueAlertListResult): string {
   return parts.join("").trimEnd();
 }
 
-const jsonTransformIssueAlertList = jsonTransformListResult;
+function jsonTransformIssueAlertList(
+  result: IssueAlertListResult,
+  fields?: string[],
+) {
+  return jsonTransformListResult(result, fields);
+}
 
 // Command
 
@@ -530,6 +554,7 @@ export const listCommand = buildListCommand("alert issues", {
   output: {
     human: formatIssueAlertListHuman,
     jsonTransform: jsonTransformIssueAlertList,
+    schema: listOrArrayOf(IssueAlertRuleSchema),
   },
   parameters: {
     positional: LIST_TARGET_POSITIONAL,

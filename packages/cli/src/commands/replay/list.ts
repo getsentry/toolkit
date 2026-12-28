@@ -27,7 +27,7 @@ import {
 import { toSearchQueryError } from "../../lib/errors.js";
 import { formatRelativeTime, formatTable } from "../../lib/formatters/index.js";
 import { filterFields } from "../../lib/formatters/json.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import type { Column } from "../../lib/formatters/table.js";
 import { formatDurationCompact } from "../../lib/formatters/time-utils.js";
 import {
@@ -43,6 +43,7 @@ import {
   paginationHint,
   targetPatternExplanation,
 } from "../../lib/list-command.js";
+import { logger } from "../../lib/logger.js";
 import type { ListEnvelope } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
 import {
@@ -63,7 +64,10 @@ import {
 import { REPLAY_LIST_FIELDS, type ReplayListItem } from "../../types/index.js";
 import { ReplayListItemOutputSchema } from "../../generated/output-schemas/replay.js";
 
+const log = logger.withTag("replay.list");
+
 type ListFlags = {
+  /** Deprecated: the filter now goes in `--query`, `environment:<name>`. */
   readonly environment?: readonly string[];
   readonly limit: number;
   readonly query?: string;
@@ -79,9 +83,9 @@ type ReplayListResult = {
   replays: ReplayListItem[];
   hasMore: boolean;
   hasPrev: boolean;
-  nextCursor?: string | null;
+  nextCursor?: string | null | undefined;
   org: string;
-  project?: string;
+  project?: string | undefined;
 };
 
 type ReplaySortKey = "date" | "oldest" | "duration" | "errors" | "activity";
@@ -107,8 +111,8 @@ function parseLimit(value: string): number {
  */
 export function parseSort(value: string): ReplaySortValue {
   const trimmed = value.trim();
-  const normalized = trimmed.toLowerCase() as ReplaySortKey;
-  const mapped = SORT_MAP[normalized];
+  const sortMap: Partial<Record<string, ReplaySortValue>> = SORT_MAP;
+  const mapped = sortMap[trimmed.toLowerCase()];
   if (mapped) {
     return mapped;
   }
@@ -281,7 +285,7 @@ export const listCommand = buildListCommand("replay", {
       },
       {
         description: "Filter by environments",
-        run: "replay list my-org/frontend -e production -e canary",
+        run: 'replay list my-org/frontend -q "environment:[production,canary]"',
       },
       {
         description: "Show more results",
@@ -308,7 +312,7 @@ export const listCommand = buildListCommand("replay", {
   output: {
     human: formatReplayListHuman,
     jsonTransform: jsonTransformReplayList,
-    schema: ReplayListItemOutputSchema,
+    schema: listOf(ReplayListItemOutputSchema),
   },
   parameters: {
     positional: {
@@ -335,12 +339,14 @@ export const listCommand = buildListCommand("replay", {
         brief: "Search query (Sentry replay search syntax)",
         optional: true,
       },
+      // Deprecated: --query filters by environment too.
       environment: {
         kind: "parsed",
         parse: parseEnvironmentList,
-        brief: "Filter by environment (repeatable, comma-separated)",
+        brief: "Filter by environment (same as -q 'environment:<name>')",
         variadic: true,
         optional: true,
+        hidden: true as const,
       },
       sort: {
         kind: "parsed",
@@ -367,6 +373,11 @@ export const listCommand = buildListCommand("replay", {
     const timeRange = flags.period;
     const environment = parseReplayEnvironmentFilter(flags.environment);
     const { query } = flags;
+    if (environment) {
+      log.warn(
+        '--environment is deprecated: use --query, such as -q "environment:production" or -q "environment:[production,canary]".',
+      );
+    }
 
     const resolved = await target.resolved;
 

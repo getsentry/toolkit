@@ -37,7 +37,7 @@ The `sentry` CLI follows conventions from well-known tools — if you're familia
 ## Safety Rules
 
 <!-- GENERATED:START destructive-commands -->
-- Always confirm with the user before running destructive commands: `alert issues delete`, `alert metrics delete`, `cli uninstall`, `dashboard widget delete`, `integration delete`, `issue merge`, `issue unlink`, `project delete`, `release delete`, `token delete`, `trial start`
+- Always confirm with the user before running destructive commands: `alert issues delete`, `alert metrics delete`, `cli uninstall`, `dashboard widget delete`, `integration delete`, `issue merge`, `issue unlink`, `project delete`, `project unlink`, `release delete`, `team unlink`, `token delete`, `trial start`
 <!-- GENERATED:END destructive-commands -->
 - For mutations, verify the org/project context looks correct in the command output before proceeding with further changes
 - Never store or log authentication tokens — the CLI manages credentials automatically
@@ -117,7 +117,7 @@ sentry trace logs abc123def456...
 
 ```bash
 # Stream logs in real-time (auto-detects org/project)
-sentry log list --follow
+sentry log tail
 
 # Filter logs by severity
 sentry log list --query "severity:error"
@@ -142,12 +142,17 @@ sentry local run --open -- npm run dev
 # Watch only AI/agent (gen_ai, mcp) spans while iterating on an agent.
 sentry local -f ai
 
-# Server-side SDKs read SENTRY_SPOTLIGHT automatically. The CLI also injects
-# the URL under every framework client prefix (NEXT_PUBLIC_, VITE_, PUBLIC_,
-# NUXT_PUBLIC_, REACT_APP_, VUE_APP_, GATSBY_). Until the browser SDK reads
-# these automatically (getsentry/sentry-javascript#18198), reference the var
-# matching your framework in the client config:
-# Sentry.init({ spotlight: process.env.NEXT_PUBLIC_SENTRY_SPOTLIGHT ?? false })
+# Node.js, Python, and Ruby SDKs read SENTRY_SPOTLIGHT on their own. PHP needs
+# 'spotlight' => getenv('SENTRY_SPOTLIGHT'). Go and Rust have no Spotlight
+# support: set SENTRY_DSN=http://key@localhost:8970/0 and pin --port 8970.
+# The CLI also injects the URL under framework client prefixes (NEXT_PUBLIC_,
+# VITE_, PUBLIC_, NUXT_PUBLIC_, REACT_APP_, VUE_APP_, GATSBY_), but browser
+# SDKs ignore them. Pass the var to the integration in the client config:
+# integrations: [Sentry.spotlightBrowserIntegration({ sidecarUrl: process.env.NEXT_PUBLIC_SENTRY_SPOTLIGHT })]
+# Cloudflare Workers capture nothing until withSentry() sets
+# tunnel: env.SENTRY_SPOTLIGHT and a DSN (a placeholder works).
+# Replays and browser-to-server trace links need a DSN too. Next.js edge code
+# sends only errors (through the Node.js server). See `sentry help local run`.
 ```
 
 ### Query Sentry Documentation
@@ -208,7 +213,7 @@ sentry release deploy my-org/1.0.0 production
 - `--auto` requires a Sentry repository integration (GitHub/GitLab/Bitbucket). It matches your `origin` remote against Sentry's repo list. Without a git checkout, it uses the repository and commit from CI variables such as `GITHUB_REPOSITORY`/`GITHUB_SHA`, `CI_PROJECT_PATH`/`CI_COMMIT_SHA`, or `VERCEL_GIT_*` (Vercel production builds), so it works in builds without `.git`.
 - `--local` reads local git history, so it needs a git checkout. It does not need a repository integration.
 - Without a checkout or CI variables, pass the commit explicitly: `--commit owner/repo@<sha>`.
-- With no flag, `set-commits` tries `--auto` first and falls back to `--local` on failure. Without a git checkout there is nothing to fall back to, so the `--auto` error is reported.
+- When the org has no repository integration or no Sentry repository matches, `--auto` warns and falls back to local git history. Other errors still fail. Without a git checkout there is nothing to fall back to, so the `--auto` error is reported. With no flag, `set-commits` does the same as `--auto`.
 
 ### Investigate AI Agents
 
@@ -224,7 +229,8 @@ care about, and pick an aggregate:
   `count_unique(gen_ai.conversation.id)`.
 - To rank by number of failures, sort by `equation|failure_rate() * count()`.
   `failure_rate()` alone puts rarely used items first.
-- `--time-series` cannot group, so chart one item at a time by adding it to `--query`.
+- With `--time-series`, a grouping field charts its top 9 values by the first aggregate
+  (`-n` for up to 10), such as `-F gen_ai.tool.name -F "count()" --time-series`.
 
 ```bash
 # 1. Which tools are used most, and how often do they fail?
@@ -247,13 +253,13 @@ sentry agent-conversation view my-org/conv-123 --json
 
 ```bash
 # Add a build id to a wasm module (no auth required)
-sentry wasm-split app.wasm
+sentry debug-file wasm split app.wasm
 
-# Capture the build id for a later debug-files upload
-BUILD_ID=$(sentry wasm-split app.wasm)
+# Capture the build id for a later debug-file upload
+BUILD_ID=$(sentry debug-file wasm split app.wasm)
 
 # Split debug data into a companion and strip the shipped binary
-sentry wasm-split app.wasm --debug-out app.debug.wasm --strip
+sentry debug-file wasm split app.wasm --debug-out app.debug.wasm --strip
 ```
 
 ### Arbitrary API Access

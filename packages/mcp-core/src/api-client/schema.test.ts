@@ -12,19 +12,28 @@ import {
   AutofixRunSchema,
   AutofixRunStateSchema,
   ClientKeySchema,
+  DashboardListItemSchema,
+  DashboardSchema,
+  EventAttachmentListSchema,
   EventSchema,
+  EventsTimeSeriesResponseSchema,
   FlamegraphSchema,
   IssueSchema,
   IssueActivitySchema,
   IssueTagValuesSchema,
+  OrganizationListSchema,
   ProfileChunkResponseSchema,
   ProfileChunkSampleSchema,
   ProfileChunkSchema,
   ProfileFrameSchema,
+  ReleaseDetailsSchema,
   ReleaseSchema,
   ReplayDetailsSchema,
+  RepositoryListSchema,
+  StacktraceSchema,
   TagSchema,
   TraceMetaSchema,
+  TraceSchema,
   TransactionProfileSampleSchema,
   TransactionProfileSchema,
 } from "./schema";
@@ -580,6 +589,16 @@ describe("ReplayDetailsSchema", () => {
       subdivision: null,
     });
   });
+  it("normalizes null info_ids and warning_ids from the EAP replay query", () => {
+    const replay = ReplayDetailsSchema.parse({
+      id: "7aa244144fa44d26813dbe157af9de13",
+      info_ids: null,
+      warning_ids: null,
+    });
+
+    expect(replay.info_ids).toEqual([]);
+    expect(replay.warning_ids).toEqual([]);
+  });
 });
 
 describe("ClientKeySchema", () => {
@@ -635,6 +654,28 @@ describe("ReleaseSchema", () => {
     expect(release.lastCommit?.author).toEqual({});
     expect(release.lastDeploy?.environment).toBeNull();
     expect(release.projects[0]?.slug).toBeNull();
+  });
+});
+
+describe("ReleaseDetailsSchema", () => {
+  it("accepts a null commitCount for releases without associated commits", () => {
+    const release = ReleaseDetailsSchema.parse({
+      id: "1",
+      version: "247",
+      commitCount: null,
+    });
+
+    expect(release.commitCount).toBeNull();
+  });
+
+  it("accepts a null deployCount", () => {
+    const release = ReleaseDetailsSchema.parse({
+      id: "1",
+      version: "247",
+      deployCount: null,
+    });
+
+    expect(release.deployCount).toBeNull();
   });
 });
 
@@ -711,7 +752,7 @@ describe("AutofixRunStateSchema", () => {
 
     expect(state.autofix?.status).toBe("processing");
     expect(state.autofix?.blocks).toHaveLength(1);
-    expect(state.autofix?.blocks[0].todos).toEqual([
+    expect(state.autofix?.blocks[0]?.todos).toEqual([
       { content: "Investigate failing request", status: "completed" },
       { content: "Draft fix plan", status: "in_progress" },
     ]);
@@ -1042,9 +1083,9 @@ describe("profile fixtures", () => {
     );
 
     expect(response.chunks).toHaveLength(1);
-    expect(response.chunks[0]?.chunk_id).toBe(
-      profileChunkFixture.chunk.chunk_id,
-    );
+    expect(response.chunks[0]).toMatchObject({
+      chunk_id: profileChunkFixture.chunk.chunk_id,
+    });
   });
 
   it("still parses the legacy plural profile chunk response wrapper", () => {
@@ -1053,9 +1094,9 @@ describe("profile fixtures", () => {
     });
 
     expect(response.chunks).toHaveLength(1);
-    expect(response.chunks[0]?.chunk_id).toBe(
-      profileChunkFixture.chunk.chunk_id,
-    );
+    expect(response.chunks[0]).toMatchObject({
+      chunk_id: profileChunkFixture.chunk.chunk_id,
+    });
   });
 });
 
@@ -1157,5 +1198,188 @@ describe("event packages", () => {
   ])("retains $label package metadata during event parsing", ({ packages }) => {
     const event = EventSchema.parse({ ...createDefaultEvent(), packages });
     expect(event.packages).toEqual(packages);
+  });
+});
+
+describe("dashboard environment", () => {
+  const listItem = {
+    id: "1",
+    title: "Dashboard",
+    dateCreated: "2026-01-01T00:00:00Z",
+  };
+  const dashboard = { ...listItem, widgets: [] };
+
+  it.each([
+    ["null", null, []],
+    ["missing", undefined, []],
+    ["an array", ["production"], ["production"]],
+  ])("parses %s environment on list items", (_label, environment, expected) => {
+    const parsed = DashboardListItemSchema.parse({ ...listItem, environment });
+    expect(parsed.environment).toEqual(expected);
+  });
+
+  it.each([
+    ["null", null, []],
+    ["missing", undefined, []],
+    ["an array", ["production"], ["production"]],
+  ])("parses %s environment on dashboards", (_label, environment, expected) => {
+    const parsed = DashboardSchema.parse({ ...dashboard, environment });
+    expect(parsed.environment).toEqual(expected);
+  });
+
+  it("rejects non-string environment entries", () => {
+    expect(() =>
+      DashboardListItemSchema.parse({ ...listItem, environment: [1] }),
+    ).toThrow();
+  });
+});
+
+describe("EventAttachmentListSchema", () => {
+  it("accepts attachments stored without a content type", () => {
+    const [attachment] = EventAttachmentListSchema.parse([
+      {
+        id: "123",
+        event_id: "c2bcb3b9321c4cccb39079c8202dd082",
+        type: "event.attachment",
+        name: "log.txt",
+        mimetype: null,
+        dateCreated: "2026-11-19T10:20:13.000000Z",
+        size: 42,
+        headers: { "Content-Type": null },
+        sha1: null,
+      },
+    ]);
+    expect(attachment?.mimetype).toBeNull();
+    expect(attachment?.headers).toEqual({ "Content-Type": null });
+  });
+
+  it("accepts a null Content-Type header when mimetype is set", () => {
+    const [attachment] = EventAttachmentListSchema.parse([
+      {
+        id: "124",
+        event_id: "c2bcb3b9321c4cccb39079c8202dd082",
+        type: "event.attachment",
+        name: "screenshot.png",
+        mimetype: "image/png",
+        dateCreated: "2026-11-19T10:20:13.000000Z",
+        size: 42,
+        headers: { "Content-Type": null },
+        sha1: null,
+      },
+    ]);
+    expect(attachment?.mimetype).toBe("image/png");
+    expect(attachment?.headers).toEqual({ "Content-Type": null });
+  });
+});
+
+describe("serialized lists", () => {
+  it("drops null items that Sentry emits when an item fails to serialize", () => {
+    const organizations = OrganizationListSchema.parse([
+      null,
+      { id: "1", slug: "acme", name: "Acme" },
+    ]);
+
+    expect(organizations).toEqual([{ id: "1", slug: "acme", name: "Acme" }]);
+  });
+
+  it("accepts the numeric externalSlug of GitLab repositories", () => {
+    const [repo] = RepositoryListSchema.parse([
+      {
+        id: "1",
+        name: "acme/backend",
+        provider: { id: "integrations:gitlab", name: "GitLab" },
+        status: "active",
+        externalSlug: 123,
+        externalId: "gitlab.example.com:123",
+      },
+    ]);
+
+    expect(repo?.externalSlug).toBe(123);
+  });
+});
+
+describe("EventsTimeSeriesResponseSchema", () => {
+  it("accepts a null groupBy and boolean group values", () => {
+    const response = EventsTimeSeriesResponseSchema.parse({
+      timeSeries: [
+        {
+          yAxis: "count()",
+          values: [],
+          groupBy: null,
+          meta: { interval: 3600000 },
+        },
+        {
+          yAxis: "count()",
+          values: [],
+          groupBy: [{ key: "is_transaction", value: true }],
+          meta: { interval: 3600000 },
+        },
+      ],
+    });
+
+    expect(response.timeSeries[0]?.groupBy).toBeNull();
+    expect(response.timeSeries[1]?.groupBy?.[0]?.value).toBe(true);
+  });
+});
+
+describe("StacktraceSchema", () => {
+  it("accepts context lines and inApp values that are null", () => {
+    const stacktrace = StacktraceSchema.parse({
+      frames: [
+        {
+          filename: "app.py",
+          lineNo: 2,
+          inApp: null,
+          context: [
+            [1, null],
+            [2, "raise ValueError()"],
+          ],
+        },
+      ],
+    });
+
+    expect(stacktrace.frames[0]?.context?.[0]).toEqual([1, null]);
+  });
+});
+
+describe("TraceSchema", () => {
+  it("accepts a top-level trace error with a null culprit", () => {
+    const trace = TraceSchema.parse([
+      {
+        id: "abc",
+        issue_id: 1,
+        project_id: 1,
+        project_slug: "backend",
+        title: "ValueError",
+        culprit: null,
+        type: "error",
+        timestamp: 1700000000,
+      },
+    ]);
+
+    expect(trace).toHaveLength(1);
+  });
+});
+
+describe("ProfileChunkResponseSchema", () => {
+  it("parses Android continuous profile chunks returned as speedscope", () => {
+    const response = ProfileChunkResponseSchema.parse({
+      chunk: {
+        activeProfileIndex: 0,
+        androidClock: "Global",
+        chunkID: "chunk-1",
+        metadata: { environment: "production" },
+        platform: "android",
+        profiles: [],
+        projectID: 1,
+        shared: { frames: [] },
+      },
+    });
+
+    expect(response.chunks[0]).toMatchObject({
+      chunkID: "chunk-1",
+      format: "speedscope",
+      platform: "android",
+    });
   });
 });

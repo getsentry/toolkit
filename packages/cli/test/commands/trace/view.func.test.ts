@@ -9,7 +9,15 @@
  */
 
 import { ArgumentParseError } from "@stricli/core";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+  type MockInstance,
+} from "vitest";
 import {
   flattenSpanTree,
   formatTraceView,
@@ -19,12 +27,8 @@ import {
 vi.mock("../../../src/lib/api-client.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../src/lib/api-client.js")>();
-  return Object.fromEntries(
-    Object.entries(actual).map(([k, v]) => [
-      k,
-      typeof v === "function" ? vi.fn(v) : v,
-    ]),
-  );
+  const { mockFunctionExports } = await import("../../mock-exports.js");
+  return mockFunctionExports(actual);
 });
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
@@ -33,12 +37,8 @@ import * as apiClient from "../../../src/lib/api-client.js";
 vi.mock("../../../src/lib/browser.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../src/lib/browser.js")>();
-  return Object.fromEntries(
-    Object.entries(actual).map(([k, v]) => [
-      k,
-      typeof v === "function" ? vi.fn(v) : v,
-    ]),
-  );
+  const { mockFunctionExports } = await import("../../mock-exports.js");
+  return mockFunctionExports(actual);
 });
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
@@ -55,27 +55,47 @@ import {
 vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../src/lib/resolve-target.js")>();
-  return Object.fromEntries(
-    Object.entries(actual).map(([k, v]) => [
-      k,
-      typeof v === "function" ? vi.fn(v) : v,
-    ]),
-  );
+  const { mockFunctionExports } = await import("../../mock-exports.js");
+  return mockFunctionExports(actual);
 });
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
 import type { TraceSpan } from "../../../src/types/sentry.js";
+import { loadCommand, issueProject } from "../../helpers.js";
+import type { ReplayListItem } from "../../../src/types/replay.js";
+import type { Writer } from "../../../src/types/index.js";
 
 // ============================================================================
 // formatTraceView
 // ============================================================================
+
+/** A replay list row; trace view reads only its `id`. */
+function makeReplay(id: string): ReplayListItem {
+  return {
+    id,
+    count_errors: 0,
+    count_segments: 1,
+    duration: 1,
+    error_ids: [],
+    info_ids: [],
+    started_at: "2025-01-30T14:32:15+00:00",
+    tags: {},
+    project_id: "42",
+    trace_ids: [],
+    urls: [],
+    user: { display_name: "Test User" },
+    warning_ids: [],
+    releases: [],
+  };
+}
 
 describe("formatTraceView", () => {
   const mockSummary = {
     traceId: "abc123",
     duration: 245,
     spanCount: 1,
+    errorCount: 0,
     projects: ["test-project"],
     startTimestamp: 1_700_000_000,
   };
@@ -95,7 +115,6 @@ describe("formatTraceView", () => {
     const result = formatTraceView({
       summary: mockSummary,
       spans: [],
-      spanTreeLines: undefined,
     });
 
     expect(result).toContain("abc123");
@@ -119,16 +138,24 @@ describe("formatTraceView", () => {
 // ============================================================================
 
 describe("viewCommand.func", () => {
-  let getDetailedTraceSpy: ReturnType<typeof spyOn>;
-  let findTraceReplaySpy: ReturnType<typeof spyOn>;
-  let fetchMultiSpanDetailsSpy: ReturnType<typeof spyOn>;
-  let getIssueByShortIdSpy: ReturnType<typeof spyOn>;
-  let getLatestEventSpy: ReturnType<typeof spyOn>;
-  let getProjectSpy: ReturnType<typeof spyOn>;
-  let findProjectsBySlugSpy: ReturnType<typeof spyOn>;
-  let resolveOrgAndProjectSpy: ReturnType<typeof spyOn>;
-  let resolveOrgSpy: ReturnType<typeof spyOn>;
-  let openInBrowserSpy: ReturnType<typeof spyOn>;
+  let getDetailedTraceSpy: MockInstance<(typeof apiClient)["getDetailedTrace"]>;
+  let findTraceReplaySpy: MockInstance<(typeof apiClient)["findTraceReplay"]>;
+  let fetchMultiSpanDetailsSpy: MockInstance<
+    (typeof apiClient)["fetchMultiSpanDetails"]
+  >;
+  let getIssueByShortIdSpy: MockInstance<
+    (typeof apiClient)["getIssueByShortId"]
+  >;
+  let getLatestEventSpy: MockInstance<(typeof apiClient)["getLatestEvent"]>;
+  let getProjectSpy: MockInstance<(typeof apiClient)["getProject"]>;
+  let findProjectsBySlugSpy: MockInstance<
+    (typeof apiClient)["findProjectsBySlug"]
+  >;
+  let resolveOrgAndProjectSpy: MockInstance<
+    (typeof resolveTarget)["resolveOrgAndProject"]
+  >;
+  let resolveOrgSpy: MockInstance<(typeof resolveTarget)["resolveOrg"]>;
+  let openInBrowserSpy: MockInstance<(typeof browser)["openInBrowser"]>;
 
   const sampleSpans: TraceSpan[] = [
     {
@@ -188,11 +215,11 @@ describe("viewCommand.func", () => {
   ];
 
   function createMockContext() {
-    const stdoutWrite = vi.fn(() => true);
+    const stdoutWrite = vi.fn<Writer["write"]>(() => true);
     return {
       context: {
-        stdout: { write: stdoutWrite },
-        stderr: { write: vi.fn(() => true) },
+        stdout: { write: stdoutWrite, isTTY: true },
+        stderr: { write: vi.fn<Writer["write"]>(() => true) },
         cwd: "/tmp",
       },
       stdoutWrite,
@@ -205,7 +232,7 @@ describe("viewCommand.func", () => {
   ): Promise<unknown> {
     getDetailedTraceSpy.mockResolvedValue(spans);
     const { context, stdoutWrite } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
     await func.call(
       context,
       { json: true, web: false, spans: 100, fields },
@@ -258,7 +285,7 @@ describe("viewCommand.func", () => {
     getDetailedTraceSpy.mockResolvedValue(sampleSpans);
 
     const { context, stdoutWrite } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
     await func.call(
       context,
       { json: true, web: false, spans: 100 },
@@ -508,6 +535,26 @@ describe("viewCommand.func", () => {
     );
   });
 
+  test("--fields selects the error and failed span counts", async () => {
+    const spans: TraceSpan[] = [
+      {
+        span_id: "root",
+        start_timestamp: 1,
+        additional_attributes: { "span.status": "internal_error" },
+        errors: [{ event_type: "error" }],
+      },
+    ];
+    expect(await renderTraceJson("errorCount,failedSpanCount", spans)).toEqual({
+      errorCount: 1,
+      failedSpanCount: 1,
+    });
+    expect(getDetailedTraceSpy).toHaveBeenCalledWith(
+      "test-org",
+      "aaaa1111bbbb2222cccc3333dddd4444",
+      { additionalAttributes: ["span.status"] },
+    );
+  });
+
   test("--fields summary-only selection preserves JSON detail fetching", async () => {
     expect(await renderTraceJson("traceId")).toEqual({
       traceId: "aaaa1111bbbb2222cccc3333dddd4444",
@@ -524,7 +571,7 @@ describe("viewCommand.func", () => {
     getDetailedTraceSpy.mockResolvedValue(sampleSpans);
 
     const { context, stdoutWrite } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
     await func.call(
       context,
       { json: false, web: false, spans: 100 },
@@ -538,6 +585,22 @@ describe("viewCommand.func", () => {
     expect(output).toContain("Filtered to project");
   });
 
+  test("links a Sentry Local trace by the target it was read from", async () => {
+    getDetailedTraceSpy.mockResolvedValue(sampleSpans);
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(viewCommand);
+    await func.call(
+      context,
+      { json: false, web: false, spans: 100 },
+      "@local/aaaa1111bbbb2222cccc3333dddd4444",
+    );
+
+    expect(stdoutWrite.mock.calls.map((c) => c[0]).join("")).toMatch(
+      /sentry trace view --web '?@local\/aaaa1111bbbb2222cccc3333dddd4444/,
+    );
+  });
+
   describe("linked replays", () => {
     const TRACE_ID = "aaaa1111bbbb2222cccc3333dddd4444";
     const REPLAY_ID = "63f8ece8e1d24177bfedcec2bf391ee3";
@@ -545,7 +608,7 @@ describe("viewCommand.func", () => {
     async function renderHuman(): Promise<string> {
       getDetailedTraceSpy.mockResolvedValue(sampleSpans);
       const { context, stdoutWrite } = createMockContext();
-      const func = await viewCommand.loader();
+      const func = await loadCommand(viewCommand);
       await func.call(
         context,
         { json: false, web: false, spans: 100 },
@@ -556,7 +619,7 @@ describe("viewCommand.func", () => {
     }
 
     test("shows the stored replay ID without a hint", async () => {
-      findTraceReplaySpy.mockResolvedValue({ id: REPLAY_ID });
+      findTraceReplaySpy.mockResolvedValue(makeReplay(REPLAY_ID));
 
       const output = await renderHuman();
 
@@ -587,7 +650,7 @@ describe("viewCommand.func", () => {
     ): Promise<Record<string, unknown>> {
       getDetailedTraceSpy.mockResolvedValue(sampleSpans);
       const { context, stdoutWrite } = createMockContext();
-      const func = await viewCommand.loader();
+      const func = await loadCommand(viewCommand);
       await func.call(
         context,
         { json: true, web: false, spans: 100, fields },
@@ -614,7 +677,7 @@ describe("viewCommand.func", () => {
     });
 
     test("selects replayId with --fields", async () => {
-      findTraceReplaySpy.mockResolvedValue({ id: REPLAY_ID });
+      findTraceReplaySpy.mockResolvedValue(makeReplay(REPLAY_ID));
 
       expect(await renderJson("replayId")).toEqual({ replayId: REPLAY_ID });
       expect(getDetailedTraceSpy).toHaveBeenCalledWith("test-org", TRACE_ID, {
@@ -627,7 +690,7 @@ describe("viewCommand.func", () => {
     getDetailedTraceSpy.mockResolvedValue([]);
 
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
 
     await expect(
       func.call(
@@ -643,7 +706,7 @@ describe("viewCommand.func", () => {
     getDetailedTraceSpy.mockResolvedValue([]);
 
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
 
     try {
       await func.call(
@@ -665,7 +728,7 @@ describe("viewCommand.func", () => {
     openInBrowserSpy.mockResolvedValue(undefined);
 
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
     await func.call(
       context,
       { json: false, web: true, spans: 100 },
@@ -682,7 +745,7 @@ describe("viewCommand.func", () => {
     getDetailedTraceSpy.mockResolvedValue(sampleSpans);
 
     const { context, stdoutWrite } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
     await func.call(
       context,
       { json: false, web: false, spans: 0 },
@@ -702,7 +765,7 @@ describe("viewCommand.func", () => {
     getDetailedTraceSpy.mockResolvedValue(sampleSpans);
 
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
 
     await func.call(
       context,
@@ -714,7 +777,7 @@ describe("viewCommand.func", () => {
     expect(getDetailedTraceSpy).toHaveBeenCalledWith(
       "my-org",
       "aaaa1111bbbb2222cccc3333dddd4444",
-      { additionalAttributes: undefined },
+      { additionalAttributes: ["span.status"] },
     );
   });
 
@@ -727,7 +790,7 @@ describe("viewCommand.func", () => {
     );
 
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
 
     await expect(
       func.call(
@@ -740,7 +803,7 @@ describe("viewCommand.func", () => {
 
   test("a missing trace ID fails to parse, before any lookup", async () => {
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
 
     const error = await func
       .call(context, { json: false, web: false, spans: 100 }, "my-org/web")
@@ -757,7 +820,7 @@ describe("viewCommand.func", () => {
     getDetailedTraceSpy.mockResolvedValue(sampleSpans);
 
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
     await func.call(
       context,
       { json: true, web: false, spans: 100 },
@@ -781,7 +844,7 @@ describe("viewCommand.func", () => {
     getDetailedTraceSpy.mockResolvedValue(sampleSpans);
 
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
     await func.call(
       context,
       { json: true, web: false, spans: 100 },
@@ -796,7 +859,7 @@ describe("viewCommand.func", () => {
     getDetailedTraceSpy.mockResolvedValue(sampleSpans);
 
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
     // Trace ID first (no slash), target second (has slash) → swap detected (line 168-169)
     await func.call(
       context,
@@ -820,7 +883,7 @@ describe("viewCommand.func", () => {
     setOrgRegion("cam-org", DEFAULT_SENTRY_URL);
 
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
     await func.call(
       context,
       { json: true, web: false, spans: 100 },
@@ -839,7 +902,7 @@ describe("viewCommand.func", () => {
       id: "12345",
       shortId: "CLI-G5",
       title: "Test issue",
-      project: { slug: "test-project" },
+      project: issueProject("test-project"),
     });
     getLatestEventSpy.mockResolvedValue({
       eventID: "event-abc123",
@@ -848,7 +911,7 @@ describe("viewCommand.func", () => {
     getDetailedTraceSpy.mockResolvedValue(sampleSpans);
 
     const { context, stdoutWrite } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
     await func.call(context, { json: true, web: false, spans: 100 }, "CLI-G5");
 
     expect(resolveOrgSpy).toHaveBeenCalled();
@@ -871,7 +934,7 @@ describe("viewCommand.func", () => {
       id: "12345",
       shortId: "CLI-G5",
       title: "Test issue",
-      project: { slug: "test-project" },
+      project: issueProject("test-project"),
     });
     getLatestEventSpy.mockResolvedValue({
       eventID: "event-abc123",
@@ -879,7 +942,7 @@ describe("viewCommand.func", () => {
     });
 
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
 
     await expect(
       func.call(context, { json: false, web: false, spans: 100 }, "CLI-G5"),
@@ -890,7 +953,7 @@ describe("viewCommand.func", () => {
     resolveOrgSpy.mockResolvedValue(null);
 
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
 
     await expect(
       func.call(context, { json: false, web: false, spans: 100 }, "CLI-G5"),
@@ -901,7 +964,7 @@ describe("viewCommand.func", () => {
     getDetailedTraceSpy.mockResolvedValue(sampleSpans);
 
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
     await func.call(
       context,
       { json: true, web: false, spans: 100 },
@@ -916,7 +979,7 @@ describe("viewCommand.func", () => {
     getDetailedTraceSpy.mockResolvedValue(sampleSpans);
 
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
     await func.call(
       context,
       { json: false, full: true, web: false, spans: 100 },
@@ -931,7 +994,7 @@ describe("viewCommand.func", () => {
     getDetailedTraceSpy.mockResolvedValue(sampleSpans);
 
     const { context } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
     await func.call(
       context,
       { json: false, web: false, spans: 100 },
@@ -963,7 +1026,7 @@ describe("viewCommand.func", () => {
     );
 
     const { context, stdoutWrite } = createMockContext();
-    const func = await viewCommand.loader();
+    const func = await loadCommand(viewCommand);
     await func.call(
       context,
       { json: true, web: false, spans: 100 },
@@ -1031,6 +1094,14 @@ describe("flattenSpanTree", () => {
     expect(result).toHaveLength(2);
     expect(result[0]?.span_id).toBe("root-1");
     expect(result[1]?.span_id).toBe("root-2");
+  });
+
+  test("leaves out errors whose span is missing", () => {
+    const result = flattenSpanTree([
+      { span_id: "root", start_timestamp: 1 },
+      { span_id: "e1", start_timestamp: 1, event_type: "error" },
+    ]);
+    expect(result.map(({ span_id }) => span_id)).toEqual(["root"]);
   });
 
   test("handles spans with empty children array", () => {

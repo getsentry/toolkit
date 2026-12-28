@@ -49,8 +49,8 @@ const STDERR_CONSOLE_LEVEL_MAP = {
 let loggingConfigured = false;
 
 function resolveLowestLevel(): LogLevel {
-  const envLevel =
-    typeof process !== "undefined" ? process.env.LOG_LEVEL : undefined;
+  const env = typeof process !== "undefined" ? process.env : undefined;
+  const envLevel = env?.["LOG_LEVEL"];
 
   if (envLevel) {
     try {
@@ -60,10 +60,7 @@ function resolveLowestLevel(): LogLevel {
     }
   }
 
-  return typeof process !== "undefined" &&
-    process.env.NODE_ENV === "development"
-    ? "debug"
-    : "info";
+  return env?.["NODE_ENV"] === "development" ? "debug" : "info";
 }
 
 /**
@@ -172,6 +169,8 @@ export interface BaseLogOptions {
 
 export interface LogIssueOptions extends BaseLogOptions {
   attachments?: LogAttachments;
+  fingerprint?: readonly string[];
+  tags?: Record<string, string>;
 }
 
 export interface LogOptions extends BaseLogOptions {}
@@ -182,7 +181,7 @@ export function getLogger(
 ): Logger {
   ensureLoggingConfigured();
 
-  const category = Array.isArray(scope) ? scope : [scope];
+  const category = typeof scope === "string" ? [scope] : scope;
   const logger = getLogTapeLogger([...ROOT_LOG_CATEGORY, ...category]);
 
   return defaults ? logger.with(defaults) : logger;
@@ -281,7 +280,7 @@ function buildLogProperties(
   };
 
   if (serializedError) {
-    properties.error = serializedError;
+    properties["error"] = serializedError;
   }
 
   if (options.extra) {
@@ -299,7 +298,7 @@ function buildLogProperties(
   }
 
   if (options.contexts) {
-    properties.sentryContexts = options.contexts;
+    properties["sentryContexts"] = options.contexts;
   }
 
   return properties;
@@ -389,19 +388,24 @@ export function logIssue(
     }
 
     const captureLevel = "error" as const;
+    const captureOptions = {
+      ...(options.contexts && { contexts: options.contexts }),
+      ...(options.fingerprint && { fingerprint: [...options.fingerprint] }),
+      ...(options.tags && { tags: options.tags }),
+      level: captureLevel,
+    };
 
     return typeof error === "string"
-      ? captureMessage(error, {
-          contexts: options.contexts,
-          level: captureLevel,
-        })
-      : captureException(error, {
-          contexts: options.contexts,
-          level: captureLevel,
-        });
+      ? captureMessage(error, captureOptions)
+      : captureException(error, captureOptions);
   });
 
-  const { attachments, ...baseOptions } = options;
+  const {
+    attachments,
+    fingerprint: _fingerprint,
+    tags: _tags,
+    ...baseOptions
+  } = options;
   const extra: LogContext = {
     ...baseOptions.extra,
     ...(attachments && Object.keys(attachments).length > 0

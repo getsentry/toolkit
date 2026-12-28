@@ -193,49 +193,6 @@ export function buildOrgUrl(orgSlug: string): string {
   return `${getSentryBaseUrl()}/organizations/${orgSlug}/`;
 }
 
-/**
- * Build URL to view a project in Sentry.
- *
- * @param orgSlug - Organization slug
- * @param projectSlug - Project slug
- * @returns Full URL to the project settings page
- */
-export function buildProjectUrl(orgSlug: string, projectSlug: string): string {
-  if (isSaaS()) {
-    return `${getOrgBaseUrl(orgSlug)}/settings/projects/${projectSlug}/`;
-  }
-  return `${getSentryBaseUrl()}/settings/${orgSlug}/projects/${projectSlug}/`;
-}
-
-/**
- * Build URL to view an issue in Sentry.
- *
- * @param orgSlug - Organization slug
- * @param issueId - Numeric issue ID
- * @returns Full URL to the issue detail page
- */
-export function buildIssueUrl(orgSlug: string, issueId: string): string {
-  if (isSaaS()) {
-    return `${getOrgBaseUrl(orgSlug)}/issues/${issueId}/`;
-  }
-  return `${getSentryBaseUrl()}/organizations/${orgSlug}/issues/${issueId}/`;
-}
-
-/**
- * Build URL to search for an event in Sentry.
- * Uses the issues search with event.id filter.
- *
- * @param orgSlug - Organization slug
- * @param eventId - Event ID (hexadecimal)
- * @returns Full URL to search results showing the event
- */
-export function buildEventSearchUrl(orgSlug: string, eventId: string): string {
-  if (isSaaS()) {
-    return `${getOrgBaseUrl(orgSlug)}/issues/?query=event.id:${eventId}`;
-  }
-  return `${getSentryBaseUrl()}/organizations/${orgSlug}/issues/?query=event.id:${eventId}`;
-}
-
 // Settings URLs
 
 /**
@@ -308,80 +265,20 @@ export function buildBillingUrl(orgSlug: string, product?: string): string {
   return product ? `${base}?product=${product}` : base;
 }
 
-// Logs URLs
-
 /**
- * Build URL to the Logs explorer, optionally filtered to a specific log entry.
+ * Build URL to the billing page with the Seer auto-reload modal open.
  *
  * @param orgSlug - Organization slug
- * @param logId - Optional log item ID to filter to
- * @returns Full URL to the Logs explorer
+ * @param denialReason - Why Seer stopped, which the modal uses for its copy
  */
-export function buildLogsUrl(orgSlug: string, logId?: string): string {
-  const base = isSaaS()
-    ? `${getOrgBaseUrl(orgSlug)}/explore/logs/`
-    : `${getSentryBaseUrl()}/organizations/${orgSlug}/explore/logs/`;
-  return logId ? `${base}?query=sentry.item_id:${logId}` : base;
-}
-
-/**
- * Build URL to view a replay in the Replay explorer.
- *
- * @param orgSlug - Organization slug
- * @param replayId - Replay ID (32-character hex string)
- * @returns Full URL to the replay detail view
- */
-export function buildReplayUrl(orgSlug: string, replayId: string): string {
-  if (isSaaS()) {
-    return `${getOrgBaseUrl(orgSlug)}/explore/replays/${replayId}/`;
-  }
-  return `${getSentryBaseUrl()}/organizations/${orgSlug}/explore/replays/${replayId}/`;
-}
-
-// Dashboard URLs
-
-/**
- * Build URL to the dashboards list page.
- *
- * @param orgSlug - Organization slug
- * @returns Full URL to the dashboards list page
- */
-export function buildDashboardsListUrl(orgSlug: string): string {
-  if (isSaaS()) {
-    return `${getOrgBaseUrl(orgSlug)}/dashboards/`;
-  }
-  return `${getSentryBaseUrl()}/organizations/${orgSlug}/dashboards/`;
-}
-
-/**
- * Build URL to view a specific dashboard.
- *
- * @param orgSlug - Organization slug
- * @param dashboardId - Dashboard ID
- * @returns Full URL to the dashboard view page
- */
-export function buildDashboardUrl(
+export function buildSeerAutoReloadUrl(
   orgSlug: string,
-  dashboardId: string,
+  denialReason?: string,
 ): string {
-  if (isSaaS()) {
-    return `${getOrgBaseUrl(orgSlug)}/dashboard/${dashboardId}/`;
-  }
-  return `${getSentryBaseUrl()}/organizations/${orgSlug}/dashboard/${dashboardId}/`;
-}
-
-/**
- * Build URL to view a trace in Sentry.
- *
- * @param orgSlug - Organization slug
- * @param traceId - Trace ID (32-character hex string)
- * @returns Full URL to the trace view
- */
-export function buildTraceUrl(orgSlug: string, traceId: string): string {
-  if (isSaaS()) {
-    return `${getOrgBaseUrl(orgSlug)}/explore/traces/trace/${traceId}/`;
-  }
-  return `${getSentryBaseUrl()}/organizations/${orgSlug}/explore/traces/trace/${traceId}/`;
+  const hash = denialReason
+    ? `#open-seer-auto-reload-modal:${denialReason}`
+    : "#open-seer-auto-reload-modal";
+  return `${buildBillingUrl(orgSlug)}${hash}`;
 }
 
 // Alert URLs
@@ -415,22 +312,4 @@ export function buildMetricAlertsUrl(orgSlug: string): string {
     return `${getOrgBaseUrl(orgSlug)}/alerts/metric-rules/`;
   }
   return `${getSentryBaseUrl()}/organizations/${orgSlug}/alerts/metric-rules/`;
-}
-
-/**
- * Build URL to view a release in Sentry.
- *
- * Version is URI-encoded since release versions often contain special
- * characters (e.g., `sentry-cli@0.24.0`, `1.0.0-beta+build.123`).
- *
- * @param orgSlug - Organization slug
- * @param version - Release version string
- * @returns Full URL to the release detail page
- */
-export function buildReleaseUrl(orgSlug: string, version: string): string {
-  const encoded = encodeURIComponent(version);
-  if (isSaaS()) {
-    return `${getOrgBaseUrl(orgSlug)}/releases/${encoded}/`;
-  }
-  return `${getSentryBaseUrl()}/organizations/${orgSlug}/releases/${encoded}/`;
 }

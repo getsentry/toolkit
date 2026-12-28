@@ -16,8 +16,11 @@ import {
   description,
   type GenericSchema,
   type InferOutput,
+  object,
   optional,
+  picklist,
   pipe,
+  string,
 } from "valibot";
 
 /**
@@ -39,6 +42,23 @@ export type WithOutputFields<TApi, TFields extends GenericSchema> = {
 export const DryRunOutputField = optional(
   pipe(boolean(), description("True when --dry-run made no change")),
 );
+
+/**
+ * One line a wrapped command wrote: an entry of `monitor run --json`'s
+ * `output`, and the fields of `local run --json`'s `output` records, written
+ * instead of passing it to the terminal (`readChildOutputLines` in
+ * `lib/child-output.ts`).
+ */
+export const ChildOutputLineFields = object({
+  stream: pipe(
+    picklist(["stdout", "stderr"]),
+    description("Stream of an output record: stdout or stderr"),
+  ),
+  text: pipe(
+    string(),
+    description("A line the wrapped command wrote (output records)"),
+  ),
+});
 
 /**
  * A field the docs leave opaque (`unknown`, no nested `--fields` paths)

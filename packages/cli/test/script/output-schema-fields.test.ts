@@ -1,7 +1,9 @@
 import {
   array,
   description,
+  literal,
   nullable,
+  number,
   object,
   optional,
   pipe,
@@ -10,9 +12,11 @@ import {
   string,
   union,
   unknown,
+  variant,
 } from "valibot";
 import { describe, expect, test } from "vitest";
 import {
+  extractDocFields,
   extractSchemaFieldPaths,
   extractSchemaFields,
 } from "../../script/lib/output-schema-fields.js";
@@ -52,11 +56,140 @@ describe("extractSchemaFields", () => {
     expect(field?.type).toBe("object");
   });
 
+  test("lists the item fields of arrays of objects, through wrappers", () => {
+    const [field] = extractDocFields(
+      object({
+        activity: pipe(
+          optional(
+            nullable(
+              array(
+                object({
+                  type: pipe(string(), description("Activity type")),
+                  commits: array(object({ id: string() })),
+                  tags: array(string()),
+                }),
+              ),
+            ),
+          ),
+          description("Entries"),
+        ),
+      }),
+    );
+    expect(field).toEqual({
+      name: "activity",
+      type: "array | null",
+      description: "Entries",
+      optional: true,
+      items: [
+        {
+          name: "type",
+          type: "string",
+          description: "Activity type",
+          optional: false,
+        },
+        {
+          name: "commits",
+          type: "array",
+          description: undefined,
+          optional: false,
+          items: [
+            {
+              name: "id",
+              type: "string",
+              description: undefined,
+              optional: false,
+            },
+          ],
+        },
+        {
+          name: "tags",
+          type: "array",
+          description: undefined,
+          optional: false,
+        },
+      ],
+    });
+  });
+
+  test("leaves item fields out of the fields the CLI ships", () => {
+    const [field] = extractSchemaFields(
+      object({ activity: array(object({ type: string() })) }),
+    );
+    expect(field).not.toHaveProperty("items");
+  });
+
+  test("merges the item fields of union members once per name", () => {
+    const [field] = extractDocFields(
+      object({
+        widgets: array(
+          union([
+            object({ id: string(), title: string() }),
+            object({ id: string(), query: string() }),
+          ]),
+        ),
+      }),
+    );
+    expect(field?.items?.map((item) => item.name)).toEqual([
+      "id",
+      "title",
+      "query",
+    ]);
+  });
+
+  test("lists the item fields of a union of arrays", () => {
+    // `release create`'s `projects`: full projects, or `{ slug }` with --dry-run
+    const [field] = extractDocFields(
+      object({
+        projects: optional(
+          pipe(
+            union([
+              array(object({ id: string(), slug: string() })),
+              array(object({ slug: string() })),
+            ]),
+            description("Projects"),
+          ),
+        ),
+      }),
+    );
+    expect(field?.items?.map((item) => item.name)).toEqual(["id", "slug"]);
+  });
+
   test("prefers a description the CLI adds over the API's", () => {
     const [field] = extractSchemaFields(
       object({ formatted: pipe(apiField, description("CLI description")) }),
     );
     expect(field?.description).toBe("CLI description");
+  });
+
+  test("merges the fields of a variant's members, such as stream records", () => {
+    const fields = extractSchemaFields(
+      variant("type", [
+        object({
+          type: pipe(literal("log"), description("Record type")),
+          message: string(),
+        }),
+        object({
+          type: literal("result"),
+          message: optional(pipe(number(), description("Exit code"))),
+          files: array(string()),
+        }),
+      ]),
+    );
+    expect(fields).toEqual([
+      {
+        name: "type",
+        type: "string",
+        description: "Record type",
+        optional: false,
+      },
+      {
+        name: "message",
+        type: "string | number",
+        description: "Exit code",
+        optional: true,
+      },
+      { name: "files", type: "array", description: undefined, optional: true },
+    ]);
   });
 });
 

@@ -6,15 +6,19 @@ import {
   array,
   boolean,
   description,
+  type InferOutput,
   looseObject,
   nullable,
   number,
+  object,
   optional,
+  picklist,
   pipe,
   string,
   union,
 } from "valibot";
 import { orgListItemSchema } from "./org-list.js";
+import { ChildOutputLineFields } from "./output.js";
 
 /**
  * Configuration of a cron monitor's expected schedule and thresholds.
@@ -118,3 +122,26 @@ export const SentryMonitorSchema = pipe(
 
 /** JSON output of `monitor list`: a cron monitor and the org it came from. */
 export const MonitorListItemSchema = orgListItemSchema(SentryMonitorSchema);
+
+/** `monitor run --json`: how the wrapped command ended, and what it wrote. */
+export const MonitorRunOutputSchema = object({
+  monitorSlug: pipe(string(), description("Monitor slug")),
+  checkInId: pipe(string(), description("ID of the run's check-ins")),
+  environment: pipe(string(), description("Environment of the check-ins")),
+  status: pipe(
+    picklist(["ok", "error"]),
+    description("Status of the closing check-in: ok when the command exited 0"),
+  ),
+  exitCode: pipe(
+    number(),
+    description("Exit code of the command (128+N when killed by signal N)"),
+  ),
+  duration: pipe(number(), description("Run time in seconds")),
+  output: pipe(
+    array(ChildOutputLineFields),
+    description(
+      "The lines the command wrote, in order: stream (stdout or stderr) and text",
+    ),
+  ),
+});
+export type MonitorRunOutput = InferOutput<typeof MonitorRunOutputSchema>;

@@ -50,6 +50,14 @@ describe("getCommandSuggestion", () => {
     );
   });
 
+  test.each([
+    ["event", "sentry event view @local/<event-id>"],
+    ["trace", "sentry trace list @local/<session>"],
+    ["log", "sentry log list @local/<session>"],
+  ])("points the removed `local %s` at @local", (token, command) => {
+    expect(getCommandSuggestion("local", token)?.command).toContain(command);
+  });
+
   // --- Pattern 3: mutation commands ---
   test("suggests native resolve for the unambiguous close synonym", () => {
     expect(getCommandSuggestion("issue", "close")).toEqual({
@@ -57,12 +65,19 @@ describe("getCommandSuggestion", () => {
     });
   });
 
-  test.each(["update", "set-status", "assign", "comment"])(
+  test.each(["update", "set-status"])(
     "keeps the API suggestion for issue %s without an exact native equivalent",
     (command) => {
       expect(getCommandSuggestion("issue", command)?.command).toMatch(
         /^sentry api /,
       );
+    },
+  );
+
+  test.each(["assign", "comment"])(
+    "returns undefined for 'issue/%s' (now a real command)",
+    (command) => {
+      expect(getCommandSuggestion("issue", command)).toBeUndefined();
     },
   );
 
@@ -154,11 +169,17 @@ describe("command error suggestions", () => {
     return stderr;
   }
 
-  test.each(["resolve", "ignore", "events"])(
+  // `resolve` and `ignore` take several issues, so the extra argument is a
+  // malformed issue rather than a surplus positional.
+  test.each([
+    ["resolve", "my-org/", "Missing issue ID after slash"],
+    ["ignore", "my-org/", "Missing issue ID after slash"],
+    ["events", "extra", "extra"],
+  ])(
     "preserves the parse error for native issue %s",
-    async (command) => {
-      const output = await runIssue([command, "TEST-1", "extra"]);
-      expect(output).toContain("extra");
+    async (command, extra, error) => {
+      const output = await runIssue([command, "TEST-1", extra]);
+      expect(output).toContain(error);
       expect(output).not.toContain("Tip:");
     },
   );

@@ -43,14 +43,14 @@ function stripAnsi(str: string): string {
 function useRenderedMode() {
   let savedPlain: string | undefined;
   beforeEach(() => {
-    savedPlain = process.env.SENTRY_PLAIN_OUTPUT;
-    process.env.SENTRY_PLAIN_OUTPUT = "0";
+    savedPlain = process.env["SENTRY_PLAIN_OUTPUT"];
+    process.env["SENTRY_PLAIN_OUTPUT"] = "0";
   });
   afterEach(() => {
     if (savedPlain === undefined) {
-      delete process.env.SENTRY_PLAIN_OUTPUT;
+      delete process.env["SENTRY_PLAIN_OUTPUT"];
     } else {
-      process.env.SENTRY_PLAIN_OUTPUT = savedPlain;
+      process.env["SENTRY_PLAIN_OUTPUT"] = savedPlain;
     }
   });
 }
@@ -59,14 +59,14 @@ function useRenderedMode() {
 function usePlainMode() {
   let savedPlain: string | undefined;
   beforeEach(() => {
-    savedPlain = process.env.SENTRY_PLAIN_OUTPUT;
-    process.env.SENTRY_PLAIN_OUTPUT = "1";
+    savedPlain = process.env["SENTRY_PLAIN_OUTPUT"];
+    process.env["SENTRY_PLAIN_OUTPUT"] = "1";
   });
   afterEach(() => {
     if (savedPlain === undefined) {
-      delete process.env.SENTRY_PLAIN_OUTPUT;
+      delete process.env["SENTRY_PLAIN_OUTPUT"];
     } else {
-      process.env.SENTRY_PLAIN_OUTPUT = savedPlain;
+      process.env["SENTRY_PLAIN_OUTPUT"] = savedPlain;
     }
   });
 }
@@ -256,6 +256,35 @@ describe("computeTraceSummary", () => {
     ];
     const summary = computeTraceSummary("trace-id", spans);
     expect(summary.spanCount).toBe(4);
+  });
+
+  test("counts errors and failed spans, and no error as a span", () => {
+    const status = (value: string) => ({
+      additional_attributes: { "span.status": value },
+    });
+    const summary = computeTraceSummary("trace-id", [
+      makeSpan({
+        event_type: "error",
+        transaction: "not the root",
+        children: undefined,
+      }),
+      makeSpan({
+        ...status("internal_error"),
+        transaction: "GET /",
+        errors: [{ event_type: "error" }],
+        children: [makeSpan(status("ok"))],
+      }),
+    ]);
+    expect(summary).toMatchObject({
+      rootTransaction: "GET /",
+      spanCount: 2,
+      failedSpanCount: 1,
+      errorCount: 2,
+    });
+    // Without the status, no span is known to have succeeded or failed.
+    expect(computeTraceSummary("trace-id", [makeSpan()])).not.toHaveProperty(
+      "failedSpanCount",
+    );
   });
 
   test("collects unique project slugs", () => {
@@ -601,14 +630,6 @@ describe("findSpanById", () => {
   test("returns null for non-existent span ID", () => {
     const spans = [makeSpan({ span_id: "a1b2c3d4e5f67890" })];
     const result = findSpanById(spans, "0000000000000000");
-    expect(result).toBeNull();
-  });
-
-  test("handles span with undefined span_id gracefully", () => {
-    const spans = [
-      { start_timestamp: 1000, children: [] } as unknown as TraceSpan,
-    ];
-    const result = findSpanById(spans, "a1b2c3d4e5f67890");
     expect(result).toBeNull();
   });
 });

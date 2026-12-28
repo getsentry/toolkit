@@ -24,7 +24,7 @@ const DEFAULT_WORKER_PROPS: WorkerProps = {
   accessTokenExpiresAt: Date.now() + 10 * 60 * 1000,
   clientId: "",
   scope: "org:read",
-  grantedSkills: ["inspect", "docs"],
+  grantedAccess: ["inspect", "docs"],
 };
 
 function createOAuthApi() {
@@ -36,6 +36,10 @@ function createOAuthApi() {
       authorizeEndpoint: "/oauth/authorize",
       tokenEndpoint: "/oauth/token",
       clientRegistrationEndpoint: "/oauth/register",
+      resourceMetadata: {
+        resource: "http://localhost/mcp",
+        authorization_servers: ["http://localhost"],
+      },
       scopesSupported: Object.keys(SCOPES),
     },
     workerEnv,
@@ -109,7 +113,7 @@ async function issueAccessToken(resource: string) {
   expect(code).toBeTruthy();
 
   const tokenCtx = createExecutionContext();
-  const tokenResponse = await handler.fetch!(
+  const tokenResponse = await handler.fetch(
     createTokenExchangeRequest(client.clientId, code!, codeVerifier),
     workerEnv,
     tokenCtx,
@@ -117,9 +121,9 @@ async function issueAccessToken(resource: string) {
 
   expect(tokenResponse.status).toBe(200);
 
-  const tokens = (await tokenResponse.json()) as {
+  const tokens = await tokenResponse.json<{
     access_token: string;
-  };
+  }>();
 
   return tokens.access_token;
 }
@@ -146,10 +150,10 @@ describe("/api/metadata integration", () => {
     );
 
     expect(res.status).toBe(200);
-    const payload = (await res.json()) as {
+    const payload = await res.json<{
       type: string;
       tools: string[];
-    };
+    }>();
     expect(payload.type).toBe("mcp-metadata");
     expect(Array.isArray(payload.tools)).toBe(true);
   });
@@ -168,10 +172,10 @@ describe("/api/metadata integration", () => {
     );
 
     expect(res.status).toBe(200);
-    const payload = (await res.json()) as {
+    const payload = await res.json<{
       type: string;
       tools: string[];
-    };
+    }>();
     expect(payload.type).toBe("mcp-metadata");
     expect(Array.isArray(payload.tools)).toBe(true);
   });

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { formatFeedbackSuggestion } from "../../internal/tool-helpers/feedback-suggestion";
 import { structuredResult } from "../../internal/tool-helpers/results";
-import { ALL_SKILLS } from "../../skills";
+import { ALL_ACCESS } from "../../access";
 import type { ServerContext } from "../../types";
 import type { StructuredToolOutput } from "../types";
 import type { ToolRegistry } from "../catalog-runtime/availability";
@@ -58,7 +58,7 @@ export function createSearchToolsTool(getTools: () => ToolRegistry) {
   return defineTool({
     name: "search_sentry_tools",
     title: "Search Sentry Tools",
-    skills: ALL_SKILLS,
+    access: ALL_ACCESS,
     requiredScopes: [],
     description:
       "Search Sentry operations that are not listed as direct tools, such as projects, teams, DSNs, releases, docs, snapshots, and attachments. Returns each match's name, description, and input schema for execute_sentry_tool. Search before you decide a Sentry operation is unavailable.",

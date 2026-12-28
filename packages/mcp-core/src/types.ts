@@ -5,7 +5,10 @@
  * and server context. Uses advanced TypeScript patterns for type-safe parameter
  * extraction and handler registration.
  */
-import type { Skill } from "./skills";
+import type { TipHistory } from "./internal/side-quests";
+import type { Access } from "./access";
+
+export type { TipHistory };
 
 /**
  * Project capabilities indicating what data types the project has
@@ -39,6 +42,14 @@ export const CONSTRAINT_PARAMETER_KEYS = new Set<string>([
 ]);
 
 export type TransportType = "stdio" | "http";
+
+/**
+ * The program serving this MCP session: `cli` for `sentry mcp`, `stdio` for
+ * the `@sentry/mcp-server` npm package, and `cloud` for the hosted server at
+ * mcp.sentry.dev. `transport` cannot tell `cli` and `stdio` apart, because
+ * both serve over stdio. Telemetry reports it as `app.server.distribution`.
+ */
+export type Distribution = "cli" | "stdio" | "cloud";
 export type SentryProtocol = "http" | "https";
 
 /**
@@ -92,18 +103,24 @@ export type ServerContext = {
   userId?: string | null;
   userIpAddress?: string | null;
   clientId?: string;
-  /** Primary authorization method - granted skills for tool access control */
-  grantedSkills?: Set<Skill> | ReadonlySet<Skill>;
+  /** Primary authorization method - granted access for tool access control */
+  grantedAccess?: Set<Access> | ReadonlySet<Access>;
   // URL-based session constraints
   constraints: Constraints;
   /** Whether experimental tools are enabled */
   experimentalMode?: boolean;
-  /** Tool names available after mode, skill, constraint, and capability filters */
+  /** Tool names available after mode, access, constraint, and capability filters */
   availableToolNames?: ReadonlySet<string>;
   /** Tool names registered directly in the current MCP tools/list surface */
   directToolNames?: ReadonlySet<string>;
   /** Transport type - affects error message formatting */
   transport?: TransportType;
+  /**
+   * The program serving this session; see {@link Distribution}. Each entry
+   * point sets it. When unset, the session lists only tools that every
+   * distribution serves.
+   */
+  distribution?: Distribution;
   /**
    * Invoked when a tool call surfaces an upstream 401. Transports wire this
    * to revoke the MCP grant so the session doesn't keep getting wrapper
@@ -113,12 +130,21 @@ export type ServerContext = {
    */
   onUpstreamUnauthorized?: () => void | string | Promise<void | string>;
   /**
+   * The command that logs in again with the default scopes plus `scopes`.
+   * `sentry mcp` sets it when it serves a stored login, so a tool can name the
+   * fix for scopes the default login leaves out. Unset for static tokens and
+   * the remote server, which can't add a scope.
+   */
+  loginWithScopesCommand?: (scopes: readonly string[]) => string;
+  /**
    * Routes each tool call to the credential that can reach its organization.
    * When set, a call runs with the routed credential's `accessToken`, and an
    * upstream 401 refreshes only that credential. `accessToken` stays the
    * default credential's token.
    */
   credentialRouter?: CredentialRouter;
+  /** The user's side quest history. Unset where it can't be stored. */
+  tipHistory?: TipHistory;
   /**
    * Aborts when the MCP client cancels the tool call. Set only on a per-call
    * copy of the context (see `withCallSignal`), never on the session context.

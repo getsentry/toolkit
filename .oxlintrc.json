@@ -1,7 +1,10 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["eslint", "typescript", "unicorn", "oxc", "jsx-a11y"],
-  "jsPlugins": ["./packages/cli/lint-rules/cli-oxlint-plugin.js"],
+  "jsPlugins": [
+    "./lint-rules/toolkit-oxlint-plugin.js",
+    "./packages/cli/lint-rules/cli-oxlint-plugin.js"
+  ],
   "options": {
     "typeAware": true
   },
@@ -13,7 +16,11 @@
     "**/worker-configuration.d.ts",
     "**/tsconfig*.json",
     "packages/mcp-server-mocks/src/fixtures/**",
-    "packages/codemod-cli3to4/tests/**"
+    "packages/mcp-core/src/ui/chart-app.generated.ts",
+    "packages/cli/src/generated/**",
+    "packages/codemod-cli3to4/tests/**",
+    "packages/cli/test/lib/wizard/**/fixtures/**",
+    "packages/cli/test/wizard-e2e/test-applications/**"
   ],
   "rules": {
     "no-unused-vars": [
@@ -26,6 +33,51 @@
       }
     ],
     "typescript/return-await": ["error", "always"],
+    "block-scoped-var": "error",
+    "no-case-declarations": "error",
+    "no-fallthrough": "error",
+    "no-prototype-builtins": "error",
+    "no-self-compare": "error",
+    "no-sequences": "error",
+    "no-useless-constructor": "error",
+    "no-useless-computed-key": "error",
+    "no-var": "error",
+    "no-return-assign": "error",
+    "no-lone-blocks": "error",
+    "no-new-func": "error",
+    "no-extend-native": "error",
+    "no-array-constructor": "error",
+    "radix": "error",
+    "yoda": "error",
+    "prefer-rest-params": "error",
+    "typescript/ban-ts-comment": ["error", { "minimumDescriptionLength": 10 }],
+    "typescript/consistent-type-exports": "error",
+    "typescript/dot-notation": [
+      "error",
+      { "allowIndexSignaturePropertyAccess": true }
+    ],
+    "typescript/prefer-for-of": "error",
+    "typescript/prefer-function-type": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/adjacent-overload-signatures": "error",
+    "typescript/consistent-generic-constructors": "error",
+    "typescript/consistent-type-assertions": "error",
+    "typescript/related-getter-setter-pairs": "error",
+    "unicorn/throw-new-error": "error",
+    "unicorn/error-message": "error",
+    "unicorn/prefer-node-protocol": "error",
+    "unicorn/prefer-date-now": "error",
+    "unicorn/prefer-array-flat-map": "error",
+    "unicorn/prefer-string-trim-start-end": "error",
+    "unicorn/no-instanceof-builtins": "error",
+    "unicorn/no-abusive-eslint-disable": "error",
+    "unicorn/require-module-specifiers": "error",
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      { "considerDefaultExhaustiveForUnions": true }
+    ],
+    "prefer-arrow-callback": ["error", { "allowNamedFunctions": true }],
+    "eqeqeq": ["error", "always", { "null": "ignore" }],
     "typescript/no-floating-promises": [
       "error",
       {
@@ -46,20 +98,91 @@
       }
     ],
     "typescript/no-unnecessary-type-constraint": "error",
+    "prefer-const": "error",
+    "no-await-in-loop": "error",
+    "no-else-return": ["error", { "allowElseIf": false }],
+    "no-new-wrappers": "error",
+    "no-new": "error",
+    "typescript/no-inferrable-types": "error",
+    "typescript/no-empty-object-type": [
+      "error",
+      { "allowInterfaces": "always" }
+    ],
+    "typescript/consistent-indexed-object-style": "error",
+    "unicorn/prefer-math-trunc": "error",
+    "unicorn/prefer-modern-math-apis": "error",
+    "unicorn/prefer-default-parameters": "error",
     "typescript/no-unnecessary-type-arguments": "error",
     "typescript/no-unnecessary-boolean-literal-compare": "error",
     "typescript/no-unnecessary-template-expression": "error",
+    "typescript/prefer-optional-chain": "error",
     "typescript/no-unnecessary-type-assertion": "error",
     "typescript/no-unnecessary-type-parameters": "error",
     "typescript/no-useless-default-assignment": "error",
     "jsx-a11y/interactive-supports-focus": "off",
-    "unicorn/prefer-spread": "error"
+    "unicorn/prefer-spread": "error",
+    "unicorn/no-array-for-each": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      {
+        "considerDefaultExhaustiveForUnions": true
+      }
+    ],
+    "typescript/only-throw-error": "error",
+    "typescript/prefer-promise-reject-errors": [
+      "error",
+      { "allowThrowingUnknown": true }
+    ],
+    "typescript/no-base-to-string": "error",
+    "typescript/no-unsafe-enum-comparison": "error"
   },
   "overrides": [
     {
+      "files": [
+        "apps/{docs-mcp,games-api,local}/**/*.{ts,tsx}",
+        "packages/{codemod-cli3to4,logger,mcp-cloudflare,mcp-core,mcp-server,mcp-server-evals,mcp-server-mocks,mcp-test-client,smoke-tests,toolkit-core}/**/*.{ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.test.{ts,tsx}",
+        "**/test/**",
+        "**/tests/**",
+        "**/test-utils/**",
+        "**/test-setup.ts",
+        "**/test-fixtures/**",
+        "**/test-fixtures.ts",
+        "**/*.config.{ts,mts}"
+      ],
+      "rules": {
+        "typescript/no-explicit-any": "error",
+        "typescript/no-non-null-assertion": "error",
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ],
+        "typescript/no-unsafe-assignment": "error",
+        "typescript/no-unsafe-argument": "error",
+        "typescript/no-unsafe-call": "error",
+        "typescript/no-unsafe-member-access": "error",
+        "typescript/no-unsafe-return": "error"
+      }
+    },
+    {
       "files": ["**/*.test.{ts,tsx,mjs}", "**/test/**/*.{ts,tsx}"],
       "rules": {
+        "toolkit/no-fake-clock-race": "error",
         "typescript/unbound-method": "off"
+      }
+    },
+    {
+      "files": ["apps/local/**/*.{ts,tsx,js,mjs,cjs}"],
+      "plugins": ["react"],
+      "rules": {
+        "react/rules-of-hooks": "error",
+        "react/only-export-components": [
+          "warn",
+          { "allowConstantExport": true }
+        ]
       }
     },
     {
@@ -69,9 +192,21 @@
       }
     },
     {
+      "files": ["packages/mcp-cloudflare/**/*.{ts,tsx,js,mjs,cjs}"],
+      "rules": {
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ]
+      }
+    },
+    {
       "files": ["packages/mcp-core/**/*.{ts,tsx,js,mjs,cjs}"],
       "rules": {
-        "typescript/no-unnecessary-condition": "error",
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ],
         "no-restricted-imports": [
           "error",
           {
@@ -79,12 +214,20 @@
               {
                 "name": "sentry",
                 "message": "mcp-core and toolkit-core must not import the Sentry CLI. Inject CLI-only capabilities through interfaces defined in mcp-core or toolkit-core (see docs/architecture/overview.md#package-dependency-direction)."
+              },
+              {
+                "name": "@modelcontextprotocol/ext-apps",
+                "message": "mcp-core and its MCP Apps views speak MCP Apps directly (src/ui-resources.ts, chart-app/bridge.ts), so the server bundle and the views stay small. ext-apps is a dev dependency for the verify-toolkit host only (see design/mcp-apps.md)."
               }
             ],
             "patterns": [
               {
                 "group": ["sentry/**", "**/cli/src/**", "**/packages/cli/**"],
                 "message": "mcp-core and toolkit-core must not import the Sentry CLI. Inject CLI-only capabilities through interfaces defined in mcp-core or toolkit-core (see docs/architecture/overview.md#package-dependency-direction)."
+              },
+              {
+                "group": ["@modelcontextprotocol/ext-apps/**"],
+                "message": "mcp-core and its MCP Apps views speak MCP Apps directly (src/ui-resources.ts, chart-app/bridge.ts), so the server bundle and the views stay small. ext-apps is a dev dependency for the verify-toolkit host only (see design/mcp-apps.md)."
               }
             ]
           }
@@ -94,13 +237,21 @@
     {
       "files": ["packages/mcp-core/src/**/*.ts"],
       "rules": {
-        "sentry-cli/no-manual-pagination": "error"
+        "toolkit/no-manual-pagination": "error",
+        "toolkit/use-generated-operation": "error",
+        "toolkit/one-wrapper-per-operation": "error",
+        "toolkit/no-user-input-error-in-api-client": "error",
+        "toolkit/no-handler-input-checks": "error",
+        "toolkit/no-not-found-rewrap-in-tools": "error"
       }
     },
     {
       "files": ["packages/cli/test/**/*.ts"],
       "rules": {
-        "typescript/no-unnecessary-condition": "error"
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ]
       }
     },
     {
@@ -108,8 +259,10 @@
       "rules": {
         "sentry-cli/no-silent-catch": "error",
         "sentry-cli/no-raw-capture-exception": "error",
+        "sentry-cli/keep-api-error-reason": "error",
         "sentry-cli/no-process-exit": "error",
         "sentry-cli/no-stdout-write-in-commands": "error",
+        "sentry-cli/no-help-argument-checks-in-commands": "error",
         "sentry-cli/no-process-stdout-in-commands": "error",
         "sentry-cli/no-stderr-write-in-commands": "error",
         "sentry-cli/no-raw-metadata-queries": "error",
@@ -122,7 +275,7 @@
         "sentry-cli/require-completion-parser": "error",
         "sentry-cli/no-generic-is-record": "error",
         "sentry-cli/prefer-paginate-helper": "error",
-        "sentry-cli/no-manual-pagination": "error",
+        "toolkit/no-manual-pagination": "error",
         "sentry-cli/no-manual-api-request": "error",
         "sentry-cli/no-namespace-import": "error",
         "sentry-cli/no-examples-in-full-description": "error",
@@ -131,6 +284,12 @@
         "sentry-cli/no-runtime-output-schema-imports": "error",
         "sentry-cli/no-hardcoded-sentry-command": "error",
         "sentry-cli/no-inline-date-format": "error",
+        "sentry-cli/no-ad-hoc-timestamp-parse": "error",
+        "sentry-cli/use-shared-upload-flags": "error",
+        "sentry-cli/no-dependent-flags": "error",
+        "sentry-cli/use-poll-helper": "error",
+        "sentry-cli/no-git-host-regex": "error",
+        "sentry-cli/short-full-description": "error",
         "no-restricted-imports": [
           "error",
           {
@@ -158,10 +317,31 @@
       }
     },
     {
+      "files": ["packages/cli/**/*.{ts,tsx,js,mjs,cjs}"],
+      "rules": {
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ]
+      }
+    },
+    {
       "files": ["packages/cli/script/**/*.ts"],
       "rules": {
         "sentry-cli/no-regex-markdown-parsing": "error",
-        "typescript/no-unnecessary-condition": "error"
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ]
+      }
+    },
+    {
+      "files": ["apps/docs-mcp/**/*.{ts,tsx,js,mjs,cjs}"],
+      "rules": {
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ]
       }
     },
     {
@@ -172,6 +352,60 @@
       }
     },
     {
+      "files": ["packages/cli/src/lib/wizard/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@stricli/core",
+                "importNames": ["buildCommand", "buildRouteMap"],
+                "message": "Import the CLI command and route-map wrappers instead; they provide telemetry and standard aliases."
+              },
+              {
+                "name": "@clack/prompts",
+                "message": "Use `clack` from utils/clack/prompts.ts: its question prompts take an id, so flags and --answers can answer them, and `clack.atTerminal` asks the steps only a person at a terminal can do."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["**/clack/prompts.js", "./prompts.js"],
+                "importNames": ["terminal"],
+                "message": "`terminal` asks without reading flags or --answers. Use `clack` instead; only tests stub `terminal`."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/cli/src/lib/wizard/utils/clack/prompts.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@stricli/core",
+                "importNames": ["buildCommand", "buildRouteMap"],
+                "message": "Import the CLI command and route-map wrappers instead; they provide telemetry and standard aliases."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/mcp-test-client/**/*.{ts,tsx,js,mjs,cjs}"],
+      "rules": {
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ]
+      }
+    },
+    {
       "files": [
         "packages/cli/src/lib/command.ts",
         "packages/cli/src/lib/route-map.ts",
@@ -179,6 +413,28 @@
       ],
       "rules": {
         "no-restricted-imports": "off"
+      }
+    },
+    {
+      "files": [
+        "packages/codemod-cli3to4/**/*.{ts,tsx,js,mjs,cjs}",
+        "packages/logger/**/*.{ts,tsx,js,mjs,cjs,cts}",
+        "packages/mcp-server/**/*.{ts,tsx,js,mjs,cjs}",
+        "packages/mcp-server-evals/**/*.{ts,tsx,js,mjs,cjs}",
+        "packages/mcp-server-mocks/**/*.{ts,tsx,js,mjs,cjs}",
+        "packages/smoke-tests/**/*.{ts,tsx,js,mjs,cjs}",
+        "packages/toolkit-core/**/*.{ts,tsx,js,mjs,cjs}",
+        "apps/games-api/**/*.{ts,tsx,js,mjs,cjs}",
+        "apps/local/**/*.{ts,tsx,js,mjs,cjs}",
+        "scripts/**/*.{ts,js,mjs,cjs}",
+        ".github/**/*.{ts,js,mjs,cjs}",
+        "vitest.workspace.ts"
+      ],
+      "rules": {
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ]
       }
     },
     {
@@ -340,6 +596,10 @@
               {
                 "group": ["sentry/**", "**/cli/src/**", "**/packages/cli/**"],
                 "message": "mcp-core and toolkit-core must not import the Sentry CLI. Inject CLI-only capabilities through interfaces defined in mcp-core or toolkit-core (see docs/architecture/overview.md#package-dependency-direction)."
+              },
+              {
+                "group": ["@modelcontextprotocol/ext-apps/**"],
+                "message": "mcp-core and its MCP Apps views speak MCP Apps directly (src/ui-resources.ts, chart-app/bridge.ts), so the server bundle and the views stay small. ext-apps is a dev dependency for the verify-toolkit host only (see design/mcp-apps.md)."
               },
               {
                 "group": ["node:*"],

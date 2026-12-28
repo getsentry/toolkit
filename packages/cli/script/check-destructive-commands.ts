@@ -4,14 +4,14 @@
  * raw requests that cannot be linked to a public API operation.
  */
 
+import { globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { glob } from "tinyglobby";
 import { getAllEndpoints } from "../src/lib/api-schema.js";
 import { analyzeSourceApiUsage } from "./lib/source-api-usage.js";
 import { logger } from "../src/lib/logger.js";
 
-const files = await glob("src/**/*.{ts,tsx}", {
-  ignore: ["src/generated/**", "**/*.test.ts"],
+const files = globSync("src/**/*.{ts,tsx}", {
+  exclude: ["src/generated/**", "**/*.test.ts"],
 });
 const sources = new Map(
   await Promise.all(

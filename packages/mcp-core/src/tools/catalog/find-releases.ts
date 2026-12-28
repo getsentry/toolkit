@@ -46,7 +46,7 @@ export const findReleasesOutputSchema = z.object({
 export default defineTool({
   name: "find_releases",
   title: "Find Releases",
-  skills: ["inspect"], // Only available in inspect skill
+  access: ["inspect"], // Only available in inspect access
   requiredScopes: ["project:read"],
   description: `List or search releases (deployed versions) in a Sentry organization or project. Returns each release's dates, new issue count, last commit, and last deploy. Returns at most ${RESULT_LIMIT} releases with no next page; narrow by project or version to see others.`,
   inputSchema: {
@@ -78,14 +78,17 @@ export default defineTool({
 
     const releases = await apiService.listReleases({
       organizationSlug,
-      projectSlug: params.projectSlug ?? undefined,
+      projectSlug:
+        params.projectSlug && params.projectSlug !== "all"
+          ? params.projectSlug
+          : undefined,
       query: params.query ?? undefined,
       limit: RESULT_LIMIT + 1,
     });
 
     return structuredResult({
       releases: releases.slice(0, RESULT_LIMIT).map((release) => ({
-        version: release.shortVersion,
+        version: release.version,
         dateCreated: new Date(release.dateCreated).toISOString(),
         dateReleased: release.dateReleased
           ? new Date(release.dateReleased).toISOString()

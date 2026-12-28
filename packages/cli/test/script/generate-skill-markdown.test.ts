@@ -6,12 +6,16 @@ import {
   formatCommandArguments,
   formatCommandExamples,
   formatDestructiveNotice,
+  formatJsonFields,
 } from "../../script/generate-skill-markdown.js";
 import { listCommand } from "../../src/commands/agent-conversation/list.js";
 import { viewCommand } from "../../src/commands/agent-conversation/view.js";
 import { sendCommand } from "../../src/commands/event/send.js";
 import { listCommand as feedbackListCommand } from "../../src/commands/feedback/list.js";
+import { assignCommand } from "../../src/commands/issue/assign.js";
+import { commentCommand } from "../../src/commands/issue/comment.js";
 import { mergeCommand } from "../../src/commands/issue/merge.js";
+import { prioritizeCommand } from "../../src/commands/issue/prioritize.js";
 import { createCommand } from "../../src/commands/project/create.js";
 import { deleteCommand } from "../../src/commands/project/delete.js";
 import { listCommand as teamListCommand } from "../../src/commands/team/list.js";
@@ -46,6 +50,20 @@ describe("command metadata in generated references", () => {
     );
   });
 
+  test("derives the usage of issues followed by a value from args", () => {
+    const usage = (cmd: unknown, path: string) =>
+      buildCommandInfo(cmd as never, path).positional;
+    expect(usage(assignCommand, "sentry issue assign")).toBe(
+      "<issue...> <assignee>",
+    );
+    expect(usage(prioritizeCommand, "sentry issue prioritize")).toBe(
+      "<issue...> <priority>",
+    );
+    expect(usage(commentCommand, "sentry issue comment")).toBe(
+      "<issue> <text...>",
+    );
+  });
+
   test("preserves tuple, variadic, and compound argument syntax", () => {
     const info = (cmd: unknown, path: string) =>
       buildCommandInfo(cmd as never, path).positionals;
@@ -70,7 +88,9 @@ describe("command metadata in generated references", () => {
     );
     expect(
       formatCommandArguments(info(mergeCommand, "sentry issue merge")),
-    ).toContain("| `<issue...>` | Issue IDs to merge (2 or more required) |");
+    ).toContain(
+      "| `<issue...>` | Issue IDs or quoted search text to merge (2 or more required) |",
+    );
     expect(
       formatCommandArguments(info(createCommand, "sentry project create")),
     ).toContain("| `[<org>/]<name>:<platform>...` |");
@@ -151,8 +171,8 @@ describe("command metadata in generated references", () => {
     ]);
     expect(docs).toContain(":::caution[Destructive]");
     expect(skill).toContain("**Destructive:**");
-    // Only the delete section carries the notice
-    expect(docs.match(/:::caution\[Destructive\]/g)).toHaveLength(1);
+    // Only the `project delete` and `project unlink` sections carry it
+    expect(docs.match(/:::caution\[Destructive\]/g)).toHaveLength(2);
   });
 
   test("the generated project reference retains create examples", async () => {
@@ -192,4 +212,48 @@ test("published skill matches the plugin and links to its references", async () 
   expect(await realpath(`${published}/references`)).toBe(
     await realpath(`${plugin}/references`),
   );
+});
+
+describe("formatJsonFields", () => {
+  test("renders the item fields of arrays as name[].field rows", () => {
+    const table = formatJsonFields([
+      { name: "id", type: "string", description: "Issue ID", optional: false },
+      {
+        name: "activity",
+        type: "array",
+        description: "Entries",
+        optional: false,
+        items: [
+          {
+            name: "type",
+            type: "string",
+            description: "Activity type",
+            optional: false,
+          },
+          {
+            name: "commits",
+            type: "array | null",
+            optional: false,
+            items: [{ name: "id", type: "string", optional: false }],
+          },
+        ],
+      },
+    ]);
+    expect(table).toContain("select one with `--fields name.field`");
+    expect(table.split("\n").filter((line) => line.startsWith("| `"))).toEqual([
+      "| `id` | string | Issue ID |",
+      "| `activity` | array | Entries |",
+      "| `activity[].type` | string | Activity type |",
+      "| `activity[].commits` | array \\| null |  |",
+      "| `activity[].commits[].id` | string |  |",
+    ]);
+  });
+
+  test("leaves out the item-row note when no field has items", () => {
+    const table = formatJsonFields([
+      { name: "id", type: "string", optional: false },
+    ]);
+    expect(table).not.toContain("name[].field");
+    expect(table).toContain("| `id` | string |  |");
+  });
 });

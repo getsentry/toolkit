@@ -1,32 +1,51 @@
 /**
  * Tests for the `sentry local serve` command infrastructure.
  *
- * Exercises buildApp (HTTP ingest, SSE streaming, CORS), isServerRunning,
- * feedSSELine, and parsePort.
+ * Exercises the tail, the port probe, feedSSELine, and parsePort.
  */
 
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
-import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
 import { logger } from "../../../src/lib/logger.js";
 import { Hono } from "hono";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
-  buildApp,
+  createServer as createNetServer,
+  type Server as NetServer,
+  type Socket,
+} from "node:net";
+import { createServer as createTlsServer } from "node:tls";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  type MockInstance,
+  test,
+  vi,
+} from "vitest";
+import {
   consumeSSE,
-  configureExistingRetention,
   feedSSELine,
-  isServerRunning,
+  MAX_BODY_BYTES,
   parsePort,
+  probeLocalHealth,
   SERVER_IDENTIFIER,
   serverCommand,
   tryListen,
 } from "../../../src/commands/local/server.js";
 import { openBrowser } from "../../../src/lib/browser.js";
-import {
-  PORT_HELD_BY_DAEMON_FIELD,
-  ValidationError,
-} from "../../../src/lib/errors.js";
+import { PORT_IN_USE_FIELD, ValidationError } from "../../../src/lib/errors.js";
 import { SENTRY_CONTENT_TYPE } from "../../../src/lib/formatters/local.js";
+import { at, originalFetch, refuseLocalHealthProbes } from "../../helpers.js";
+import {
+  allowLoopbackFetch,
+  startServe,
+  startSession,
+} from "./session-server.js";
+
+vi.mock("../../../src/commands/local/daemon.js", async (importOriginal) => {
+  const { withoutDaemon } = await import("./session-server.js");
+  return withoutDaemon(await importOriginal());
+});
 
 vi.mock("../../../src/lib/browser.js", () => ({
   openBrowser: vi.fn().mockResolvedValue(true),
@@ -85,7 +104,7 @@ function interceptShutdownSignal() {
   };
 }
 
-test("reports the scoped SSE endpoint without leaking its capability on initial attach failure", async () => {
+test("reports the scoped SSE endpoint on initial attach failure", async () => {
   const savedFetch = globalThis.fetch;
   globalThis.fetch = vi
     .fn()
@@ -99,9 +118,7 @@ test("reports the scoped SSE endpoint without leaking its capability on initial 
     });
   try {
     await consumeSSE({
-      url: "http://127.0.0.1:8969",
-      streamUrl:
-        "http://127.0.0.1:8969/_local/v1/sessions/session-id/stream?cap=fixture-secret",
+      streamUrl: "http://127.0.0.1:8969/stream/session-id",
       activeFilters: new Set(),
       signal: new AbortController().signal,
     });
@@ -109,8 +126,7 @@ test("reports the scoped SSE endpoint without leaking its capability on initial 
     globalThis.fetch = savedFetch;
     spy.mockRestore();
   }
-  expect(writes.join("")).toContain("/_local/v1/sessions/session-id/stream");
-  expect(writes.join("")).not.toContain("fixture-secret");
+  expect(writes.join("")).toContain("/stream/session-id");
 });
 
 test.each([
@@ -126,9 +142,8 @@ test.each([
       label: "saved",
       cwd: "/saved",
     });
-    const { ingest, stream } = plane.sessionStore.getCapabilities(session.id);
-    const base = `http://localhost:8969/_local/v1/sessions/${session.id}`;
-    await plane.app.request(`${base}/ingest/${ingest}`, {
+    const base = `http://localhost:8969/stream/${session.id}`;
+    await plane.app.request(base, {
       method: "POST",
       headers: { "Content-Type": SENTRY_CONTENT_TYPE },
       body: '{"event_id":"saved"}\n{"type":"event"}\n{"message":"saved event"}',
@@ -145,20 +160,14 @@ test.each([
       return response;
     };
     const output: string[] = [];
-    const stdout = vi
-      .spyOn(process.stdout, "write")
-      .mockImplementation((chunk) => {
-        output.push(chunk.toString());
-        return true;
-      });
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
     try {
       await consumeSSE({
-        url: "http://localhost:8969",
-        streamUrl: `${base}/stream?cap=${stream}`,
+        streamUrl: base,
         activeFilters: new Set(),
         signal: AbortSignal.timeout(1200),
         useJson: true,
+        onRecord: (record) => output.push(JSON.stringify(record)),
         quiet,
       });
       expect(requests).toBe(1);
@@ -170,7 +179,62 @@ test.each([
       }
     } finally {
       globalThis.fetch = savedFetch;
-      stdout.mockRestore();
+      info.mockRestore();
+    }
+  },
+);
+
+test.each([
+  {
+    gone: "refuses connections",
+    reconnect: () =>
+      Promise.reject(
+        new TypeError("fetch failed", {
+          cause: Object.assign(new Error("connect ECONNREFUSED"), {
+            code: "ECONNREFUSED",
+          }),
+        }),
+      ),
+  },
+  {
+    gone: "no longer knows the session",
+    reconnect: () => Promise.resolve(new Response(null, { status: 404 })),
+  },
+])(
+  "stops a scoped tail with one warning when the daemon $gone",
+  async ({ reconnect }) => {
+    const savedFetch = globalThis.fetch;
+    let requests = 0;
+    globalThis.fetch = () => {
+      requests += 1;
+      // The first stream opens, then ends when the daemon stops.
+      return requests === 1
+        ? Promise.resolve(
+            new Response("", {
+              headers: { "Content-Type": "text/event-stream" },
+            }),
+          )
+        : reconnect();
+    };
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const signal = AbortSignal.timeout(6000);
+    try {
+      await consumeSSE({
+        streamUrl: "http://127.0.0.1:8969/stream/session-id",
+        activeFilters: new Set(),
+        signal,
+      });
+      expect(signal.aborted).toBe(false);
+      expect(requests).toBe(2);
+      expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([
+        expect.stringContaining(
+          "The Local daemon stopped or restarted, so this session is no longer capturing",
+        ),
+      ]);
+    } finally {
+      globalThis.fetch = savedFetch;
+      warn.mockRestore();
       info.mockRestore();
     }
   },
@@ -189,28 +253,25 @@ test("keeps reading after a retained reset notification until Close", async () =
       { headers: { "Content-Type": "text/event-stream" } },
     );
   const output: string[] = [];
-  const stdout = vi
-    .spyOn(process.stdout, "write")
-    .mockImplementation((chunk) => {
-      output.push(chunk.toString());
-      return true;
-    });
   const signal = AbortSignal.timeout(1000);
   try {
     await consumeSSE({
-      url: "http://localhost:8969",
+      streamUrl: "http://localhost:8969/stream/session-id",
       activeFilters: new Set(),
       signal,
       useJson: true,
+      onRecord: (record) => output.push(JSON.stringify(record)),
     });
     expect(signal.aborted).toBe(false);
     expect(output).toHaveLength(1);
     expect(output.join("")).toContain("after reset");
   } finally {
     globalThis.fetch = savedFetch;
-    stdout.mockRestore();
   }
 });
+
+refuseLocalHealthProbes();
+allowLoopbackFetch();
 
 describe("parsePort", () => {
   test("parses valid port numbers", () => {
@@ -237,7 +298,7 @@ describe("parsePort", () => {
 });
 
 describe("sentry local serve --open", () => {
-  let info: ReturnType<typeof vi.spyOn>;
+  let info: MockInstance<(typeof logger)["info"]>;
   beforeEach(() => {
     info = vi.spyOn(logger, "info").mockImplementation(() => {});
   });
@@ -262,24 +323,17 @@ describe("sentry local serve --open", () => {
     open: true,
   };
 
-  test("scoped serve opens the viewer with explicit session discovery", async () => {
+  test("scoped serve opens the same url link that it prints", async () => {
     const daemon = await import("../../../src/commands/local/daemon.js");
-    const { server, port } = await tryListen(
-      buildApp(createLocalRetentionBuffer(5).buffer),
-      0,
-      "127.0.0.1",
-    );
-    const streamUrl = `http://127.0.0.1:${port}/stream`;
-    const directoryUrl = `http://127.0.0.1:${port}/_local/v1/ui/sessions?cap=directory-secret`;
+    const { id, streamUrl, close } = await startSession();
     const create = vi
       .spyOn(daemon, "createLocalDaemonSession")
       .mockResolvedValue({
-        id: "web",
+        id,
         cwd: "/web",
         label: "web",
         streamUrl,
         ingestUrl: streamUrl,
-        directoryUrl,
       });
     const retain = vi
       .spyOn(daemon, "retainLocalDaemonSession")
@@ -291,83 +345,140 @@ describe("sentry local serve --open", () => {
     try {
       const command = func.call(
         { cwd: "/web" },
-        { ...flags, port, session: "web" },
+        { ...flags, port: 0, session: "web" },
       );
       await vi.waitFor(() => expect(opener).toHaveBeenCalledTimes(1));
       signal.trigger();
       await command;
       expectViewerHint();
-      const url = new URL(opener.mock.calls[0][0]);
-      expect(new URLSearchParams(url.hash.slice(1)).get("directory")).toBe(
-        directoryUrl,
-      );
-      expect(url.search).toBe("");
+      const url = new URL(at(opener.mock.calls, 0)[0]);
+      expect(url.hash).toBe("");
+      expect(url.searchParams.get("session")).toBe(id);
     } finally {
       signal.restore();
       create.mockRestore();
       retain.mockRestore();
-      await new Promise<void>((r) => {
-        server.close(() => r());
-        server.closeAllConnections();
-      });
+      await close();
     }
   });
 
-  test("opens the UI after starting an owned receiver", async () => {
+  test("scoped serve joins the open session and gives back its lease instead of closing it", async () => {
+    const daemon = await import("../../../src/commands/local/daemon.js");
+    const { id, streamUrl, close } = await startSession();
+    const create = vi
+      .spyOn(daemon, "createLocalDaemonSession")
+      .mockResolvedValue({
+        id,
+        cwd: "/web",
+        label: "web",
+        streamUrl,
+        ingestUrl: streamUrl,
+        reused: true,
+        leaseId: "lease-1",
+      });
+    const release = vi
+      .spyOn(daemon, "releaseLocalDaemonSession")
+      .mockResolvedValue(undefined);
+    const retain = vi.spyOn(daemon, "retainLocalDaemonSession");
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const signal = interceptShutdownSignal();
+    const func = (await serverCommand.loader()) as unknown as ServeFunc;
+    try {
+      const command = func.call(
+        { cwd: "/web" },
+        { ...flags, open: false, port: 0, session: "web", "max-envelopes": 50 },
+      );
+      await vi.waitFor(() => expect(create).toHaveBeenCalled());
+      signal.trigger();
+      await command;
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ label: "web", reuse: true }),
+      );
+      // The joined session keeps its own limit, and serve says so.
+      expect(warn.mock.calls.map((c) => String(c[0]))).toContainEqual(
+        expect.stringContaining("--max-envelopes doesn't change"),
+      );
+      // A run that joined the session keeps it open after serve exits.
+      expect(release).toHaveBeenCalledWith(
+        expect.objectContaining({ id, leaseId: "lease-1" }),
+        undefined,
+      );
+      expect(retain).not.toHaveBeenCalled();
+    } finally {
+      signal.restore();
+      create.mockRestore();
+      release.mockRestore();
+      retain.mockRestore();
+      warn.mockRestore();
+      await close();
+    }
+  });
+
+  test("scoped serve prints a viewer link to its session", async () => {
+    const daemon = await import("../../../src/commands/local/daemon.js");
+    const { id, streamUrl, close } = await startSession();
+    const create = vi
+      .spyOn(daemon, "createLocalDaemonSession")
+      .mockResolvedValue({
+        id,
+        cwd: "/web",
+        label: "web",
+        streamUrl,
+        ingestUrl: streamUrl,
+      });
+    const retain = vi
+      .spyOn(daemon, "retainLocalDaemonSession")
+      .mockResolvedValue(undefined);
+    const signal = interceptShutdownSignal();
+    const func = (await serverCommand.loader()) as unknown as ServeFunc;
+    try {
+      const command = func.call(
+        { cwd: "/web" },
+        { ...flags, open: false, port: 0, session: "web" },
+      );
+      const hints = () =>
+        info.mock.calls
+          .map((c) => String(c[0]))
+          .filter((line) => line.startsWith("View events at "));
+      await vi.waitFor(() => expect(hints()).toHaveLength(1));
+      signal.trigger();
+      await command;
+      const url = new URL(hints()[0]!.slice("View events at ".length));
+      expect(url.searchParams.get("url")).toBe(
+        new URL("/stream", streamUrl).href,
+      );
+      expect(url.searchParams.get("session")).toBe(id);
+    } finally {
+      signal.restore();
+      create.mockRestore();
+      retain.mockRestore();
+      await close();
+    }
+  });
+
+  test("opens the UI for a session of its own", async () => {
     const signal = interceptShutdownSignal();
     const openBrowserMock = vi.mocked(openBrowser);
     openBrowserMock.mockClear();
     const func = (await serverCommand.loader()) as unknown as ServeFunc;
 
     try {
-      const command = func.call({}, { ...flags, port: 0 });
+      const command = func.call({ cwd: "/web" }, { ...flags, port: 0 });
       await vi.waitFor(() => expect(openBrowserMock).toHaveBeenCalledTimes(1));
       signal.trigger();
       await command;
       expectViewerHint();
+      expect(info.mock.calls.map((c) => String(c[0]))).toContainEqual(
+        expect.stringContaining("OTLP:"),
+      );
     } finally {
       signal.restore();
     }
 
     expect(openBrowserMock).toHaveBeenCalledWith(
       expect.stringMatching(
-        /^http:\/\/localhost:5173\/#stream=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fstream$/,
+        /^http:\/\/localhost:5173\/\?url=http%3A%2F%2Flocalhost%3A\d+%2Fstream&session=[\w-]+$/,
       ),
-    );
-  });
-
-  test("opens the UI when attaching to an existing receiver", async () => {
-    const signal = interceptShutdownSignal();
-    const openBrowserMock = vi.mocked(openBrowser);
-    openBrowserMock.mockClear();
-    const savedFetch = globalThis.fetch;
-    const realFetch = (globalThis as { __originalFetch?: typeof fetch })
-      .__originalFetch;
-    if (!realFetch) {
-      throw new Error("Expected the test preload to retain the native fetch");
-    }
-    globalThis.fetch = realFetch;
-    const { server, port } = await tryListen(
-      buildApp(createLocalRetentionBuffer(10).buffer),
-      0,
-      "127.0.0.1",
-    );
-    const func = (await serverCommand.loader()) as unknown as ServeFunc;
-
-    try {
-      const command = func.call({}, { ...flags, port });
-      await vi.waitFor(() => expect(openBrowserMock).toHaveBeenCalledTimes(1));
-      signal.trigger();
-      await command;
-      expectViewerHint();
-    } finally {
-      signal.restore();
-      globalThis.fetch = savedFetch;
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    }
-
-    expect(openBrowserMock).toHaveBeenCalledWith(
-      `http://localhost:5173/#stream=http%3A%2F%2F127.0.0.1%3A${port}%2Fstream`,
     );
   });
 });
@@ -475,518 +586,95 @@ describe("feedSSELine", () => {
   });
 });
 
-/** Minimal well-formed Sentry envelope used by the ingest/SSE tests. */
-const TEST_ENVELOPE =
-  '{"sdk":{"name":"sentry.node"}}\n{"type":"event"}\n{"message":"test"}';
-
-/**
- * Subscribe to the SSE stream at `streamPath`, ingest one envelope, and return
- * the decoded text of the first frame the subscriber receives.
- *
- * The subscription is registered inside `streamSSE`'s async callback, so the
- * envelope must not be posted until that callback has had a chance to run —
- * otherwise the subscriber misses it and the read hangs.
- */
-async function readFirstSSEEvent(streamPath: string): Promise<string> {
-  const buffer = createLocalRetentionBuffer(10).buffer;
-  const app = buildApp(buffer);
-
-  const res = await app.request(streamPath, {
-    headers: { Accept: "text/event-stream" },
-  });
-  if (!res.body) {
-    throw new Error("SSE response had no body");
-  }
-  const reader = res.body.getReader();
-  try {
-    await new Promise((resolve) => setImmediate(resolve));
-    await app.request("/stream", {
-      method: "POST",
-      headers: { "Content-Type": SENTRY_CONTENT_TYPE },
-      body: TEST_ENVELOPE,
-    });
-
-    const decoder = new TextDecoder();
-    let text = "";
-    while (!text.includes("event: ")) {
-      const { done, value } = await reader.read();
-      if (done) {
-        throw new Error(`SSE stream closed before an event arrived: ${text}`);
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-    return text;
-  } finally {
-    await reader.cancel();
-  }
-}
-
-describe("buildApp", () => {
-  test("hosted retention updates preserve standalone data and leave other controls blocked", async () => {
-    const retention = createLocalRetentionBuffer(500);
-    const app = buildApp(retention.buffer, { uiActions: true, retention });
-    await app.request("/stream", {
-      method: "POST",
-      headers: { "Content-Type": SENTRY_CONTENT_TYPE },
-      body: TEST_ENVELOPE,
-    });
-    const before = retention.buffer.read({ all: true });
-    const origin = "https://local.sentry.dev";
-    const preflight = await app.request("/retention", {
-      method: "OPTIONS",
-      headers: {
-        Origin: origin,
-        "Access-Control-Request-Method": "POST",
-        "Access-Control-Request-Headers": "content-type",
-        "Access-Control-Request-Private-Network": "true",
-      },
-    });
-    expect(preflight.status).toBe(204);
-    expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe(origin);
-    expect(preflight.headers.get("Access-Control-Allow-Private-Network")).toBe(
-      "true",
-    );
-    const updated = await app.request("/retention", {
-      method: "POST",
-      headers: { Origin: origin, "Content-Type": "application/json" },
-      body: '{"maxEnvelopes":50000}',
-    });
-    expect(updated.status).toBe(200);
-    expect(updated.headers.get("Access-Control-Allow-Origin")).toBe(origin);
-    expect(await updated.json()).toMatchObject({
-      maxEnvelopes: 50000,
-      retainedEnvelopes: 1,
-    });
-    for (const value of [-1, 0, 1.5, 50001, "1000", null]) {
-      expect(
-        (
-          await app.request("/retention", {
-            method: "POST",
-            headers: { Origin: origin },
-            body: JSON.stringify({ maxEnvelopes: value }),
-          })
-        ).status,
-      ).toBe(400);
-    }
-    expect(retention.buffer.read({ all: true })).toEqual(before);
-    expect(
-      (
-        await app.request("/clear", {
-          method: "DELETE",
-          headers: { Origin: origin },
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (
-        await app.request("/retention", {
-          method: "POST",
-          headers: { Origin: "https://evil.example" },
-          body: '{"maxEnvelopes":1000}',
-        })
-      ).status,
-    ).toBe(403);
-    const disabled = buildApp(retention.buffer, {
-      uiActions: false,
-      retention,
-    });
-    expect(
-      (
-        await disabled.request("/retention", {
-          method: "POST",
-          headers: { Origin: origin },
-          body: '{"maxEnvelopes":1000}',
-        })
-      ).status,
-    ).toBe(403);
-  });
-
-  test("changes legacy retention only when explicit and preserves history on rejected decreases", async () => {
-    const retention = createLocalRetentionBuffer(2);
-    const app = buildApp(retention.buffer, { uiActions: true, retention });
-    await app.request("/stream", {
-      method: "POST",
-      headers: { "Content-Type": SENTRY_CONTENT_TYPE },
-      body: TEST_ENVELOPE,
-    });
-    const retained = retention.buffer.read({ all: true });
-    for (const origin of ["https://example.com"]) {
-      expect(
-        (
-          await app.request("/retention", {
-            method: "POST",
-            headers: { Origin: origin },
-            body: '{"maxEnvelopes":1000}',
-          })
-        ).status,
-      ).toBe(403);
-    }
-    const fetchMock = vi.fn(
-      async (url: string, init?: RequestInit) =>
-        await app.request(new URL(url).pathname, init),
-    );
-    vi.stubGlobal("fetch", fetchMock);
+describe("sentry local serve --session", () => {
+  test("rejects a non-loopback --host before starting the daemon (CLI-5CY)", async () => {
+    const daemon = await import("../../../src/commands/local/daemon.js");
+    const create = vi.spyOn(daemon, "createLocalDaemonSession");
+    const func = (await serverCommand.loader()) as unknown as ServeFunc;
     try {
-      await configureExistingRetention("http://127.0.0.1:8969");
-      expect(fetchMock).not.toHaveBeenCalled();
-      await configureExistingRetention("http://127.0.0.1:8969", 1000);
-      expect(retention.getSettings().maxEnvelopes).toBe(1000);
-      expect(retention.buffer.read({ all: true })).toEqual(retained);
-      await expect(
-        configureExistingRetention("http://127.0.0.1:8969", 0),
-      ).rejects.toThrow(/integer/);
-      fetchMock.mockImplementation(
-        async () => new Response("{}", { status: 200 }),
-      );
-      await expect(
-        configureExistingRetention("http://127.0.0.1:8969", 2000),
-      ).rejects.toThrow(/did not confirm/);
-      fetchMock.mockImplementation(
-        async () => new Response(null, { status: 404 }),
-      );
-      await expect(
-        configureExistingRetention("http://127.0.0.1:8969", 2000),
-      ).rejects.toThrow(/does not support/);
+      const error = await func
+        .call(
+          { cwd: "/web" },
+          {
+            port: 8969,
+            host: "0.0.0.0",
+            quiet: true,
+            filter: [],
+            format: "human",
+            attributes: false,
+            open: false,
+            session: "web",
+          },
+        )
+        .catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(ValidationError);
+      expect(error).toMatchObject({
+        field: "host.not_loopback",
+        message: expect.stringContaining(
+          "--session requires a loopback --host",
+        ),
+      });
+      expect(create).not.toHaveBeenCalled();
     } finally {
-      vi.unstubAllGlobals();
+      create.mockRestore();
     }
-  });
-
-  test("health endpoint returns OK", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const res = await app.request("/health");
-    expect(res.status).toBe(200);
-    expect(await res.text()).toBe("OK");
-  });
-
-  test("advertises session-only UI capabilities", async () => {
-    const app = buildApp(createLocalRetentionBuffer(10).buffer, {
-      uiActions: true,
-    });
-
-    const res = await app.request("/capabilities");
-
-    expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({
-      actions: { clear: true, envelope: true },
-      retention: "session",
-    });
-  });
-
-  test("clears buffered envelopes and exposes a retained raw envelope", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer, { uiActions: true });
-    await app.request("/stream", {
-      method: "POST",
-      headers: { "Content-Type": SENTRY_CONTENT_TYPE },
-      body: TEST_ENVELOPE,
-    });
-    const container = buffer.read({ all: true })[0];
-    const envelopeId = container
-      ?.getParsedEnvelope()
-      ?.envelope[0].__spotlight_envelope_id.toString();
-
-    const raw = await app.request(`/envelope/${envelopeId}`);
-    expect(raw.status).toBe(200);
-    expect(await raw.text()).toBe(TEST_ENVELOPE);
-
-    const cleared = await app.request("/clear", { method: "DELETE" });
-    expect(cleared.status).toBe(204);
-    expect(buffer.read({ all: true })).toEqual([]);
-  });
-
-  test("ingest endpoint accepts envelopes and returns 204", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const envelope =
-      '{"sdk":{"name":"sentry.node"}}\n{"type":"event"}\n{"message":"test"}';
-    const res = await app.request("/stream", {
-      method: "POST",
-      headers: { "Content-Type": SENTRY_CONTENT_TYPE },
-      body: envelope,
-    });
-    expect(res.status).toBe(204);
-  });
-
-  test("ingest via /api/:projectId/envelope/ returns 204", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const envelope =
-      '{"sdk":{"name":"sentry.node"}}\n{"type":"event"}\n{"message":"test"}';
-    const res = await app.request("/api/123/envelope/", {
-      method: "POST",
-      headers: { "Content-Type": SENTRY_CONTENT_TYPE },
-      body: envelope,
-    });
-    expect(res.status).toBe(204);
-  });
-
-  test("ingest rejects oversized payloads with 413", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const res = await app.request("/stream", {
-      method: "POST",
-      headers: {
-        "Content-Type": SENTRY_CONTENT_TYPE,
-        "Content-Length": String(11 * 1024 * 1024),
-      },
-      body: "x".repeat(1024),
-    });
-    expect(res.status).toBe(413);
-  });
-
-  test("CORS allows localhost origins", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const res = await app.request("/health", {
-      headers: { Origin: "http://localhost:3000" },
-    });
-    expect(res.headers.get("access-control-allow-origin")).toBe(
-      "http://localhost:3000",
-    );
-  });
-
-  test("CORS allows the hosted local UI to read the event stream", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const res = await app.request("/stream", {
-      headers: { Origin: "https://local.sentry.dev" },
-    });
-    expect(res.headers.get("access-control-allow-origin")).toBe(
-      "https://local.sentry.dev",
-    );
-    if (res.body) {
-      await res.body.cancel();
-    }
-  });
-
-  test("CORS allows the configured Sentry Local preview to read the event stream", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-    const origin =
-      "https://sentry-local-git-codex-featlocal-observability-workspace.sentry.dev";
-
-    const res = await app.request("/stream", {
-      headers: { Origin: origin },
-    });
-    expect(res.headers.get("access-control-allow-origin")).toBe(origin);
-    if (res.body) {
-      await res.body.cancel();
-    }
-  });
-
-  test("CORS allows HTTPS Sentry Local preview branches to read the event stream", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-    const origin = "https://sentry-local-git-feature-branch.sentry.dev";
-
-    const res = await app.request("/stream", {
-      headers: { Origin: origin },
-    });
-
-    expect(res.headers.get("access-control-allow-origin")).toBe(origin);
-    if (res.body) {
-      await res.body.cancel();
-    }
-  });
-
-  test("CORS blocks unrelated Sentry-hosted origins from reading the event stream", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const res = await app.request("/stream", {
-      headers: { Origin: "https://cli.sentry.dev" },
-    });
-
-    expect(res.headers.get("access-control-allow-origin")).toBeNull();
-    if (res.body) {
-      await res.body.cancel();
-    }
-  });
-
-  test("CORS permits the SSE resume header from the hosted local UI", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const res = await app.request("/stream", {
-      method: "OPTIONS",
-      headers: {
-        Origin: "https://local.sentry.dev",
-        "Access-Control-Request-Method": "GET",
-        "Access-Control-Request-Headers": "Last-Event-ID",
-        "Access-Control-Request-Private-Network": "true",
-      },
-    });
-    expect(res.headers.get("access-control-allow-headers")).toContain(
-      "Last-Event-ID",
-    );
-    expect(res.headers.get("access-control-allow-private-network")).toBe(
-      "true",
-    );
-    expect(res.headers.get("vary")).toContain(
-      "Access-Control-Request-Private-Network",
-    );
-  });
-
-  test("rejects hosted-origin writes to the local receiver", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const res = await app.request("/stream", {
-      method: "POST",
-      headers: {
-        Origin: "https://local.sentry.dev",
-        "Content-Type": SENTRY_CONTENT_TYPE,
-      },
-      body: '{"type":"event"}\n{}',
-    });
-    expect(res.status).toBe(403);
-    expect(res.headers.get("access-control-allow-origin")).toBeNull();
-  });
-
-  test("rejects hosted-origin receiver controls", async () => {
-    const app = buildApp(createLocalRetentionBuffer(10).buffer, {
-      uiActions: true,
-    });
-
-    const res = await app.request("/capabilities", {
-      headers: { Origin: "https://local.sentry.dev" },
-    });
-
-    expect(res.status).toBe(403);
-  });
-
-  test("does not expose receiver controls without loopback authorization", async () => {
-    const app = buildApp(createLocalRetentionBuffer(10).buffer);
-
-    expect((await app.request("/capabilities")).status).toBe(403);
-    expect((await app.request("/clear", { method: "DELETE" })).status).toBe(
-      403,
-    );
-  });
-
-  test("CORS blocks lookalike hosted UI origins", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const res = await app.request("/health", {
-      headers: { Origin: "https://local.sentry.dev.example.com" },
-    });
-    expect(res.headers.get("access-control-allow-origin")).toBeNull();
-  });
-
-  test("CORS requires HTTPS for hosted Sentry preview origins", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const res = await app.request("/stream", {
-      headers: {
-        Origin: "http://sentry-local-git-feature-branch.sentry.dev",
-      },
-    });
-
-    expect(res.headers.get("access-control-allow-origin")).toBeNull();
-    if (res.body) {
-      await res.body.cancel();
-    }
-  });
-
-  test("limits the configured Sentry Local preview to stream reads", async () => {
-    const app = buildApp(createLocalRetentionBuffer(10).buffer, {
-      uiActions: true,
-    });
-    const origin =
-      "https://sentry-local-git-codex-featlocal-observability-workspace.sentry.dev";
-
-    const [write, controls] = await Promise.all([
-      app.request("/stream", {
-        method: "POST",
-        headers: {
-          Origin: origin,
-          "Content-Type": SENTRY_CONTENT_TYPE,
-        },
-        body: '{"type":"event"}\n{}',
-      }),
-      app.request("/capabilities", { headers: { Origin: origin } }),
-    ]);
-
-    expect(write.status).toBe(403);
-    expect(controls.status).toBe(403);
-  });
-
-  test("CORS blocks non-localhost origins", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const res = await app.request("/health", {
-      headers: { Origin: "http://evil.example.com" },
-    });
-    expect(res.headers.get("access-control-allow-origin")).toBeNull();
-  });
-
-  test("SSE stream endpoint returns event-stream content type", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const res = await app.request("/stream", {
-      headers: { Accept: "text/event-stream" },
-    });
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("text/event-stream");
-    // Abort to avoid hanging
-    if (res.body) {
-      await res.body.cancel();
-    }
-  });
-
-  test("advertises itself as a Spotlight sidecar via X-Powered-By", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const res = await app.request("/health");
-    // The literal is spelled out rather than compared against the constant:
-    // Spotlight's isSidecarRunning() matches this exact string, so a rename
-    // here would silently break desktop-app detection.
-    expect(res.headers.get("x-powered-by")).toBe("spotlight-by-sentry");
-  });
-
-  test("sets X-Powered-By on ingest responses too", async () => {
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const app = buildApp(buffer);
-
-    const res = await app.request("/stream", {
-      method: "POST",
-      headers: { "Content-Type": SENTRY_CONTENT_TYPE },
-      body: TEST_ENVELOPE,
-    });
-    expect(res.headers.get("x-powered-by")).toBe(SERVER_IDENTIFIER);
-  });
-
-  test("SSE event type carries no base64 suffix by default", async () => {
-    const chunk = await readFirstSSEEvent("/stream");
-    expect(chunk).toContain(`event: ${SENTRY_CONTENT_TYPE}\n`);
-  });
-
-  test("SSE event type gains ;base64 suffix when the client asks for it", async () => {
-    const chunk = await readFirstSSEEvent("/stream?base64=1");
-    expect(chunk).toContain(`event: ${SENTRY_CONTENT_TYPE};base64\n`);
   });
 });
 
-describe("isServerRunning", () => {
-  test("returns true when /health answers with an error status", async () => {
+describe("sentry local serve on a port held by another process", () => {
+  test("fails instead of attaching", async () => {
+    const foreign = new Hono();
+    foreign.get("/health", (c) => c.text("Not Found", 404));
+    const { server, port } = await tryListen(foreign, 0, "127.0.0.1");
+    const savedFetch = globalThis.fetch;
+    const realFetch = (globalThis as { __originalFetch?: typeof fetch })
+      .__originalFetch;
+    if (realFetch) {
+      globalThis.fetch = realFetch;
+    }
+    const func = (await serverCommand.loader()) as unknown as ServeFunc;
+
+    try {
+      const error = await func
+        .call(
+          { cwd: "/web" },
+          {
+            port,
+            host: "127.0.0.1",
+            quiet: true,
+            filter: [],
+            format: "human",
+            attributes: false,
+            open: false,
+          },
+        )
+        .catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(ValidationError);
+      expect(error).toMatchObject({
+        field: PORT_IN_USE_FIELD,
+        message: expect.stringContaining(
+          `Port ${port} is already in use by another process`,
+        ),
+      });
+    } finally {
+      globalThis.fetch = savedFetch;
+      await new Promise<void>((done) => server.close(() => done()));
+    }
+  });
+});
+
+describe("probeLocalHealth", () => {
+  test("finds a receiver whose /health answers with an error status", async () => {
     // Spotlight's sidecar can 5xx on /health while still holding the port and
     // ingesting envelopes. Reporting "no server" made the CLI try to bind the
     // port anyway and abort with "Port 8969 is already in use".
+    // The sidecar sets X-Powered-By in middleware, so the header comes back
+    // with the error too.
     const unhealthy = new Hono();
-    unhealthy.get("/health", (c) => c.text("Internal Server Error", 500));
+    unhealthy.get("/health", (c) => {
+      c.header("X-Powered-By", SERVER_IDENTIFIER);
+      return c.text("Internal Server Error", 500);
+    });
     const { server, port } = await tryListen(unhealthy, 0, "127.0.0.1");
 
     const savedFetch = globalThis.fetch;
@@ -997,16 +685,99 @@ describe("isServerRunning", () => {
     }
 
     try {
-      await expect(isServerRunning(`http://127.0.0.1:${port}`)).resolves.toBe(
-        true,
-      );
+      await expect(
+        probeLocalHealth(`http://127.0.0.1:${port}`, 2000),
+      ).resolves.toBe("receiver");
     } finally {
       globalThis.fetch = savedFetch;
       await new Promise<void>((done) => server.close(() => done()));
     }
   });
 
-  test("rejects a port that a Sentry Local daemon holds", async () => {
+  /** Who the probe says holds `port`, over a real connection. */
+  async function holderOf(port: number): Promise<string> {
+    const savedFetch = globalThis.fetch;
+    globalThis.fetch = originalFetch();
+    try {
+      return await probeLocalHealth(`http://127.0.0.1:${port}`, 500);
+    } finally {
+      globalThis.fetch = savedFetch;
+    }
+  }
+
+  /** Listen on a free loopback port with a raw TCP or TLS server. */
+  async function listenRaw(
+    server: NetServer,
+  ): Promise<{ server: NetServer; port: number }> {
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      throw new Error("Expected a TCP address");
+    }
+    return { server, port: address.port };
+  }
+
+  function closeRaw(server: NetServer, sockets: Set<Socket>): Promise<void> {
+    for (const socket of sockets) socket.destroy();
+    return new Promise<void>((done) => server.close(() => done()));
+  }
+
+  test("finds a listener that never answers /health", async () => {
+    const sockets = new Set<Socket>();
+    const { server, port } = await listenRaw(
+      createNetServer((socket) => sockets.add(socket)),
+    );
+    try {
+      expect(await holderOf(port)).toBe("unresponsive");
+    } finally {
+      await closeRaw(server, sockets);
+    }
+  }, 10_000);
+
+  test("finds a listener that does not speak HTTP", async () => {
+    const sockets = new Set<Socket>();
+    const { server, port } = await listenRaw(
+      createNetServer((socket) => {
+        sockets.add(socket);
+        socket.write("SSH-2.0-OpenSSH_9.6\r\n");
+      }),
+    );
+    try {
+      expect(await holderOf(port)).toBe("unresponsive");
+    } finally {
+      await closeRaw(server, sockets);
+    }
+  });
+
+  test("finds a listener that speaks TLS", async () => {
+    const sockets = new Set<Socket>();
+    const tls = createTlsServer({});
+    tls.on("connection", (socket: Socket) => sockets.add(socket));
+    tls.on("tlsClientError", () => {});
+    const { server, port } = await listenRaw(tls);
+    try {
+      expect(await holderOf(port)).toBe("unresponsive");
+    } finally {
+      await closeRaw(server, sockets);
+    }
+  });
+
+  test("does not follow a /health that redirects to a receiver", async () => {
+    const receiver = await startServe();
+    const redirect = new Hono();
+    redirect.get("/health", (c) =>
+      c.redirect(`http://127.0.0.1:${receiver.port}/health`, 302),
+    );
+    const { server, port } = await tryListen(redirect, 0, "127.0.0.1");
+    try {
+      expect(await holderOf(port)).toBe("foreign");
+    } finally {
+      await new Promise<void>((done) => server.close(() => done()));
+      await receiver.close();
+    }
+  });
+
+  test("finds a Sentry Local daemon", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -1016,20 +787,192 @@ describe("isServerRunning", () => {
     );
     try {
       await expect(
-        isServerRunning("http://127.0.0.1:8969"),
-      ).rejects.toMatchObject({
-        name: "ValidationError",
-        field: PORT_HELD_BY_DAEMON_FIELD,
-      });
+        probeLocalHealth("http://127.0.0.1:8969", 2000),
+      ).resolves.toBe("daemon");
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  test("returns false when no server is running", async () => {
-    // isServerRunning uses global fetch which is mocked in tests.
-    // Verify the function handles connection errors gracefully.
-    const result = await isServerRunning("http://127.0.0.1:19999");
-    expect(result).toBe(false);
+  test("finds nothing when no server is running", async () => {
+    vi.stubGlobal("fetch", rejectLikeNodeFetch("ECONNREFUSED"));
+    try {
+      await expect(
+        probeLocalHealth("http://127.0.0.1:19999", 2000),
+      ).resolves.toBe("none");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("finds nothing when both localhost addresses refuse", async () => {
+    // Dual-stack `localhost`: Node wraps both refusals in an AggregateError
+    // and copies ECONNREFUSED onto it.
+    const refused = Object.assign(
+      new AggregateError(
+        [
+          Object.assign(new Error("connect ECONNREFUSED ::1:8969"), {
+            code: "ECONNREFUSED",
+          }),
+          Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8969"), {
+            code: "ECONNREFUSED",
+          }),
+        ],
+        // oxlint-disable-next-line unicorn/error-message -- Node gives this AggregateError an empty message
+        "",
+      ),
+      { code: "ECONNREFUSED" },
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("fetch failed", { cause: refused });
+      }),
+    );
+    try {
+      await expect(
+        probeLocalHealth("http://localhost:8969", 2000),
+      ).resolves.toBe("none");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test.each([
+    "ENOTFOUND",
+    "EAI_AGAIN",
+    "EHOSTUNREACH",
+    "ENETUNREACH",
+    "EADDRNOTAVAIL",
+  ])(
+    "finds nothing at an address it cannot reach (%s), so the bind reports it",
+    async (code) => {
+      // A bad --host is not a busy port; the bind's own error says what's wrong.
+      vi.stubGlobal("fetch", rejectLikeNodeFetch(code));
+      try {
+        await expect(
+          probeLocalHealth("http://typo.invalid:8969", 2000),
+        ).resolves.toBe("none");
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  test("finds nothing at an OS-assigned port without probing it", async () => {
+    // --port 0 asks the OS for a free port, so there is nothing to attach to.
+    // On macOS, fetching port 0 fails with EADDRNOTAVAIL, not a refusal.
+    const fetchSpy = vi.fn(async () => new Response("OK"));
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      await expect(probeLocalHealth("http://127.0.0.1:0", 2000)).resolves.toBe(
+        "none",
+      );
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("finds nothing at a free port that fetch refuses to dial", async () => {
+    // Node's fetch blocks some ports (6000, 10080, ...) with "bad port" before
+    // it connects, so the failure says nothing about the port.
+    const probe = createNetServer();
+    await new Promise<void>((done) => probe.listen(0, "127.0.0.1", done));
+    const port = (probe.address() as { port: number }).port;
+    await new Promise<void>((done) => probe.close(() => done()));
+    vi.stubGlobal("fetch", rejectLikeBlockedPort());
+    try {
+      await expect(
+        probeLocalHealth(`http://127.0.0.1:${port}`, 2000),
+      ).resolves.toBe("none");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("finds a listener on a port that fetch refuses to dial", async () => {
+    const holder = createNetServer((socket) => socket.resume());
+    await new Promise<void>((done) => holder.listen(0, "127.0.0.1", done));
+    const port = (holder.address() as { port: number }).port;
+    vi.stubGlobal("fetch", rejectLikeBlockedPort());
+    try {
+      await expect(
+        probeLocalHealth(`http://127.0.0.1:${port}`, 2000),
+      ).resolves.toBe("unresponsive");
+    } finally {
+      vi.unstubAllGlobals();
+      await new Promise<void>((done) => holder.close(() => done()));
+    }
+  });
+});
+
+/** A fetch that fails the way Node's does for a port it blocks, like 6000. */
+function rejectLikeBlockedPort() {
+  return vi.fn(async () => {
+    throw new TypeError("fetch failed", { cause: new Error("bad port") });
+  });
+}
+
+/** A fetch that fails the way Node's does when the connection fails with `code`. */
+function rejectLikeNodeFetch(code: string) {
+  return vi.fn(async () => {
+    throw new TypeError("fetch failed", {
+      cause: Object.assign(new Error(`connect ${code}`), { code }),
+    });
+  });
+}
+
+describe("oversized envelopes", () => {
+  /** One byte over the encoded ingest limit; SDKs ignore the 413 and drop it. */
+  const OVERSIZED_BODY = "x".repeat(MAX_BODY_BYTES + 1);
+  const OVERSIZED_WARNING = /over the .*ingest limit/;
+
+  function postOversized(app: Hono, url: string): Promise<Response> {
+    return Promise.resolve(
+      app.request(url, {
+        method: "POST",
+        headers: { "Content-Type": SENTRY_CONTENT_TYPE },
+        body: OVERSIZED_BODY,
+      }),
+    );
+  }
+
+  test("a session tail warns when the daemon rejects an oversized envelope", async () => {
+    const plane = createLocalControlPlane({ controlToken: "oversize-test" });
+    const session = plane.sessionStore.create({ label: "web", cwd: "/web" });
+    const base = `http://localhost:8969/stream/${session.id}`;
+    const savedFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const response = await plane.app.request(url, init);
+      setTimeout(() => {
+        void (async () => {
+          await postOversized(plane.app, base);
+          await postOversized(plane.app, base);
+          plane.sessionStore.close(session.id);
+        })();
+      }, 50);
+      return response;
+    };
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      await consumeSSE({
+        streamUrl: base,
+        activeFilters: new Set(),
+        signal: AbortSignal.timeout(3000),
+      });
+      const warnings = warn.mock.calls
+        .map((call) => String(call[0]))
+        .filter((line) => OVERSIZED_WARNING.test(line));
+      // The second drop is held back, then printed when the tail ends.
+      expect(warnings).toEqual([
+        expect.stringMatching(/^Dropped an envelope over/),
+        expect.stringMatching(/^Dropped 1 more envelope over/),
+      ]);
+    } finally {
+      globalThis.fetch = savedFetch;
+      warn.mockRestore();
+    }
   });
 });

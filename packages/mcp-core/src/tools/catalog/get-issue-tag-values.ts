@@ -44,7 +44,7 @@ export const getIssueTagValuesOutputSchema = z.object({
 export default defineTool({
   name: "get_issue_tag_values",
   title: "Get Issue Tag Values",
-  skills: ["inspect"], // Available in inspect skill for understanding issue distribution
+  access: ["inspect"], // Available in inspect access for understanding issue distribution
   requiredScopes: ["event:read"],
   description:
     "Get the tag value distribution of a Sentry issue: counts of each browser, environment, release, URL, or other tag value affected. Tag keys vary by platform, SDK, and custom tags.",
@@ -74,19 +74,6 @@ export default defineTool({
     const apiService = apiServiceFromContext(context, {
       regionUrl: params.regionUrl ?? undefined,
     });
-
-    // Validate that we have the minimum required parameters
-    if (!params.issueUrl && !params.issueId) {
-      throw new UserInputError(
-        "Either `issueId` or `issueUrl` must be provided",
-      );
-    }
-
-    if (!params.issueUrl && !params.organizationSlug) {
-      throw new UserInputError(
-        "`organizationSlug` is required when providing `issueId`",
-      );
-    }
 
     const { organizationSlug: orgSlug, issueId: parsedIssueId } =
       parseIssueParams({
@@ -175,6 +162,7 @@ async function explainTagValuesNotFound({
     // The list only refines the 404, so a failed list (rate limit, server
     // error, unexpected body) must not replace it with a worse error.
     if (
+      !apiService.signal?.aborted &&
       !(listError instanceof ApiClientError) &&
       !(listError instanceof ConfigurationError)
     ) {

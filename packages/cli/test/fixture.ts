@@ -7,6 +7,7 @@
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { setAuthToken as dbSetAuthToken } from "../src/lib/db/auth.js";
 import { closeDatabase } from "../src/lib/db/index.js";
 
@@ -56,32 +57,37 @@ export type CliResult = {
  * bun, which hits TDZ errors from circular imports in the db/ layer — see
  * issue #1070).
  */
-export function getCliCommand(): string[] {
-  const binaryPath = process.env.SENTRY_CLI_BINARY;
+export function getCliCommand(): [string, ...string[]] {
+  const binaryPath = process.env["SENTRY_CLI_BINARY"];
   if (binaryPath) {
     if (/\.[cm]?js$/i.test(binaryPath)) {
       return [process.execPath, binaryPath];
     }
     return [binaryPath];
   }
+  // Absolute, so a test can run the CLI in a directory of its own
+  const cliDir = join(import.meta.dirname, "..");
   return [
-    "node",
+    process.execPath,
     "--experimental-strip-types",
     "--import",
-    "./script/require-shim.mjs",
-    "src/bin.ts",
+    pathToFileURL(join(cliDir, "script/require-shim.mjs")).href,
+    join(cliDir, "src/bin.ts"),
   ];
 }
+
+/** Where to run the CLI and what to add to its environment. */
+type RunOptions = {
+  cwd?: string;
+  env?: Record<string, string>;
+};
 
 /**
  * Run CLI command and capture output.
  */
 export async function runCli(
   args: string[],
-  options?: {
-    cwd?: string;
-    env?: Record<string, string>;
-  },
+  options?: RunOptions,
 ): Promise<CliResult> {
   const cliDir = join(import.meta.dirname, "..");
   const [cmdBin, ...cmdArgs] = getCliCommand();
@@ -114,7 +120,7 @@ export async function runCli(
 }
 
 export type E2EContext = {
-  run: (args: string[]) => Promise<CliResult>;
+  run: (args: string[], options?: RunOptions) => Promise<CliResult>;
   /** Write auth token directly to this context's config directory (race-safe) */
   setAuthToken: (token: string) => Promise<void>;
   configDir: string;
@@ -139,14 +145,16 @@ export function createE2EContext(
   return {
     configDir,
     serverUrl,
-    run: (args: string[]) =>
+    run: (args: string[], options?: RunOptions) =>
       runCli(args, {
+        ...options,
         env: {
           SENTRY_AUTH_TOKEN: "",
           SENTRY_TOKEN: "",
           [CONFIG_DIR_ENV_VAR]: configDir,
           SENTRY_URL: serverUrl,
           SENTRY_CLI_NO_TELEMETRY: "1",
+          ...options?.env,
         },
       }),
     /**

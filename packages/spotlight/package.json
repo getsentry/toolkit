@@ -1,0 +1,62 @@
+{
+  "name": "@spotlightjs/spotlight",
+  "version": "5.0.0",
+  "description": "Deprecated: forwards to `sentry local` from the Sentry CLI. Use `npx sentry local` instead.",
+  "type": "module",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=20.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "FSL-1.1-Apache-2.0",
+  "author": "Sentry",
+  "homepage": "https://github.com/getsentry/toolkit/tree/main/packages/spotlight#readme",
+  "keywords": [
+    "sentry",
+    "spotlight"
+  ],
+  "bugs": {
+    "url": "https://github.com/getsentry/toolkit/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getsentry/toolkit.git",
+    "directory": "packages/spotlight"
+  },
+  "bin": {
+    "spotlight": "./bin/spotlight.js"
+  },
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./sdk": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "bin/spotlight.js",
+    "index.js",
+    "index.d.ts",
+    "LICENSE.md"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:ci": "vitest run --reporter=default --reporter=junit --outputFile=tests.junit.xml",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "sentry": ">=4.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

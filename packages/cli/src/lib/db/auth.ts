@@ -271,9 +271,9 @@ export type AuthSource = "env:SENTRY_AUTH_TOKEN" | "env:SENTRY_TOKEN" | "oauth";
 
 export type AuthConfig = {
   token?: string;
-  refreshToken?: string;
-  expiresAt?: number;
-  issuedAt?: number;
+  refreshToken?: string | undefined;
+  expiresAt?: number | undefined;
+  issuedAt?: number | undefined;
   source: AuthSource;
 };
 
@@ -297,14 +297,14 @@ export function getRawEnvToken(): string | undefined {
 function getEnvToken(): { token: string; source: AuthSource } | undefined {
   // Preserve presence rules: whitespace is unset, but control-only credentials
   // must remain selected so validation cannot silently fall back to another identity.
-  const authToken = getEnv().SENTRY_AUTH_TOKEN?.trim();
+  const authToken = getEnv()["SENTRY_AUTH_TOKEN"]?.trim();
   if (authToken) {
     return {
       token: trimAuthToken(authToken) || authToken,
       source: "env:SENTRY_AUTH_TOKEN",
     };
   }
-  const sentryToken = getEnv().SENTRY_TOKEN?.trim();
+  const sentryToken = getEnv()["SENTRY_TOKEN"]?.trim();
   if (sentryToken) {
     return {
       token: trimAuthToken(sentryToken) || sentryToken,
@@ -339,7 +339,7 @@ export function getActiveEnvVarName(): string {
  * `true`, `yes`, `on`, ...). Negative or unrecognized values leave it off.
  */
 export function isForceEnvTokenSet(): boolean {
-  return parseBoolValue(getEnv().SENTRY_FORCE_ENV_TOKEN ?? "") === true;
+  return parseBoolValue(getEnv()["SENTRY_FORCE_ENV_TOKEN"] ?? "") === true;
 }
 
 /** Whether `SENTRY_FORCE_ENV_TOKEN` makes a set env token the only credential. */
@@ -404,30 +404,21 @@ export function getAuthConfig(): AuthConfig | undefined {
     }
   }
 
-  const dbConfig = withDbSpan("getAuthConfig", () => {
-    const row = getAuthRow();
-
-    if (!row?.token) {
-      return;
-    }
-
-    // Skip expired tokens without a refresh token — they're unusable.
-    // Expired tokens WITH a refresh token are kept: auth refresh and
-    // refreshToken() need them to perform the OAuth refresh flow.
-    if (row.expires_at && Date.now() > row.expires_at && !row.refresh_token) {
-      return;
-    }
-
+  const row = getAuthRow();
+  // Skip expired tokens without a refresh token — they're unusable.
+  // Expired tokens WITH a refresh token are kept: auth refresh and
+  // refreshToken() need them to perform the OAuth refresh flow.
+  if (
+    row?.token &&
+    !(row.expires_at && Date.now() > row.expires_at && !row.refresh_token)
+  ) {
     return {
-      token: row.token ?? undefined,
+      token: row.token,
       refreshToken: row.refresh_token ?? undefined,
       expiresAt: row.expires_at ?? undefined,
       issuedAt: row.issued_at ?? undefined,
-      source: "oauth" as const,
+      source: "oauth",
     };
-  });
-  if (dbConfig) {
-    return dbConfig;
   }
 
   // No stored OAuth — fall back to env token
@@ -452,17 +443,15 @@ export function getAuthConfig(): AuthConfig | undefined {
 export function getStoredAuthHost(): string | undefined {
   // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
-    return withDbSpan("getStoredAuthHost", () => {
-      const row = getAuthRow();
-      if (!row?.token) {
-        return;
-      }
-      if (row.host) {
-        return row.host;
-      }
-      // Lazy migration for pre-v16 rows
-      return migrateNullHost(row);
-    });
+    const row = getAuthRow();
+    if (!row?.token) {
+      return;
+    }
+    if (row.host) {
+      return row.host;
+    }
+    // Lazy migration for pre-v16 rows
+    return migrateNullHost(row);
   } catch {
     return;
   }
@@ -480,17 +469,15 @@ export function getStoredAuthHost(): string | undefined {
 export function hasUsableStoredToken(): boolean {
   // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
-    return withDbSpan("hasUsableStoredToken", () => {
-      const row = getAuthRow();
-      if (!row?.token) {
-        return false;
-      }
-      // Match getAuthConfig's filter: expired-no-refresh rows are unusable
-      if (row.expires_at && Date.now() > row.expires_at && !row.refresh_token) {
-        return false;
-      }
-      return true;
-    });
+    const row = getAuthRow();
+    if (!row?.token) {
+      return false;
+    }
+    // Match getAuthConfig's filter: expired-no-refresh rows are unusable
+    if (row.expires_at && Date.now() > row.expires_at && !row.refresh_token) {
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }
@@ -510,19 +497,17 @@ export function hasUsableStoredToken(): boolean {
 export function getUsableStoredTokenHost(): string | undefined {
   // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
-    return withDbSpan("getUsableStoredTokenHost", () => {
-      const row = getAuthRow();
-      if (!row?.token) {
-        return;
-      }
-      if (row.expires_at && Date.now() > row.expires_at && !row.refresh_token) {
-        return;
-      }
-      if (row.host) {
-        return row.host;
-      }
-      return migrateNullHost(row);
-    });
+    const row = getAuthRow();
+    if (!row?.token) {
+      return;
+    }
+    if (row.expires_at && Date.now() > row.expires_at && !row.refresh_token) {
+      return;
+    }
+    if (row.host) {
+      return row.host;
+    }
+    return migrateNullHost(row);
   } catch {
     return;
   }
@@ -583,21 +568,9 @@ function computeAuthToken(): string | undefined {
     }
   }
 
-  const dbToken = withDbSpan("getAuthToken", () => {
-    const row = getAuthRow();
-
-    if (!row?.token) {
-      return;
-    }
-
-    if (row.expires_at && Date.now() > row.expires_at) {
-      return;
-    }
-
+  const row = getAuthRow();
+  if (row?.token && !(row.expires_at && Date.now() > row.expires_at)) {
     return row.token;
-  });
-  if (dbToken) {
-    return dbToken;
   }
 
   // No stored OAuth — fall back to env token
@@ -667,8 +640,9 @@ export function resetAccountSelection(): void {
  */
 export type SetAuthTokenOptions = {
   host?: string;
-  newAccount?: boolean;
-  accountId?: string;
+  clientId?: string | undefined;
+  newAccount?: boolean | undefined;
+  accountId?: string | undefined;
 };
 
 /** Drop all memoized active-credential state after an account mutation. */
@@ -711,7 +685,7 @@ export function setAuthToken(
     // SENTRY_HOST or `.sentryclirc` says. With none there, a new account.
     // Re-authorizing a specific account targets exactly that account.
     const existing = reauthorizeId
-      ? findAccountToReauthorize(reauthorizeId, options?.host)
+      ? findAccountToReauthorize(reauthorizeId, options.host)
       : options?.newAccount
         ? undefined
         : findAccountToReplace(options?.host);
@@ -732,6 +706,7 @@ export function setAuthToken(
       host,
       token: normalizedToken,
       refresh_token: newRefreshToken ?? null,
+      client_id: options?.clientId ?? null,
       expires_at: expiresAt,
       issued_at: issuedAt,
     };
@@ -743,11 +718,12 @@ export function setAuthToken(
       return insertActiveAccountRow(values, now);
     }
     db.query(
-      "UPDATE accounts SET host = ?, token = ?, refresh_token = ?, expires_at = ?, issued_at = ?, updated_at = ? WHERE account_id = ?",
+      "UPDATE accounts SET host = ?, token = ?, refresh_token = ?, client_id = ?, previous_refresh_identity = NULL, expires_at = ?, issued_at = ?, updated_at = ? WHERE account_id = ?",
     ).run(
       values.host,
       values.token,
       values.refresh_token,
+      values.client_id,
       values.expires_at,
       values.issued_at,
       now,
@@ -848,13 +824,16 @@ export function getAccountIdToReplace(host: string): string | undefined {
 
 /**
  * Clear caches whose entries are scoped to one identity's permissions but
- * not keyed by it (pagination cursors, issue-id → org mappings, completion
- * entities), plus the in-process trust extension.
+ * not keyed by it (pagination cursors, issue-id → org mappings, repository →
+ * project links, completion entities), plus the in-process trust extension.
  */
 function clearUnscopedIdentityCaches(): void {
   const db = getDatabase();
   db.query("DELETE FROM pagination_cursors").run();
   clearAllIssueOrgCache();
+  // Inline, not `clearRepoProjectCache()`: importing that module would load
+  // valibot on the shell completion fast path.
+  db.query("DELETE FROM repo_project_cache").run();
   clearCompletionCache();
   clearTrustedHostState();
 }
@@ -962,7 +941,7 @@ async function invalidateAccountCredentials(accountId: string): Promise<void> {
     const db = getDatabase();
     deleteAccountOrgRegions(row);
     db.query(
-      "UPDATE accounts SET token = NULL, refresh_token = NULL, expires_at = NULL, issued_at = NULL, updated_at = ? WHERE account_id = ?",
+      "UPDATE accounts SET token = NULL, refresh_token = NULL, client_id = NULL, previous_refresh_identity = NULL, expires_at = NULL, issued_at = NULL, updated_at = ? WHERE account_id = ?",
     ).run(Date.now(), accountId);
     clearUnscopedIdentityCaches();
   });
@@ -982,7 +961,7 @@ function followDefaultAccountHost(host: string): void {
   if (isSameServer(getConfiguredUrlOrUndefined() ?? DEFAULT_SENTRY_URL, host)) {
     return;
   }
-  getEnv().SENTRY_URL = host;
+  getEnv()["SENTRY_URL"] = host;
   markPersistedDefaultUrl(host);
 }
 
@@ -1182,14 +1161,14 @@ export function withStoredAccount<T>(
   fn: () => Promise<T>,
 ): Promise<T> {
   const env: NodeJS.ProcessEnv = { ...getEnv() };
-  delete env.SENTRY_HOST;
-  env.SENTRY_URL = account.host;
+  delete env["SENTRY_HOST"];
+  env["SENTRY_URL"] = account.host;
   // Only the account's own credentials: an env token (forced or as a
   // fallback when the stored one is unusable) must never be sent to the
   // account's server.
-  delete env.SENTRY_AUTH_TOKEN;
-  delete env.SENTRY_TOKEN;
-  delete env.SENTRY_FORCE_ENV_TOKEN;
+  delete env["SENTRY_AUTH_TOKEN"];
+  delete env["SENTRY_TOKEN"];
+  delete env["SENTRY_FORCE_ENV_TOKEN"];
   return withEnv(env, () => {
     getAccountScope().accountId = account.id;
     return fn();
@@ -1211,9 +1190,9 @@ export function withEnvAccount<T>(
   fn: () => Promise<T>,
 ): Promise<T> {
   const env: NodeJS.ProcessEnv = { ...getEnv() };
-  delete env.SENTRY_HOST;
-  env.SENTRY_URL = account.host;
-  env.SENTRY_FORCE_ENV_TOKEN = "1";
+  delete env["SENTRY_HOST"];
+  env["SENTRY_URL"] = account.host;
+  env["SENTRY_FORCE_ENV_TOKEN"] = "1";
   return withEnv(env, fn);
 }
 
@@ -1344,7 +1323,7 @@ function computeIdentityFingerprint(): string {
     }
   }
 
-  const row = withDbSpan("getIdentityFingerprint", getAuthRow);
+  const row = getAuthRow();
   // Prefer refresh_token: stable across access-token rotation.
   if (row?.refresh_token) {
     return hashIdentity("oauth", row.refresh_token);
@@ -1366,13 +1345,16 @@ export type CredentialContext = Readonly<{
   token: string;
   host: string;
   identity: string;
-  source: AuthSource;
+  /** `local`: the dummy credential of Sentry Local (`lib/local-server.ts`). */
+  source: AuthSource | "local";
   refreshable: boolean;
   expiresAt?: number;
   issuedAt?: number;
 }>;
 
-function envCredentialContext(): CredentialContext | undefined {
+function envCredentialContext():
+  | (CredentialContext & { source: AuthSource })
+  | undefined {
   const token = getEnvToken();
   if (!token) {
     return;
@@ -1393,7 +1375,7 @@ export function getCredentialContext(): CredentialContext | undefined {
       return forced;
     }
   }
-  const row = withDbSpan("getCredentialContext", getAuthRow);
+  const row = getAuthRow();
   if (
     row?.token &&
     (!row.expires_at || Date.now() <= row.expires_at || row.refresh_token)
@@ -1462,7 +1444,7 @@ export function hasStoredAuthCredentials(): boolean {
 
 export type RefreshTokenOptions = {
   /** Bypass threshold check and always refresh */
-  force?: boolean;
+  force?: boolean | undefined;
   expectedCredential?: Pick<CredentialContext, "host" | "identity">;
 };
 
@@ -1481,6 +1463,7 @@ type StoredCredentialSnapshot = {
   accountId: string;
   token: string;
   refreshToken: string;
+  clientId: string | null;
   expiresAt: number | null;
   issuedAt: number | null;
   updatedAt: number;
@@ -1540,6 +1523,7 @@ function rowMatchesCredential(
     row?.account_id === credential.accountId &&
     row.token === credential.token &&
     row.refresh_token === credential.refreshToken &&
+    row.client_id === credential.clientId &&
     row.expires_at === credential.expiresAt &&
     row.issued_at === credential.issuedAt &&
     row.updated_at === credential.updatedAt &&
@@ -1585,10 +1569,11 @@ function persistRefreshedCredential(
       }
       const now = Date.now();
       db.query(
-        "UPDATE accounts SET token = ?, refresh_token = ?, expires_at = ?, issued_at = ?, updated_at = ?, host = ? WHERE account_id = ?",
+        "UPDATE accounts SET token = ?, refresh_token = ?, previous_refresh_identity = ?, expires_at = ?, issued_at = ?, updated_at = ?, host = ? WHERE account_id = ?",
       ).run(
         token,
         nextRefreshToken,
+        credential.identity,
         now + expiresIn * 1000,
         now,
         now,
@@ -1617,6 +1602,7 @@ async function performTokenRefresh(
   try {
     tokenResponse = await refreshAccessToken(credential.refreshToken, {
       credentialHost: credential.host,
+      clientId: credential.clientId ?? undefined,
     });
   } catch (error) {
     // Only clear auth on explicit rejection, not network errors
@@ -1676,6 +1662,56 @@ function getEnvRefreshResult(
   return { ...credential, refreshed: false };
 }
 
+/**
+ * The tokens another process stored when it rotated `credential`, or
+ * undefined while `credential` is still the stored one.
+ *
+ * Sentry rejects the refresh token that process rotated, so use its tokens
+ * instead of sending it.
+ */
+function rotatedCredentialResult(
+  credential: StoredCredentialSnapshot,
+): RefreshTokenResult | undefined {
+  const row = getAccountRow(credential.accountId);
+  if (rowMatchesCredential(row, credential)) {
+    return;
+  }
+  if (
+    !(
+      row?.token &&
+      row.refresh_token &&
+      row.host === credential.host &&
+      row.previous_refresh_identity === credential.identity
+    )
+  ) {
+    throw new ConfigError(
+      "Active credentials changed while the request was in flight. Retry the request.",
+    );
+  }
+  resetIdentityFingerprintCache();
+  resetAuthTokenCache();
+  resetAuthRowCache();
+  resetHasStoredCredsCache();
+  const identity = hashIdentity("oauth", row.refresh_token);
+  rememberRefreshIdentity(credential.host, credential.identity, identity);
+  const result: RefreshTokenResult = {
+    token: row.token,
+    refreshed: true,
+    host: credential.host,
+    identity,
+    source: "oauth",
+    refreshable: true,
+  };
+  if (row.expires_at) {
+    result.expiresAt = row.expires_at;
+    result.expiresIn = Math.max(
+      0,
+      Math.floor((row.expires_at - Date.now()) / 1000),
+    );
+  }
+  return result;
+}
+
 async function refreshStoredCredential(
   credential: StoredCredentialSnapshot,
 ): Promise<RefreshTokenResult> {
@@ -1684,7 +1720,14 @@ async function refreshStoredCredential(
   if (existing) {
     return await existing;
   }
-  const pending = performTokenRefresh(credential);
+  const pending = (async () => {
+    const { withAuthRefreshLock } = await import("./auth-refresh-lock.js");
+    return await withAuthRefreshLock(
+      credential.accountId,
+      () => rotatedCredentialResult(credential),
+      () => performTokenRefresh(credential),
+    );
+  })();
   refreshPromises.set(key, pending);
   try {
     return await pending;
@@ -1739,7 +1782,16 @@ export async function refreshToken(
     source: "oauth" as const,
     refreshable: Boolean(row.refresh_token),
   };
-  assertExpectedCredential(baseResult, options.expectedCredential);
+  // A refresh that rotated the pinned credential, in this process or another
+  // one, keeps the pinned request in its session.
+  const expected = options.expectedCredential;
+  const rotatedFromExpected =
+    expected?.host === origin &&
+    row.previous_refresh_identity === expected.identity;
+  if (rotatedFromExpected) {
+    rememberRefreshIdentity(origin, expected.identity, identity);
+  }
+  assertExpectedCredential(baseResult, expected);
 
   if (!expiresAt) {
     return { ...baseResult, token: row.token, refreshed: false };
@@ -1752,6 +1804,18 @@ export async function refreshToken(
     now,
   );
   const expiresIn = Math.max(0, Math.floor(remainingLifetime / 1000));
+
+  // The stored token already replaced the pinned one. Refreshing again would
+  // revoke it for every other request and process that uses it.
+  if (rotatedFromExpected && now < expiresAt) {
+    return {
+      ...baseResult,
+      token: row.token,
+      refreshed: true,
+      expiresAt,
+      expiresIn,
+    };
+  }
 
   if (!force && remainingRatio > REFRESH_THRESHOLD && now < expiresAt) {
     return {
@@ -1780,6 +1844,7 @@ export async function refreshToken(
     accountId: row.account_id,
     token: row.token,
     refreshToken: row.refresh_token,
+    clientId: row.client_id,
     expiresAt: row.expires_at,
     issuedAt: row.issued_at,
     updatedAt: row.updated_at,

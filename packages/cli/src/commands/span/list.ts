@@ -40,7 +40,7 @@ import {
 } from "../../lib/formatters/index.js";
 import { filterFields } from "../../lib/formatters/json.js";
 import { renderMarkdown } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import {
   appendQueryHint,
   buildListCommand,
@@ -51,6 +51,7 @@ import {
   paginationHint,
   TARGET_PATTERN_NOTE,
 } from "../../lib/list-command.js";
+import { targetPrefix } from "../../lib/local-server.js";
 import type { ListEnvelope } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
 import {
@@ -212,7 +213,7 @@ type SpanListInput =
       readonly mode: "project";
       readonly target: ParsedOrgProject;
       /** Server of a pasted Sentry URL, for `applySentryUrlContext` */
-      readonly baseUrl?: string;
+      readonly baseUrl?: string | undefined;
     }
   | { readonly mode: "trace"; readonly trace: TraceTargetInput };
 
@@ -295,7 +296,7 @@ function traceNextPageHint(
   flags: Pick<ListFlags, "sort" | "query" | "period">,
 ): string {
   return appendFlagHints(
-    sentry`span list ${org}/${project}/${traceId} -c next`,
+    sentry`span list ${targetPrefix(org, project)}${traceId} -c next`,
     flags,
   );
 }
@@ -308,7 +309,7 @@ function tracePrevPageHint(
   flags: Pick<ListFlags, "sort" | "query" | "period">,
 ): string {
   return appendFlagHints(
-    sentry`span list ${org}/${project}/${traceId} -c prev`,
+    sentry`span list ${targetPrefix(org, project)}${traceId} -c prev`,
     flags,
   );
 }
@@ -344,7 +345,7 @@ type SpanListData = {
   /** Whether a previous page exists (for bidirectional hints) */
   hasPrev?: boolean;
   /** Opaque cursor for fetching the next page (null/undefined when no more) */
-  nextCursor?: string | null;
+  nextCursor?: string | null | undefined;
   /** The trace ID being queried (only in trace mode) */
   traceId?: string;
   /** Org slug for project-mode header */
@@ -352,7 +353,7 @@ type SpanListData = {
   /** Project slug for project-mode header */
   project?: string;
   /** Extra attribute names from --fields for human table columns */
-  extraAttributes?: string[];
+  extraAttributes?: string[] | undefined;
 };
 
 /**
@@ -373,7 +374,11 @@ function formatSpanListHuman(data: SpanListData): string {
   if (data.traceId) {
     parts.push(renderMarkdown(`Spans in trace \`${data.traceId}\`:\n`));
   } else {
-    parts.push(`Spans in ${data.org}/${data.project}:\n\n`);
+    // `@local/` names no session, so say which ones the spans are from.
+    const shown =
+      data.project ||
+      [...new Set(data.flatSpans.map((s) => s.project_slug))].join(", ");
+    parts.push(`Spans in ${data.org}/${shown}:\n\n`);
   }
   // If trace mode is active, the trace ID is already in the header
   // so skip rendering the trace ID column
@@ -424,7 +429,7 @@ type ModeContext = {
   /** Parsed time range from the --period flag */
   timeRange: TimeRange;
   /** Extra API field names derived from --fields (undefined when none needed) */
-  extraApiFields?: string[];
+  extraApiFields?: string[] | undefined;
 };
 
 /**
@@ -436,7 +441,7 @@ type ModeContext = {
 async function handleTraceMode(
   { traceId, org, project }: ResolvedTraceOrgProject,
   ctx: ModeContext,
-): Promise<{ output: SpanListData; hint?: string }> {
+): Promise<{ output: SpanListData; hint?: string | undefined }> {
   const { flags, extraApiFields, timeRange } = ctx;
   const queryParts = [`trace:${traceId}`];
   if (flags.query) {
@@ -495,7 +500,7 @@ async function handleTraceMode(
     const countText = `Showing ${flatSpans.length} span${flatSpans.length === 1 ? "" : "s"}.`;
     hint = nav
       ? `${countText} ${nav}`
-      : `${countText} Use '${sentry`span view ${traceId} <span-id>`}' to view span details.`;
+      : `${countText} Use '${sentry`span view ${targetPrefix(org, project)}${traceId} <span-id>`}' to view span details.`;
   }
 
   return {
@@ -519,7 +524,7 @@ async function handleTraceMode(
 async function handleProjectMode(
   { org, project }: { readonly org: string; readonly project: string },
   ctx: ModeContext,
-): Promise<{ output: SpanListData; hint?: string }> {
+): Promise<{ output: SpanListData; hint?: string | undefined }> {
   const { flags, extraApiFields, timeRange } = ctx;
   // Resolve slug → numeric ID so the Events query scopes via the `project`
   // param. `project:<slug>` only matches actively-selected projects (#1317).
@@ -582,7 +587,7 @@ async function handleProjectMode(
     const countText = `Showing ${flatSpans.length} span${flatSpans.length === 1 ? "" : "s"}.`;
     hint = nav
       ? `${countText} ${nav}`
-      : `${countText} Use '${sentry`span view <trace-id> <span-id>`}' to view span details.`;
+      : `${countText} Use '${sentry`span view ${targetPrefix(org, project)}<trace-id> <span-id>`}' to view span details.`;
   }
 
   return {
@@ -604,6 +609,7 @@ async function handleProjectMode(
 // ---------------------------------------------------------------------------
 
 export const listCommand = buildListCommand("span", {
+  supportsLocal: true,
   docs: {
     brief: "List spans in a project or trace",
     fullDescription:
@@ -656,16 +662,21 @@ export const listCommand = buildListCommand("span", {
         description: "Fetch the next page of a trace",
         run: "span list abc123def456abc123def456abc12345 -c next",
       },
+      {
+        description:
+          "List DB spans from the Sentry Local session 'web', with no login",
+        run: 'span list @local/web -q "op:db"',
+      },
     ],
   },
   output: {
     human: formatSpanListHuman,
     jsonTransform: jsonTransformSpanList,
-    schema: FlatSpanSchema,
+    schema: listOf(FlatSpanSchema),
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/trace-id",
+      args: [{ name: "trace-id", prefix: "org/project", optional: true }],
       brief: "[<org>/<project>] or [<org>/<project>/]<trace-id>",
       kind: ORG_PROJECT_TARGET,
       parse: parseSpanListInput,

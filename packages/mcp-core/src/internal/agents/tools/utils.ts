@@ -8,7 +8,10 @@ import {
   UserInputError,
 } from "../../../errors";
 import { logIssue, logWarn } from "../../../telem/logging";
-import { findInsufficientScopeError } from "../../error-handling";
+import {
+  apiServerErrorLogIssueOptions,
+  findInsufficientScopeError,
+} from "../../error-handling";
 
 export type AgentToolResponse<T = unknown> = {
   error?: string;
@@ -135,7 +138,7 @@ function handleAgentToolError<T>(error: unknown): AgentToolResponse<T> {
 
   if (error instanceof ApiServerError) {
     // Log server errors to Sentry and get Event ID
-    const eventId = logIssue(error);
+    const eventId = logIssue(error, apiServerErrorLogIssueOptions(error));
     const statusText = error.status ? ` (${error.status})` : "";
     const eventIdPart = eventId ? ` Event ID: ${eventId}.` : "";
     return {

@@ -10,7 +10,7 @@
 
 import { marked } from "marked";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { UPGRADE_SOURCES } from "../../src/lib/binary.js";
+import { UPGRADE_SOURCE } from "../../src/lib/binary.js";
 import {
   fetchRecentReleases,
   type GitHubRelease,
@@ -25,7 +25,7 @@ import {
   fetchChangelog,
   parseCommitMessages,
 } from "../../src/lib/release-notes.js";
-import { mockFetch } from "../helpers.js";
+import { mockFetch, at } from "../helpers.js";
 
 // ─────────────────────────── Fixtures ──────────────────────────────────────
 
@@ -62,7 +62,7 @@ const SAMPLE_RELEASE_BODY = `### New Features ✨
 - Bump Bun from 1.3.9 to 1.3.11 by @BYK in [#552](https://github.com/getsentry/cli/pull/552)`;
 
 function makeRelease(tagName: string, body?: string): GitHubRelease {
-  return { tag_name: tagName, assets: [], body };
+  return { tag_name: tagName, assets: [], ...(body !== undefined && { body }) };
 }
 
 // ─────────────────────── extractSections ────────────────────────────────────
@@ -109,7 +109,26 @@ describe("extractSections", () => {
       "### Performance\n\n- Optimize query execution\n- Reduce memory usage";
     const sections = extractSections(body);
     expect(sections).toHaveLength(1);
-    expect(sections[0].category).toBe("performance");
+    expect(at(sections, 0).category).toBe("performance");
+  });
+
+  test("stops accumulating a category section at higher-level headings", () => {
+    const body = [
+      "### Bug Fixes 🐛",
+      "",
+      "- Fix crash on startup",
+      "",
+      "## Checksums",
+      "",
+      "- sha256: deadbeef",
+    ].join("\n");
+
+    const sections = extractSections(body);
+    expect(sections).toHaveLength(1);
+    expect(at(sections, 0).category).toBe("fixes");
+    expect(at(sections, 0).markdown).toContain("Fix crash on startup");
+    expect(at(sections, 0).markdown).not.toContain("Checksums");
+    expect(at(sections, 0).markdown).not.toContain("deadbeef");
   });
 });
 
@@ -229,7 +248,27 @@ describe("parseCommitMessages", () => {
     ];
 
     const sections = parseCommitMessages(commits);
-    expect(sections[0].markdown).toContain("add pagination support");
+    expect(at(sections, 0).markdown).toContain("add pagination support");
+  });
+
+  test("parses breaking-change conventional commits with !", () => {
+    const commits = [
+      { commit: { message: "feat!: drop Node 18 support" } },
+      { commit: { message: "fix(cli)!: reject malformed config values" } },
+      { commit: { message: "perf(api)!: stream large responses" } },
+    ];
+
+    const sections = parseCommitMessages(commits);
+    expect(sections.map((s) => s.category)).toEqual([
+      "features",
+      "fixes",
+      "performance",
+    ]);
+    expect(at(sections, 0).markdown).toContain("drop Node 18 support");
+    expect(at(sections, 1).markdown).toContain(
+      "reject malformed config values",
+    );
+    expect(at(sections, 2).markdown).toContain("stream large responses");
   });
 
   test("uses only first line of multi-line messages", () => {
@@ -243,8 +282,8 @@ describe("parseCommitMessages", () => {
     ];
 
     const sections = parseCommitMessages(commits);
-    expect(sections[0].markdown).toContain("short summary");
-    expect(sections[0].markdown).not.toContain("Long description");
+    expect(at(sections, 0).markdown).toContain("short summary");
+    expect(at(sections, 0).markdown).not.toContain("Long description");
   });
 
   test("filters #skip-changelog commits", () => {
@@ -302,8 +341,7 @@ describe("countListItems", () => {
 });
 
 describe("fetchChangelog source affinity", () => {
-  const toolkitSource = UPGRADE_SOURCES[0];
-  const legacySource = UPGRADE_SOURCES[1];
+  const toolkitSource = UPGRADE_SOURCE;
   let originalFetch: typeof globalThis.fetch;
 
   beforeEach(() => {
@@ -354,9 +392,6 @@ describe("fetchChangelog source affinity", () => {
     expect(requestedUrls).toEqual([
       "https://api.github.com/repos/getsentry/toolkit/releases?per_page=30",
     ]);
-    expect(requestedUrls.some((url) => url.includes("getsentry/cli"))).toBe(
-      false,
-    );
   });
 
   test("builds a Toolkit changelog from normalized prefetched releases", async () => {
@@ -386,19 +421,6 @@ describe("fetchChangelog source affinity", () => {
     expect(changelog?.sections[0]?.markdown).toContain(
       "Reuse prefetched releases",
     );
-  });
-
-  test("rejects normalized releases from another source", async () => {
-    const releases = await fetchRecentReleases(undefined, toolkitSource);
-    const changelog = await fetchChangelog({
-      channel: "stable",
-      fromVersion: "0.20.0",
-      toVersion: "0.21.0",
-      source: UPGRADE_SOURCES[1],
-      prefetchedReleases: releases,
-    });
-
-    expect(changelog).toBeNull();
   });
 
   test("rejects raw prefetched Toolkit releases without fetching", async () => {
@@ -455,34 +477,6 @@ describe("fetchChangelog source affinity", () => {
     expect(changelog).toBeNull();
   });
 
-  test("fetches stable releases only from the explicitly selected legacy source", async () => {
-    const requestedUrls: string[] = [];
-    globalThis.fetch = mockFetch(async (input) => {
-      requestedUrls.push(extractInputUrl(input));
-      return new Response(
-        JSON.stringify([
-          makeRelease(
-            "0.21.0",
-            "### Bug Fixes 🐛\n\n- Keep the legacy bridge working",
-          ),
-        ]),
-        { status: 200 },
-      );
-    });
-
-    const changelog = await fetchChangelog({
-      channel: "stable",
-      fromVersion: "0.20.0",
-      toVersion: "0.21.0",
-      source: legacySource,
-    });
-
-    expect(changelog?.totalItems).toBe(1);
-    expect(requestedUrls).toEqual([
-      "https://api.github.com/repos/getsentry/cli/releases?per_page=30",
-    ]);
-  });
-
   test("fetches nightly commits only from the explicitly selected Toolkit source", async () => {
     const requestedUrls: string[] = [];
     globalThis.fetch = mockFetch(async (input) => {
@@ -506,8 +500,5 @@ describe("fetchChangelog source affinity", () => {
     expect(requestedUrls).toEqual([
       "https://api.github.com/repos/getsentry/toolkit/commits?sha=main&since=1970-01-01T00:01:41.000Z&until=1970-01-01T00:03:21.000Z&per_page=100",
     ]);
-    expect(requestedUrls.some((url) => url.includes("getsentry/cli"))).toBe(
-      false,
-    );
   });
 });

@@ -1,3 +1,9 @@
+## Errors and failed spans
+
+The span tree of `trace view` marks failed spans with `✗` and lists each span's
+errors under it, up to five. `--spans` limits how deep the tree goes, so check
+the failed and error counts above it, which cover the whole trace.
+
 ## Field selection
 
 With `trace view --json --fields`, summary fields such as `traceId` and
@@ -13,3 +19,8 @@ not implicitly recurse into `children`; include `children` in the path to
 select that level. Attribute names keep their literal dots in the output.
 To request an attribute whose name starts with `spans.`, use its full path,
 such as `spans.additional_attributes.spans.foo`.
+
+## Sentry Local
+
+`@local` as the organization reads traces that Sentry Local captured, with no
+login: see [Query a session](./local/#query-a-session-with-local).

@@ -86,3 +86,24 @@ export const NO_PERSISTENCE_ENV_VAR = "SENTRY_CLI_NO_PERSISTENCE";
 export function isPersistenceDisabled(): boolean {
   return getEnv()[NO_PERSISTENCE_ENV_VAR] === "1";
 }
+
+const dryRunState = invocationState(() => ({ active: false }));
+
+/** Record that the current invocation runs with `--dry-run`. */
+export function markDryRun(): void {
+  dryRunState().active = true;
+}
+
+/** Whether the current invocation runs with `--dry-run`. */
+export function isDryRun(): boolean {
+  return dryRunState().active;
+}
+
+/**
+ * Internal env vars `createSentrySDK()` sets to the organization and project
+ * an invocation is limited to, unless `limitToTarget` is `false`. See
+ * `target-scope.ts`.
+ */
+export const SCOPE_ORG_ENV_VAR = "SENTRY_CLI_SCOPE_ORG";
+/** See {@link SCOPE_ORG_ENV_VAR}. */
+export const SCOPE_PROJECT_ENV_VAR = "SENTRY_CLI_SCOPE_PROJECT";

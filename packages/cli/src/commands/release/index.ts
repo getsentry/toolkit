@@ -7,6 +7,7 @@
 import { buildRouteMap } from "../../lib/route-map.js";
 import { topLevelBrief } from "../../top-level-briefs.js";
 import { archiveCommand } from "./archive.js";
+import { commitsCommand } from "./commits.js";
 import { createCommand } from "./create.js";
 import { deleteCommand } from "./delete.js";
 import { deployCommand } from "./deploy.js";
@@ -29,9 +30,12 @@ export const releaseRoute = buildRouteMap({
     restore: restoreCommand,
     deploy: deployCommand,
     deploys: deploysCommand,
+    commits: commitsCommand,
     "set-commits": setCommitsCommand,
     "propose-version": proposeVersionCommand,
   },
+  // sentry-cli v3's name, so `releases info 1.0` isn't a search in `info`
+  aliases: { info: "view" },
   docs: {
     brief: topLevelBrief("release"),
     fullDescription:

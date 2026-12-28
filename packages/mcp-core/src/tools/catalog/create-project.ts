@@ -1,9 +1,22 @@
+import {
+  buildProjectSetup,
+  type ProjectSetup,
+} from "@sentry/toolkit-core/project-setup";
 import { z } from "zod";
-import type { ClientKey, SentryApiService } from "../../api-client/index";
+import {
+  ApiPermissionError,
+  type ClientKey,
+  type SentryApiService,
+} from "../../api-client/index";
 import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
+import { getOrganizationFeatures } from "../../internal/tool-helpers/organization-features";
 import { structuredResult } from "../../internal/tool-helpers/results";
+import {
+  buildSuggestedToolAction,
+  suggestedToolActionSchema,
+} from "../../internal/tool-helpers/suggested-actions";
 import {
   ParamOrganizationSlug,
   ParamPlatform,
@@ -14,6 +27,29 @@ import {
 import { logWarn } from "../../telem/logging";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
+
+const projectSetupSchema: z.ZodType<ProjectSetup> = z
+  .object({
+    platform: z.string().describe("Platform display name, such as `Next.js`."),
+    docsUrl: z.string().describe("Sentry setup guide for the platform."),
+    signals: z
+      .array(
+        z.object({
+          name: z.string(),
+          usefulFor: z.string(),
+          recommended: z
+            .literal(true)
+            .optional()
+            .describe("Set on signals the SDK's default setup turns on."),
+          docsUrl: z.string(),
+        }),
+      )
+      .describe(
+        "Core signals the platform supports and the organization has enabled.",
+      ),
+  })
+  .nullable()
+  .describe("Setup knowledge for the project's platform, or null without one.");
 
 export const createProjectOutputSchema = z.object({
   project: z.object({
@@ -33,8 +69,18 @@ export const createProjectOutputSchema = z.object({
       linked: z.boolean(),
     })
     .nullable(),
-  guidance: z.string(),
+  setup: projectSetupSchema,
+  suggestedActions: z.array(suggestedToolActionSchema),
 });
+
+// DISABLED_FEATURE_ERROR_STRING, which Sentry's team projects endpoint returns
+// when disable_member_project_creation is set and the token holds neither
+// org:write nor team:admin (sentry/core/endpoints/team_projects.py).
+const MEMBER_PROJECT_CREATION_DISABLED =
+  "Your organization has disabled this feature for members.";
+
+const MEMBER_PROJECT_CREATION_DISABLED_HINT =
+  '"Let Members Create Projects" is off in this organization, so creating a project needs org:write or team:admin. The hosted Sentry MCP connection requests neither, so retrying will not help: create the project in Sentry, or ask an Owner or Manager to turn the setting on.';
 
 type RepositoryMatch = {
   name: string;
@@ -65,9 +111,10 @@ function findRepositoryMatch(
           candidate.name.endsWith(`/${repository}`),
         );
 
-  if (matches.length === 0) {
+  const [match] = matches;
+  if (!match) {
     throw new UserInputError(
-      `Could not find repository "${repository}" in the organization. Make sure it is connected through a VCS integration before creating the project.`,
+      `Could not find repository "${repository}" in the organization. Make sure it is connected through a VCS integration before creating the project, or create the project without \`repository\`.`,
     );
   }
 
@@ -77,7 +124,7 @@ function findRepositoryMatch(
     );
   }
 
-  return matches[0];
+  return match;
 }
 
 function getRepositoryProvider(repository: RepositoryMatch): string | null {
@@ -131,10 +178,10 @@ async function getOrCreateClientKey({
 export default defineTool({
   name: "create_project",
   title: "Create Project",
-  skills: ["project-management"], // Only available in project-management skill
+  access: ["project-management"], // Only available in project-management access
   requiredScopes: ["project:write", "team:read", "org:read"],
   description:
-    "Create a new Sentry project for an app or service and provision its DSN (client key) for SDK setup. Optionally links a connected repository with a root code mapping. Returns the project, its DSN, and whether the repository linked.",
+    "Create a new Sentry project for an app or service and provision its DSN (client key) for SDK setup. Optionally links a connected repository with a root code mapping. Returns the project, its DSN, whether the repository linked, and the Sentry signals its platform supports, each with a docs link.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -159,6 +206,7 @@ export default defineTool({
       ),
   },
   outputSchema: createProjectOutputSchema,
+  undo: { irreversible: "No tool deletes a project." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,
@@ -183,13 +231,23 @@ export default defineTool({
         )
       : null;
 
-    const project = await apiService.createProject({
-      organizationSlug,
-      teamSlug: params.teamSlug,
-      name: params.name,
-      slug: params.slug,
-      platform: params.platform,
-    });
+    const project = await apiService
+      .createProject({
+        organizationSlug,
+        teamSlug: params.teamSlug,
+        name: params.name,
+        slug: params.slug,
+        platform: params.platform,
+      })
+      .catch((error: unknown) => {
+        if (
+          error instanceof ApiPermissionError &&
+          error.message === MEMBER_PROJECT_CREATION_DISABLED
+        ) {
+          error.message += `\n${MEMBER_PROJECT_CREATION_DISABLED_HINT}`;
+        }
+        throw error;
+      });
 
     let repositoryLinked = false;
     if (repositoryMatch) {
@@ -215,22 +273,38 @@ export default defineTool({
       }
     }
 
-    const clientKey = await getOrCreateClientKey({
-      apiService,
-      organizationSlug,
-      projectSlug: project.slug,
-    });
+    const platform = params.platform ?? project.platform ?? null;
+    const [clientKey, organizationFeatures] = await Promise.all([
+      getOrCreateClientKey({
+        apiService,
+        organizationSlug,
+        projectSlug: project.slug,
+      }),
+      // Only needed to filter setup signals, so skip it without a platform.
+      platform
+        ? getOrganizationFeatures({
+            apiService,
+            organizationSlug,
+            loggerScope: ["runtime", "project-management"],
+          })
+        : null,
+    ]);
     const dsn = clientKey?.dsn.public ?? null;
-    const guidance = [
-      dsn
-        ? "Tell the user the project slug and DSN; the SDK needs the DSN."
-        : "The project exists, but its DSN could not be set up. Create one with create_dsn.",
-    ];
-    if (repositoryMatch && !repositoryLinked) {
-      guidance.push(
-        "The repository did not link. Ask the user to check that the integration can access it, or link it in the project's Sentry settings.",
-      );
-    }
+    const createDsnAction = dsn
+      ? null
+      : buildSuggestedToolAction({
+          toolName: "create_dsn",
+          arguments: {
+            organizationSlug,
+            ...(params.regionUrl ? { regionUrl: params.regionUrl } : {}),
+            projectSlug: project.slug,
+            name: "Default",
+          },
+          reason: "The project was created without a DSN.",
+          experimentalMode: context.experimentalMode ?? false,
+          availableToolNames: context.availableToolNames,
+          directToolNames: context.directToolNames,
+        });
     return structuredResult({
       project: {
         id: String(project.id),
@@ -241,7 +315,8 @@ export default defineTool({
       repository: repositoryMatch
         ? { name: repositoryMatch.name, linked: repositoryLinked }
         : null,
-      guidance: guidance.join(" "),
+      setup: buildProjectSetup(platform, organizationFeatures),
+      suggestedActions: createDsnAction ? [createDsnAction] : [],
     });
   },
 });

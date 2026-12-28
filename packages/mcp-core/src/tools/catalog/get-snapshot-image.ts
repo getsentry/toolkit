@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { ParamOrganizationSlug, ParamRegionUrl } from "../../schema";
@@ -10,7 +9,7 @@ import { fetchSnapshotImage } from "../support/snapshots/handlers";
 export default defineTool({
   name: "get_snapshot_image",
   title: "Get Snapshot Image",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["project:read"],
   description:
     "Get one image from a preprod snapshot: the current, previous, or diff screenshot, with its metadata. Returns a preview image unless full resolution is requested. Get image file names from get_snapshot or get_latest_base_snapshot.",
@@ -42,12 +41,6 @@ export default defineTool({
     openWorldHint: true,
   },
   async handler(params, context: ServerContext) {
-    if (!params.organizationSlug || !params.snapshotId) {
-      throw new UserInputError(
-        "Provide both organizationSlug and snapshotId. Use get_sentry_resource for snapshot URLs.",
-      );
-    }
-
     setTargetTagsAndAttributes(params);
 
     const apiService = apiServiceFromContext(context, {

@@ -50,12 +50,12 @@ describe("getCompletions: git", () => {
 
   test("SHAs complete recent commits with their subjects", async () => {
     expect(
-      await getCompletions(["snapshots", "upload", "--head-sha"], "de"),
+      await getCompletions(["snapshot", "upload", "--head-sha"], "de"),
     ).toEqual([{ value: "def456", description: "Older" }]);
   });
 
   test("repository names complete from the remotes", async () => {
-    expect(await values(["code-mappings", "upload", "--repo"], "")).toEqual([
+    expect(await values(["code-mapping", "upload", "--repo"], "")).toEqual([
       "acme/app",
     ]);
   });

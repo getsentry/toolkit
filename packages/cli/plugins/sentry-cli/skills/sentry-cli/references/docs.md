@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-docs
-version: 0.50.0-dev.0
+version: 4.10.0-dev.0
 description: Search and query current Sentry documentation
 requires:
   bins: ["sentry"]
@@ -22,7 +22,19 @@ Find Sentry documentation pages by keyword
 | `<keywords...>` | Documentation keywords |
 
 **Flags:**
+- `-e, --regexp <value>... - Only pages whose title or URL path matches this regular expression (repeatable)`
 - `-n, --limit <value> - Maximum matches to return (1-20) - (default: "8")`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `results` | array | Matching pages: title, URL and description |
+| `results[].title` | string |  |
+| `results[].url` | string |  |
+| `results[].description` | string |  |
 
 **Examples:**
 
@@ -32,6 +44,9 @@ sentry docs list "source maps"
 
 # Limit the number of results
 sentry docs list "session replay privacy" --limit 5
+
+# Match URL paths with a regular expression
+sentry docs list -e '/python/integrations/(django|flask)$'
 
 # Output as JSON
 sentry docs list "source maps" --json
@@ -46,6 +61,14 @@ Ask a cited question about Sentry documentation
 | Argument | Description |
 |----------|-------------|
 | `<question...>` | Natural-language docs question |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `answer` | string | The answer |
+| `sources` | array | URLs of the pages it used |
+| `detectedContext` | object | Project context found in the current directory and sent with the question: frameworks, languages, and whether Sentry is set up |
 
 **Examples:**
 

@@ -20,7 +20,12 @@ import {
 } from "../../../src/lib/response-cache.js";
 import { resetAuthenticatedFetch } from "../../../src/lib/sentry-client.js";
 import { mockProcess } from "../../fixture.js";
-import { mockFetch, useEnvSandbox, useTestConfigDir } from "../../helpers.js";
+import {
+  mockFetch,
+  useEnvSandbox,
+  useTestConfigDir,
+  loadCommand,
+} from "../../helpers.js";
 
 useEnvSandbox([
   "SENTRY_ORG",
@@ -209,7 +214,7 @@ async function invoke(
   } = {},
 ) {
   const ctx = createContext();
-  const func = await listCommand.loader();
+  const func = await loadCommand(listCommand);
   await func.call(
     ctx.context,
     {
@@ -277,14 +282,16 @@ describe("dsn list", () => {
         join(configDir(), "package.json"),
         JSON.stringify({ private: true, workspaces: ["apps/*"] }),
       );
-      for (const target of projects) {
-        const directory = join(configDir(), "apps", target.slug);
-        await mkdir(directory, { recursive: true });
-        await writeFile(
-          join(directory, ".env"),
-          `SENTRY_DSN=https://${"a".repeat(32)}@o1.ingest.us.sentry.io/${target.id}\n`,
-        );
-      }
+      await Promise.all(
+        projects.map(async (target) => {
+          const directory = join(configDir(), "apps", target.slug);
+          await mkdir(directory, { recursive: true });
+          await writeFile(
+            join(directory, ".env"),
+            `SENTRY_DSN=https://${"a".repeat(32)}@o1.ingest.us.sentry.io/${target.id}\n`,
+          );
+        }),
+      );
       globalThis.fetch = mockProjectApi(projects, (target, url) =>
         keyPage(target, url, 2),
       );
@@ -362,6 +369,41 @@ describe("dsn list", () => {
       "/api/0/organizations/test-org/dsn-lookup/",
     );
     expect(requestedPaths).not.toContain("/api/0/projects/");
+  });
+
+  test("lists the other projects when a detected DSN's project doesn't exist", async () => {
+    setDefaultOrganization(null);
+    setDefaultProject(null);
+    const [first, second] = DEFAULT_PROJECTS as [Project, Project];
+    await writeFile(
+      join(configDir(), "app.ts"),
+      ["42", "43", "44"]
+        .map(
+          (id) =>
+            `init("https://${"a".repeat(32)}@o1.ingest.us.sentry.io/${id}");`,
+        )
+        .join("\n"),
+    );
+    const serve = mockProjectApi([first, second], (target, url) =>
+      keyPage(target, url, 1),
+    );
+    globalThis.fetch = mockFetch(async (input, init) => {
+      const { pathname } = new URL(new Request(input, init).url);
+      return pathname.includes("/44/")
+        ? response({ detail: "Project does not exist" }, undefined, 404)
+        : await serve(input, init);
+    });
+
+    const result = await invokeJson();
+    expect(
+      result.data.map((item: { project: string }) => item.project).sort(),
+    ).toEqual(["other-project", "test-project"]);
+    expect(result.errors).toMatchObject([
+      { project: expect.stringMatching(/\/44$/), status: 404 },
+    ]);
+
+    const human = await invoke({ json: false });
+    expect(human.output() + human.diagnostics()).not.toContain("Found 3");
   });
 
   test.each([false, true])(

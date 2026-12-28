@@ -12,9 +12,8 @@
  * third-party/signed storage URL — to avoid leaking the token.
  */
 
-import { createWriteStream } from "node:fs";
 import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { promisify } from "node:util";
 import { zstdCompress as zstdCompressCb } from "node:zlib";
 import {
@@ -23,6 +22,8 @@ import {
   getOrganizationPreprodArtifactInstallDetails,
   getOrganizationPreprodArtifactSnapshotLatestBase,
   getOrganizationPreprodSnapshotArchiveStatus,
+  type ListOrganizationPreprodArtifactSnapshotsResponse,
+  listOrganizationPreprodArtifactSnapshots,
   startOrganizationPreprodSnapshotArchive,
   type UploadProjectPreprodArtifactSnapshotData,
   uploadProjectPreprodArtifactSnapshot,
@@ -43,26 +44,31 @@ import {
 import { formatAuthHeader } from "../auth-header.js";
 import type { VcsBody } from "../build/vcs.js";
 import { customFetch } from "../custom-ca.js";
+import { contentDispositionFileName } from "../download-output.js";
 import { getAuthToken } from "../db/auth.js";
-import { ApiError, TimeoutError, ValidationError } from "../errors.js";
+import { ApiError, ValidationError } from "../errors.js";
 import { logger } from "../logger.js";
+import { poll } from "../polling.js";
 import { resolveOrgRegion } from "../region.js";
+import { withTargetScope } from "../target-scope.js";
 import {
-  ASSEMBLE_MAX_WAIT_MS,
-  ASSEMBLE_POLL_INTERVAL_MS,
   AssembleResponseSchema,
   type ChunkServerOptions,
   getChunkUploadOptions,
   hashChunks,
   pickUploadEncoding,
+  pollAssemble,
   uploadMissingChunks,
 } from "./chunk-upload.js";
 import {
   apiRequestToRegion,
   getOrgSdkConfig,
+  type PaginatedResponse,
+  unwrapPaginatedResult,
   unwrapResult,
   unwrapValidatedResult,
 } from "./infrastructure.js";
+import { omitUndefined } from "../omit-undefined.js";
 
 const log = logger.withTag("api.preprod-artifacts");
 
@@ -156,31 +162,41 @@ function isRegionOrigin(url: string, regionUrl: string): boolean {
   }
 }
 
+/** A build artifact's bytes, and the file name Sentry gives it. */
+export type BuildArtifactDownload = {
+  body: Readable;
+  /** From `Content-Disposition`, made safe; absent when none is sent. */
+  fileName: string | undefined;
+};
+
 /**
- * Stream a build artifact to a local file.
+ * Open a build artifact's bytes as a stream, so large (hundreds-of-MB)
+ * artifacts never buffer in memory.
  *
  * The auth token is attached only when `url` shares the region origin, so it is
  * never sent to a third-party/signed storage URL.
  *
  * @param regionUrl - The org's region base URL (origin gate for the token).
  * @param url - The absolute (binary) download URL.
- * @param destPath - Local path to write the artifact to.
  * @throws {ApiError} On a non-2xx response or missing body.
  */
 export async function downloadBuildArtifact(
   regionUrl: string,
   url: string,
-  destPath: string,
-): Promise<void> {
+): Promise<BuildArtifactDownload> {
   const headers: Record<string, string> = {};
+  // A download from the API goes out with the token, so the invocation's
+  // target scope applies to it; a presigned URL elsewhere carries neither.
+  let send = customFetch;
   if (isRegionOrigin(url, regionUrl)) {
+    send = withTargetScope(customFetch);
     const token = getAuthToken();
     if (token) {
-      headers.Authorization = formatAuthHeader(token);
+      headers["Authorization"] = formatAuthHeader(token);
     }
   }
 
-  const response = await customFetch(url, { headers });
+  const response = await send(url, { headers });
   if (!(response.ok && response.body)) {
     throw new ApiError(
       "Failed to download build artifact",
@@ -190,18 +206,25 @@ export async function downloadBuildArtifact(
     );
   }
 
-  // Stream to disk so large (hundreds-of-MB) artifacts never buffer in memory.
-  await pipeline(Readable.fromWeb(response.body), createWriteStream(destPath));
+  // lib DOM's ReadableStream, which programs that also load DOM give
+  // `response.body`, is not node:stream/web's, though Node's fetch returns one.
+  const body = response.body as NodeReadableStream<Uint8Array<ArrayBuffer>>;
+  return {
+    body: Readable.fromWeb(body),
+    fileName: contentDispositionFileName(
+      response.headers.get("content-disposition"),
+    ),
+  };
 }
 
 /** Optional metadata sent with a build assemble request. */
 export type BuildUploadMetadata = {
   /** Build configuration name (e.g. `Release`). */
-  buildConfiguration?: string;
+  buildConfiguration?: string | undefined;
   /** Release notes for the build. */
-  releaseNotes?: string;
+  releaseNotes?: string | undefined;
   /** Install group(s) this build belongs to. */
-  installGroups?: string[];
+  installGroups?: string[] | undefined;
   /**
    * Pre-flattened VCS fields (snake_case, e.g. `head_sha`, `provider`) merged
    * into the assemble body. Built via `vcsInfoToBody` in the build/vcs module.
@@ -261,12 +284,13 @@ function buildAssembleBody(
  * protocol, polling until the server finishes assembling.
  *
  * Unlike DIF uploads there is no no-wait mode: assembly always runs to
- * completion (or {@link ASSEMBLE_MAX_WAIT_MS}) because the artifact URL is only
+ * completion (or the assembly timeout) because the artifact URL is only
  * known once the build is assembled.
  *
  * @param options - Upload configuration.
  * @returns The assembled artifact's URL.
- * @throws {ApiError} On an assembly error or timeout.
+ * @throws {ApiError} On an assembly error.
+ * @throws {TimeoutError} When assembly takes too long.
  */
 export async function uploadBuild(
   options: BuildUploadOptions,
@@ -282,7 +306,7 @@ export async function uploadBuild(
   // Chunks go to the org's region; the assemble call routes by org itself.
   const regionUrl = await resolveOrgRegion(org);
   const endpoint = `projects/${org}/${project}/files/preprodartifacts/assemble/`;
-  // This loop already re-sends the identical body to poll, and the server
+  // Polling already re-sends the identical body, and the server
   // reuses the in-progress artifact row (get_or_create), so a transport
   // retry is no riskier than the next poll.
   const config = getOrgSdkConfig({ idempotent: true });
@@ -293,8 +317,8 @@ export async function uploadBuild(
     metadata,
   );
 
-  const deadline = Date.now() + ASSEMBLE_MAX_WAIT_MS;
-  while (Date.now() < deadline) {
+  /** Sends the request and any missing chunks; the URL once assembled. */
+  const assemble = async (): Promise<string | null> => {
     const result = await assembleProjectPreprodArtifact({
       ...config,
       path: { organization_id_or_slug: org, project_id_or_slug: project },
@@ -341,18 +365,14 @@ export async function uploadBuild(
         regionUrl,
       });
     }
+    return null;
+  };
 
-    // Always pace between assemble POSTs (matches the legacy poll loop and
-    // avoids a busy loop should the server keep reporting the same chunks).
-    await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
-  }
-
-  throw new ApiError(
-    "Build assembly timed out",
-    408,
-    `Assembly did not complete within ${ASSEMBLE_MAX_WAIT_MS / 1000}s`,
-    endpoint,
-  );
+  return await pollAssemble({
+    assemble,
+    isDone: () => true,
+    entityName: "Build",
+  });
 }
 
 /** Strip trailing slashes without a regex (avoids ReDoS heuristics). */
@@ -407,14 +427,18 @@ function snapshotArchiveEndpoint(org: string, snapshotId: string): string {
 export async function getLatestBaseSnapshot(
   org: string,
   appId: string,
-  opts: { branch?: string; project?: string } = {},
+  opts: { branch?: string | undefined; project?: string | undefined } = {},
 ): Promise<LatestBaseSnapshot | null> {
   const config = getOrgSdkConfig();
   try {
     const result = await getOrganizationPreprodArtifactSnapshotLatestBase({
       ...config,
       path: { organization_id_or_slug: org },
-      query: { app_id: appId, branch: opts.branch, project: opts.project },
+      query: omitUndefined({
+        app_id: appId,
+        branch: opts.branch,
+        project: opts.project,
+      }),
     });
     // The generated type has no null body; the CLI treats one as "no base".
     const data = unwrapValidatedResult(
@@ -432,6 +456,45 @@ export async function getLatestBaseSnapshot(
     }
     throw err;
   }
+}
+
+/** One snapshot in the snapshot list, as the API returns it. */
+export type SnapshotListItem =
+  ListOrganizationPreprodArtifactSnapshotsResponse[number];
+
+/**
+ * List one page of an organization's snapshots, newest first.
+ *
+ * @param org - Organization slug.
+ * @param opts - Optional `project` (ID or slug), `appId` and `branch`
+ *   filters, the page `cursor`, and `perPage` (up to 100).
+ * @returns The page of snapshots with its cursors.
+ */
+export async function listSnapshots(
+  org: string,
+  opts: {
+    project?: string | undefined;
+    appId?: string | undefined;
+    branch?: string | undefined;
+    cursor?: string | undefined;
+    perPage?: number | undefined;
+  } = {},
+): Promise<PaginatedResponse<SnapshotListItem[]>> {
+  const result = await listOrganizationPreprodArtifactSnapshots({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: org },
+    query: omitUndefined({
+      project: opts.project,
+      app_id: opts.appId,
+      branch: opts.branch,
+      cursor: opts.cursor,
+      per_page: opts.perPage,
+    }),
+  });
+  return unwrapPaginatedResult<SnapshotListItem[]>(
+    result,
+    "Failed to list snapshots",
+  );
 }
 
 /** Objectstore config within the snapshots upload-options response. */
@@ -586,17 +649,15 @@ export async function waitForSnapshotArchive(
   await triggerSnapshotArchiveBuild(org, snapshotId);
   onBuildStarted?.();
 
-  const deadline = Date.now() + SNAPSHOT_ARCHIVE_TIMEOUT_MS;
-  while (!(await getSnapshotArchiveReady(org, snapshotId))) {
-    if (Date.now() >= deadline) {
-      throw new TimeoutError(
-        `Snapshot archive was not ready after ${
-          SNAPSHOT_ARCHIVE_TIMEOUT_MS / 1000
-        }s. The build may still be running; try again shortly.`,
-      );
-    }
-    await new Promise((r) => setTimeout(r, SNAPSHOT_ARCHIVE_POLL_MS));
-  }
+  await poll({
+    fetchState: () => getSnapshotArchiveReady(org, snapshotId),
+    shouldStop: (ready) => ready,
+    pollIntervalMs: SNAPSHOT_ARCHIVE_POLL_MS,
+    timeoutMs: SNAPSHOT_ARCHIVE_TIMEOUT_MS,
+    timeoutMessage: `Snapshot archive was not ready after ${
+      SNAPSHOT_ARCHIVE_TIMEOUT_MS / 1000
+    }s. The build may still be running; try again shortly.`,
+  });
 }
 
 /**
@@ -622,9 +683,10 @@ export async function openSnapshotArchive(
   const headers: Record<string, string> = {};
   const token = getAuthToken();
   if (token) {
-    headers.Authorization = formatAuthHeader(token);
+    headers["Authorization"] = formatAuthHeader(token);
   }
-  const response = await customFetch(url, { headers });
+  // Sent with the token outside the transport, so apply the target scope.
+  const response = await withTargetScope(customFetch)(url, { headers });
   if (!response.ok) {
     throw new ApiError(
       "Failed to download snapshot archive",

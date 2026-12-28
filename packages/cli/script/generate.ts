@@ -7,8 +7,10 @@
  * once and runs every requested step in two phases:
  *
  * 1. Steps the route tree depends on: the API schema, the grammar parsers,
- *    the output-schema field data that commands import, the banner, and
- *    the `sentry init` guide.
+ *    the output-schema field data that commands import, the banner, the
+ *    `sentry init` guide, the wizard questions and integrations, the
+ *    release registry's platforms, and the attribute renames and protobuf
+ *    decoders of `sentry local`'s OTLP ingest.
  *    They are independent of each other and run concurrently; the grammar
  *    compiles in a child process. Nothing in this phase may load the route
  *    tree. A step that lists its `files` is skipped when their content
@@ -37,8 +39,9 @@
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readdirSync } from "node:fs";
+import { globSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { OTLP_PROTO_FILES } from "./generate-otlp-proto.js";
 import { commandApiAnalysis } from "./lib/command-api-analysis.js";
 import { writeRouteTreeStubs } from "./lib/route-tree-stubs.js";
 import {
@@ -120,7 +123,12 @@ function grammarFiles(): StepFiles {
       ...sources.map((file) => `grammar/${file}`),
       GRAMMAR_SCRIPT,
       packageManifest("peggy", GRAMMAR_SCRIPT),
-      packageManifest("typescript", GRAMMAR_SCRIPT),
+      // The TypeScript 6 compiler API prints the declarations. Its package
+      // re-exports `@typescript/old`, which can update on its own.
+      packageManifest(
+        "@typescript/old",
+        packageManifest("@typescript/typescript6", GRAMMAR_SCRIPT),
+      ),
     ],
     outputs: names.flatMap((name) => [
       `src/generated/${name}-grammar.js`,
@@ -145,6 +153,73 @@ function initGuideFiles(): StepFiles {
   return {
     inputs: ["init.md", "script/generate-init-guide.ts"],
     outputs: ["src/generated/init-guide.ts"],
+  };
+}
+
+/**
+ * The registry's platforms change without a commit here, so the step reruns
+ * only when its output is missing, as on a fresh checkout or a release build.
+ */
+function platformSnapshotFiles(): StepFiles {
+  return {
+    inputs: [
+      "script/generate-platform-snapshot.ts",
+      "src/lib/registry-platforms.ts",
+    ],
+    outputs: ["src/generated/platform-snapshot.json"],
+  };
+}
+
+/** The wizard sources, whose prompts are the questions. */
+function wizardQuestionFiles(): StepFiles {
+  return {
+    inputs: [
+      ...globSync("src/lib/wizard/**/*.ts").sort(),
+      "script/generate-wizard-questions.ts",
+      "script/lib/wizard-questions.ts",
+    ],
+    outputs: [
+      "src/generated/wizard-questions.ts",
+      "../../apps/cli-docs/public/schemas/wizard-answers.json",
+    ],
+  };
+}
+
+/** Each integration's `integration.ts`, which the list imports. */
+function wizardIntegrationFiles(): StepFiles {
+  return {
+    inputs: [
+      ...globSync("src/lib/wizard/*/**/integration.ts").sort(),
+      "script/generate-wizard-integrations.ts",
+    ],
+    outputs: ["src/generated/wizard-integrations.ts"],
+  };
+}
+
+/** The conventions' attribute metadata, which names each deprecation. */
+function attributeRenameFiles(): StepFiles {
+  return {
+    inputs: [
+      fileURLToPath(import.meta.resolve("@sentry/conventions/attributes")),
+      "script/generate-attribute-renames.ts",
+    ],
+    outputs: ["src/generated/attribute-renames.json"],
+  };
+}
+
+/** The vendored `.proto` files and the plugin that turns them into modules. */
+function otlpProtoFiles(): StepFiles {
+  const script = "script/generate-otlp-proto.ts";
+  return {
+    inputs: [
+      ...OTLP_PROTO_FILES.map((file) => `vendor/opentelemetry-proto/${file}`),
+      script,
+      packageManifest("@bufbuild/buf", script),
+      packageManifest("ts-proto", script),
+    ],
+    outputs: OTLP_PROTO_FILES.map(
+      (file) => `src/generated/otlp/${file.replace(/\.proto$/, ".ts")}`,
+    ),
   };
 }
 
@@ -178,6 +253,31 @@ const PRE_TREE_STEPS: readonly Step[] = [
     load: () => import("./generate-init-guide.js"),
     files: initGuideFiles,
   },
+  {
+    name: "wizard-questions",
+    load: () => import("./generate-wizard-questions.js"),
+    files: wizardQuestionFiles,
+  },
+  {
+    name: "wizard-integrations",
+    load: () => import("./generate-wizard-integrations.js"),
+    files: wizardIntegrationFiles,
+  },
+  {
+    name: "platform-snapshot",
+    load: () => import("./generate-platform-snapshot.js"),
+    files: platformSnapshotFiles,
+  },
+  {
+    name: "attribute-renames",
+    load: () => import("./generate-attribute-renames.js"),
+    files: attributeRenameFiles,
+  },
+  {
+    name: "otlp-proto",
+    load: () => import("./generate-otlp-proto.js"),
+    files: otlpProtoFiles,
+  },
 ];
 
 /** Phase 2: steps that read the route tree. */
@@ -189,6 +289,14 @@ const TREE_STEPS: readonly Step[] = [
   {
     name: "top-level-routes",
     load: () => import("./generate-top-level-routes.js"),
+  },
+  {
+    name: "streaming-commands",
+    load: () => import("./generate-streaming-commands.js"),
+  },
+  {
+    name: "local-commands",
+    load: () => import("./generate-local-commands.js"),
   },
   { name: "command-docs", load: () => import("./generate-command-docs.js") },
   { name: "docs-sections", load: () => import("./generate-docs-sections.js") },
@@ -249,6 +357,7 @@ if (treeSteps.length > 0) {
   await writeRouteTreeStubs();
   await import("../src/app.js");
   for (const step of treeSteps) {
+    // oxlint-disable-next-line no-await-in-loop -- steps emit in order because later steps read files that earlier ones write
     await (await step.load()).emit(options);
     if (process.exitCode) {
       break;

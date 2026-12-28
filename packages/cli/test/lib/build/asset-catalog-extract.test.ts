@@ -240,26 +240,30 @@ describe("asset-catalog extraction boundary", () => {
             name: i ? "Other.jpg" : "Logo.jpg",
           }));
           const output = await writeOutput(args, [...assets].reverse());
-          for (const asset of assets) {
-            await writeFile(join(output, `${asset.imageId}.jpg`), asset.name);
-          }
+          await Promise.all(
+            assets.map(async (asset) => {
+              await writeFile(join(output, `${asset.imageId}.jpg`), asset.name);
+            }),
+          );
           return { stdout: "", stderr: "" };
         },
       );
+      // oxlint-disable-next-line no-await-in-loop -- each run swaps the shared runHelper mock
       const extraction = await extract();
       if (!extraction) {
         throw new Error("Expected deterministic fixture extraction");
       }
       try {
-        const files = [];
-        for (const file of extraction.files) {
-          files.push({
+        // oxlint-disable-next-line no-await-in-loop -- each run swaps the shared runHelper mock
+        const files = await Promise.all(
+          extraction.files.map(async (file) => ({
             name: file.name,
             bytes: await readFile(file.sourcePath),
-          });
-        }
+          })),
+        );
         outputs.push(files);
       } finally {
+        // oxlint-disable-next-line no-await-in-loop -- each run swaps the shared runHelper mock
         await extraction.cleanup();
       }
     }

@@ -11,6 +11,7 @@
 export const ROUTE_TREE_STUBS = [
   ["src/generated/command-api.json", "{}\n"],
   ["src/generated/top-level-routes.json", "{}\n"],
+  ["src/generated/local-commands.json", "[]\n"],
   [
     "src/generated/skill-content.ts",
     "export const SKILL_FILES: ReadonlyMap<string, string> = new Map();\n",

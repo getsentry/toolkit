@@ -9,6 +9,7 @@
  * stays policy-free.
  */
 
+import picomatch from "picomatch";
 import type { WalkOptions } from "../scan/index.js";
 import {
   DEFAULT_SKIP_DIRS,
@@ -41,6 +42,32 @@ export function dsnScanOptions(): Omit<WalkOptions, "cwd"> {
     hidden: true,
   };
 }
+
+/**
+ * Test and fixture file names in the conventions of the scanned
+ * languages: `foo.test.ts`, `foo.spec.js`, `foo_test.go`, `foo_spec.rb`,
+ * `test_foo.py`, and `fixtures.ts`. Tests that sit next to source,
+ * outside a skipped test dir, hold fixture DSNs too. Globs without a
+ * `/` match the basename, as in `GrepOptions.exclude`.
+ */
+export const DSN_TEST_FILE_GLOBS: readonly string[] = [
+  "*[._]test.*",
+  "*[._]spec.*",
+  "test_*.py",
+  "fixture.*",
+  "fixtures.*",
+];
+
+/**
+ * True when `DSN_TEST_FILE_GLOBS` matches the file, for walks that
+ * cannot pass `exclude` to grep.
+ *
+ * @param relativePath - POSIX path of the file, relative to the scan root.
+ */
+export const isDsnTestFile: (relativePath: string) => boolean = picomatch(
+  [...DSN_TEST_FILE_GLOBS],
+  { basename: true, dot: true },
+);
 
 /**
  * Entering a monorepo package dir resets the depth counter, giving

@@ -1,8 +1,8 @@
 import { getClient } from "@sentry/core";
 import { describe, expect, it, vi } from "vitest";
-import type { Skill } from "../../skills";
+import type { Access } from "../../access";
 import { getServerContext } from "../../test-setup";
-import type { ServerContext } from "../../types";
+import type { Distribution, ServerContext } from "../../types";
 import addTeamToProject from "../catalog/add-team-to-project";
 import catalogTools from "../catalog";
 import createProject from "../catalog/create-project";
@@ -25,7 +25,7 @@ function getProjectManagementContext(
   constraints: Partial<ServerContext["constraints"]> = {},
 ): ServerContext {
   return getServerContext({
-    grantedSkills: new Set<Skill>(["project-management"]),
+    grantedAccess: new Set<Access>(["project-management"]),
     constraints,
   });
 }
@@ -40,9 +40,9 @@ function getSearchableToolNames(context: ServerContext): string[] {
 }
 
 describe("catalog availability", () => {
-  it("keeps project-management tools skill-gated and direct only with EXPOSE_ALL_TOOLS", () => {
+  it("keeps project-management tools access-gated and direct only with EXPOSE_ALL_TOOLS", () => {
     const inspectContext = getServerContext({
-      grantedSkills: new Set<Skill>(["inspect"]),
+      grantedAccess: new Set<Access>(["inspect"]),
     });
     const inspectToolNames = getSearchableToolNames(inspectContext);
 
@@ -86,7 +86,7 @@ describe("catalog availability", () => {
 
   it("shows submit_feedback_to_sentry_team only when Sentry telemetry has a DSN", () => {
     const context = getServerContext({
-      grantedSkills: new Set<Skill>(["inspect"]),
+      grantedAccess: new Set<Access>(["inspect"]),
     });
 
     vi.mocked(getClient).mockReturnValueOnce(undefined);
@@ -100,6 +100,26 @@ describe("catalog availability", () => {
     expect(getSearchableToolNames(context)).toContain(
       "submit_feedback_to_sentry_team",
     );
+  });
+
+  it("serves a tool with distributions only in those distributions", () => {
+    const tools = {
+      update_project: { ...updateProject, distributions: ["cli"] as const },
+    };
+    const namesIn = (distribution?: Distribution) => {
+      const context = getProjectManagementContext();
+      return getSearchableTools({
+        tools,
+        context: distribution ? { ...context, distribution } : context,
+        experimentalMode: false,
+        useDefaultSurfacePolicy: false,
+      }).map(({ tool }) => tool.name);
+    };
+
+    expect(namesIn("cli")).toEqual(["update_project"]);
+    expect(namesIn("stdio")).toEqual([]);
+    expect(namesIn("cloud")).toEqual([]);
+    expect(namesIn()).toEqual([]);
   });
 
   it("hides create_project from project-scoped project-management sessions", () => {
@@ -116,6 +136,39 @@ describe("catalog availability", () => {
       ]),
     );
     expect(getSearchableToolNames(context)).not.toContain("create_project");
+  });
+
+  it("lists the inbox tools only in experimental, org-wide sessions", () => {
+    const toolNames = (
+      constraints: Partial<ServerContext["constraints"]>,
+      experimentalMode: boolean,
+    ) =>
+      getSearchableTools({
+        tools: catalogTools,
+        context: getServerContext({
+          grantedAccess: new Set<Access>(["triage"]),
+          constraints,
+        }),
+        experimentalMode,
+        useDefaultSurfacePolicy: true,
+      }).map(({ tool }) => tool.name);
+    const inboxTools = ["find_inbox_items"];
+
+    expect(toolNames({ organizationSlug: "my-org" }, true)).toEqual(
+      expect.arrayContaining(inboxTools),
+    );
+    for (const name of inboxTools) {
+      expect(toolNames({ organizationSlug: "my-org" }, false)).not.toContain(
+        name,
+      );
+      // The inbox spans every project, so a project scope cannot hold it.
+      expect(
+        toolNames(
+          { organizationSlug: "my-org", projectSlug: "my-project" },
+          true,
+        ),
+      ).not.toContain(name);
+    }
   });
 
   it("injects organization constraints for project creation", () => {

@@ -1,7 +1,7 @@
 /**
  * Locate debug-information files on disk by debug ID.
  *
- * Backs `debug-files find`: walks a set of directories and, for each file,
+ * Backs `debug-file find`: walks a set of directories and, for each file,
  * cheaply peeks its header to detect a debug-file format, then fully parses
  * only candidates whose format is wanted, matching their embedded debug IDs
  * against the requested set. ProGuard mappings (plain-text, no magic) are
@@ -24,7 +24,7 @@ const MAX_MAPPING_FILE = 32 * 1024 * 1024;
 /** Bytes read from each file's header for format detection. */
 const PEEK_BYTES = 4096;
 
-/** DIF types accepted by `debug-files find` (`--type`). */
+/** DIF types accepted by `debug-file find` (`--type`). */
 export const FIND_DIF_TYPES: readonly string[] = [
   "dsym",
   "elf",
@@ -318,6 +318,7 @@ export async function findDebugFiles(opts: FindOptions): Promise<FindResult> {
       continue;
     }
     seen.add(abs);
+    // oxlint-disable-next-line no-await-in-loop -- walks the paths in order and stops once every requested ID is found
     for await (const entry of walkPath(path)) {
       if (state.remaining.size === 0) {
         break;

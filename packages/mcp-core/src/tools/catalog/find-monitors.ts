@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { Monitor } from "../../api-client/types";
+import { buildCronsSideQuests } from "../../internal/crons-side-quests";
+import { sideQuestsSchema } from "../../internal/side-quests";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
@@ -11,6 +13,10 @@ import {
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { assertProjectRefWithinConstraint } from "./support/project-constraints";
+import {
+  tryGetProject,
+  tryListProjects,
+} from "../support/search-events/side-quest-requests";
 
 const ENVIRONMENT_LIMIT = 5;
 
@@ -45,6 +51,7 @@ const monitorSummaryOutputSchema = z.object({
 export const findMonitorsOutputSchema = z.object({
   monitors: z.array(monitorSummaryOutputSchema),
   hasMore: z.boolean(),
+  sideQuests: sideQuestsSchema,
 });
 
 function getOwnerName(monitor: Monitor): string | null {
@@ -71,7 +78,8 @@ function parseSchedule(value: unknown): {
     return { type: null, value: value.trim() || null };
   }
   if (Array.isArray(value)) {
-    const [first, second, third] = value;
+    const entries: unknown[] = value;
+    const [first, second, third] = entries;
     if (first === "crontab" && typeof second === "string") {
       return { type: "crontab", value: second };
     }
@@ -94,17 +102,17 @@ function parseSchedule(value: unknown): {
     return { type: null, value: null };
   }
   const schedule = value as Record<string, unknown>;
-  const type = typeof schedule.type === "string" ? schedule.type : null;
-  if (type === "crontab" && typeof schedule.value === "string") {
-    return { type, value: schedule.value };
+  const type = typeof schedule["type"] === "string" ? schedule["type"] : null;
+  if (type === "crontab" && typeof schedule["value"] === "string") {
+    return { type, value: schedule["value"] };
   }
   if (
     type === "interval" &&
-    (typeof schedule.value === "number" ||
-      typeof schedule.value === "string") &&
-    typeof schedule.unit === "string"
+    (typeof schedule["value"] === "number" ||
+      typeof schedule["value"] === "string") &&
+    typeof schedule["unit"] === "string"
   ) {
-    return { type, value: `${schedule.value} ${schedule.unit}` };
+    return { type, value: `${schedule["value"]} ${schedule["unit"]}` };
   }
   return { type, value: null };
 }
@@ -114,16 +122,18 @@ function getSchedule(monitor: Monitor) {
   if (!config) {
     return null;
   }
-  const parsedSchedule = parseSchedule(config.schedule);
+  const parsedSchedule = parseSchedule(config["schedule"]);
   const type =
-    typeof config.schedule_type === "string"
-      ? config.schedule_type
+    typeof config["schedule_type"] === "string"
+      ? config["schedule_type"]
       : parsedSchedule.type;
   const value = parsedSchedule.value;
   const checkInMargin =
-    typeof config.checkin_margin === "number" ? config.checkin_margin : null;
+    typeof config["checkin_margin"] === "number"
+      ? config["checkin_margin"]
+      : null;
   const maxRuntime =
-    typeof config.max_runtime === "number" ? config.max_runtime : null;
+    typeof config["max_runtime"] === "number" ? config["max_runtime"] : null;
   if (
     type === null &&
     value === null &&
@@ -138,7 +148,7 @@ function getSchedule(monitor: Monitor) {
 export default defineTool({
   name: "find_monitors",
   title: "Find Cron Monitors",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["org:read"],
   description: [
     "Find Sentry cron monitors, which track scheduled jobs through check-ins. Returns each monitor's status, schedule, owner, project, and recent environment state.",
@@ -211,6 +221,37 @@ export default defineTool({
       limit: params.limit + 1,
     });
 
+    const target = { organizationSlug, regionUrl: params.regionUrl };
+    const getProjectsToCheck = async () => {
+      if (projectSlug) {
+        const project = await tryGetProject(context, {
+          ...target,
+          projectSlugOrId: projectSlug,
+        });
+        return project
+          ? { projects: [project], hasMore: false, scope: "project" as const }
+          : undefined;
+      }
+      const listed = await tryListProjects(context, target);
+      return listed && { ...listed, scope: "organization" as const };
+    };
+    // A filter can explain an empty list, so only an unfiltered one gets a tip.
+    const toCheck =
+      monitors.length === 0 &&
+      !params.environment &&
+      !params.owner &&
+      !params.query
+        ? await getProjectsToCheck()
+        : undefined;
+    const sideQuests =
+      toCheck &&
+      (await buildCronsSideQuests(toCheck, organizationSlug, {
+        experimentalMode: context.experimentalMode ?? false,
+        availableToolNames: context.availableToolNames,
+        directToolNames: context.directToolNames,
+        tipHistory: context.tipHistory,
+      }));
+
     return structuredResult({
       monitors: monitors.slice(0, params.limit).map((monitor) => {
         const projectSlug =
@@ -242,6 +283,7 @@ export default defineTool({
         };
       }),
       hasMore: monitors.length > params.limit,
+      ...(sideQuests && { sideQuests }),
     });
   },
 });

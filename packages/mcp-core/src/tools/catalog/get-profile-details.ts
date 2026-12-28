@@ -43,13 +43,13 @@ type ResolvedProfileDetailsParams =
     };
 
 function resolveProfileDetailsParams(params: {
-  profileUrl?: string | null;
-  organizationSlug?: string | null;
-  projectSlugOrId?: string | number | null;
-  profileId?: string | null;
-  profilerId?: string | null;
-  start?: string | null;
-  end?: string | null;
+  profileUrl?: string | null | undefined;
+  organizationSlug?: string | null | undefined;
+  projectSlugOrId?: string | number | null | undefined;
+  profileId?: string | null | undefined;
+  profilerId?: string | null | undefined;
+  start?: string | null | undefined;
+  end?: string | null | undefined;
 }): ResolvedProfileDetailsParams {
   if (params.profileUrl) {
     if (!isProfileUrl(params.profileUrl)) {
@@ -181,13 +181,13 @@ async function resolveProjectContext(
 export default defineTool({
   name: "get_profile_details",
   title: "Get Profile Details",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["event:read"],
   requiredCapabilities: ["profiles"],
   hideInExperimentalMode: true,
 
   description:
-    "Inspect one Sentry profile by profile ID, profiler ID, or URL: transaction, trace, release, and runtime details, sample and thread structure, and top frames. Handles transaction and continuous profiles. For aggregated hot paths across a transaction, use get_profile.",
+    "Inspect one Sentry profile by profile ID, profiler ID, or URL: transaction, trace, release, and runtime details, sample and thread structure, and top frames. Handles transaction and continuous profiles. For aggregated hot paths across a transaction, use get_transaction_profile.",
 
   inputSchema: {
     profileUrl: z
@@ -328,11 +328,12 @@ export default defineTool({
         });
         // Legacy profiles have no sample data, so the aggregated flamegraph is
         // the next step. Profile URLs also reach this handler through
-        // get_sentry_resource, so only suggest it when get_profile is callable.
+        // get_sentry_resource, so only suggest it when get_transaction_profile
+        // is callable.
         const transactionName = details.profile.transactionName;
         const flamegraphAction = transactionName
           ? buildSuggestedToolAction({
-              toolName: "get_profile",
+              toolName: "get_transaction_profile",
               arguments: {
                 organizationSlug: resolved.organizationSlug,
                 projectSlugOrId: projectSlug,

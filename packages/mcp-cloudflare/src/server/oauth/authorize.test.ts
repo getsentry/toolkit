@@ -1,7 +1,8 @@
 import { AuthorizationError } from "@cloudflare/workers-oauth-provider";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { SKILL_PREFERENCES_COOKIE_NAME } from "../lib/approval-dialog";
+import { SCOPES } from "../../constants";
+import { ACCESS_PREFERENCES_COOKIE_NAME } from "../lib/approval-dialog";
 import type { Env } from "../types";
 import oauthRoute from "./index";
 import { signState, verifyAndParseState } from "./state";
@@ -20,21 +21,21 @@ function createTestApp() {
   return app;
 }
 
-function skillInputAttributes(html: string, skillId: string): string {
+function accessInputAttributes(html: string, accessId: string): string {
   const match = html.match(
     new RegExp(
-      `<input type="checkbox" name="skill" value="${skillId}"([^>]*)>`,
+      `<input type="checkbox" name="access" value="${accessId}"([^>]*)>`,
     ),
   );
   return match?.[1] ?? "";
 }
 
-function expectSkillChecked(html: string, skillId: string): void {
-  expect(skillInputAttributes(html, skillId)).toContain("checked");
+function expectAccessChecked(html: string, accessId: string): void {
+  expect(accessInputAttributes(html, accessId)).toContain("checked");
 }
 
-function expectSkillUnchecked(html: string, skillId: string): void {
-  expect(skillInputAttributes(html, skillId)).not.toContain("checked");
+function expectAccessUnchecked(html: string, accessId: string): void {
+  expect(accessInputAttributes(html, accessId)).not.toContain("checked");
 }
 
 function extractCookiePair(setCookie: string, cookieName: string): string {
@@ -46,11 +47,11 @@ function extractCookiePair(setCookie: string, cookieName: string): string {
   return end === -1 ? rest : rest.slice(0, end);
 }
 
-async function createSkillPreferenceCookie(
+async function createAccessPreferenceCookie(
   app: ReturnType<typeof createTestApp>,
   testEnv: Partial<Env>,
   clientId: string,
-  skills: string[],
+  access: string[],
 ): Promise<string> {
   const formData = new FormData();
   const signedState = await signState(
@@ -68,8 +69,8 @@ async function createSkillPreferenceCookie(
     testEnv.COOKIE_SECRET!,
   );
   formData.append("state", signedState);
-  for (const skill of skills) {
-    formData.append("skill", skill);
+  for (const id of access) {
+    formData.append("access", id);
   }
 
   const response = await app.fetch(
@@ -83,7 +84,7 @@ async function createSkillPreferenceCookie(
 
   return extractCookiePair(
     response.headers.get("Set-Cookie") ?? "",
-    SKILL_PREFERENCES_COOKIE_NAME,
+    ACCESS_PREFERENCES_COOKIE_NAME,
   );
 }
 
@@ -162,7 +163,7 @@ describe("oauth authorize routes", () => {
 
         const formData = new FormData();
         formData.append("state", encodedState!);
-        formData.append("skill", "triage");
+        formData.append("access", "triage");
         const response = await app.fetch(
           new Request("http://localhost/oauth/authorize", {
             method: "POST",
@@ -182,6 +183,147 @@ describe("oauth authorize routes", () => {
         expect(upstreamState.req).not.toHaveProperty("forcePrompt");
       },
     );
+
+    it.each([
+      ["no hint", [], null, null],
+      ["a hint", ["example-idp"], "example-idp", "1"],
+      ["a repeated hint", ["example-idp", "other-idp"], null, null],
+      ["an empty hint", [""], null, null],
+      ["a URL hint", ["https://idp.example.com"], null, null],
+      ["an overlong hint", ["a".repeat(65)], null, null],
+    ])(
+      "forwards %s to Sentry as idp_hint=%s",
+      async (_label, hints, idpHint, forcePrompt) => {
+        mockOAuthProvider.parseAuthRequest.mockResolvedValueOnce({
+          clientId: "test-client",
+          redirectUri: "https://example.com/callback",
+          scope: ["read"],
+          state: "orig",
+        });
+        mockOAuthProvider.lookupClient.mockResolvedValue({
+          clientId: "test-client",
+          clientName: "Test Client",
+          redirectUris: ["https://example.com/callback"],
+          tokenEndpointAuthMethod: "client_secret_basic",
+        });
+
+        const url = new URL("http://localhost/oauth/authorize");
+        for (const hint of hints) url.searchParams.append("idp_hint", hint);
+        const page = await app.fetch(new Request(url), testEnv);
+        expect(page.status).toBe(200);
+        const encodedState = (await page.text()).match(
+          /name="state" value="([^"]+)"/,
+        )?.[1];
+        expect(encodedState).toBeTruthy();
+
+        const formData = new FormData();
+        formData.append("state", encodedState!);
+        formData.append("access", "triage");
+        const response = await app.fetch(
+          new Request("http://localhost/oauth/authorize", {
+            method: "POST",
+            body: formData,
+          }),
+          testEnv,
+        );
+
+        expect(response.status).toBe(302);
+        const redirectUrl = new URL(response.headers.get("location")!);
+        expect(redirectUrl.hostname).toBe("sentry.io");
+        expect(redirectUrl.searchParams.get("idp_hint")).toBe(idpHint);
+        expect(redirectUrl.searchParams.get("force_prompt")).toBe(forcePrompt);
+        const upstreamState = await verifyAndParseState(
+          redirectUrl.searchParams.get("state")!,
+          testEnv.COOKIE_SECRET!,
+        );
+        expect(upstreamState.req).not.toHaveProperty("idpHint");
+      },
+    );
+
+    it("redirects a denied hinted request to the client without contacting Sentry", async () => {
+      mockOAuthProvider.parseAuthRequest.mockResolvedValueOnce({
+        clientId: "test-client",
+        redirectUri: "https://example.com/callback",
+        scope: ["read"],
+        state: "orig",
+      });
+      mockOAuthProvider.lookupClient.mockResolvedValue({
+        clientId: "test-client",
+        clientName: "Test Client",
+        redirectUris: ["https://example.com/callback"],
+        tokenEndpointAuthMethod: "client_secret_basic",
+      });
+
+      const url = new URL("http://localhost/oauth/authorize");
+      url.searchParams.set("idp_hint", "example-idp");
+      const page = await app.fetch(new Request(url), testEnv);
+      const encodedState = (await page.text()).match(
+        /name="state" value="([^"]+)"/,
+      )?.[1];
+      expect(encodedState).toBeTruthy();
+
+      const formData = new FormData();
+      formData.append("state", encodedState!);
+      formData.append("decision", "deny");
+      const response = await app.fetch(
+        new Request("http://localhost/oauth/authorize", {
+          method: "POST",
+          body: formData,
+        }),
+        testEnv,
+      );
+
+      expect(response.status).toBe(302);
+      const location = new URL(response.headers.get("location")!);
+      expect(location.origin + location.pathname).toBe(
+        "https://example.com/callback",
+      );
+      expect(location.searchParams.get("error")).toBe("access_denied");
+      expect(location.searchParams.get("state")).toBe("orig");
+      expect(location.searchParams.has("idp_hint")).toBe(false);
+    });
+
+    it("gives the sign-in on Sentry 30 minutes to finish", async () => {
+      mockOAuthProvider.parseAuthRequest.mockResolvedValueOnce({
+        clientId: "test-client",
+        redirectUri: "https://example.com/callback",
+        scope: ["read"],
+        state: "orig",
+      });
+      mockOAuthProvider.lookupClient.mockResolvedValue({
+        clientId: "test-client",
+        clientName: "Test Client",
+        redirectUris: ["https://example.com/callback"],
+        tokenEndpointAuthMethod: "client_secret_basic",
+      });
+
+      const page = await app.fetch(
+        new Request("http://localhost/oauth/authorize"),
+        testEnv,
+      );
+      const encodedState = (await page.text()).match(
+        /name="state" value="([^"]+)"/,
+      )?.[1];
+      expect(encodedState).toBeTruthy();
+
+      const formData = new FormData();
+      formData.append("state", encodedState!);
+      formData.append("access", "triage");
+      const response = await app.fetch(
+        new Request("http://localhost/oauth/authorize", {
+          method: "POST",
+          body: formData,
+        }),
+        testEnv,
+      );
+
+      const redirectUrl = new URL(response.headers.get("location")!);
+      const upstreamState = await verifyAndParseState(
+        redirectUrl.searchParams.get("state")!,
+        testEnv.COOKIE_SECRET!,
+      );
+      expect(upstreamState.exp - upstreamState.iat).toBe(30 * 60 * 1000);
+    });
 
     it("renders only the requested redirect URI when the client has multiple registered URIs", async () => {
       mockOAuthProvider.parseAuthRequest.mockResolvedValueOnce({
@@ -283,14 +425,14 @@ describe("oauth authorize routes", () => {
       expect(mockOAuthProvider.lookupClient).not.toHaveBeenCalled();
     });
 
-    it("preselects remembered skills for the matching client ID", async () => {
+    it("preselects remembered access for the matching client ID", async () => {
       mockOAuthProvider.lookupClient.mockResolvedValue({
         clientId: "test-client",
         clientName: "Test Client",
         redirectUris: ["https://example.com/callback"],
         tokenEndpointAuthMethod: "client_secret_basic",
       });
-      const preferenceCookie = await createSkillPreferenceCookie(
+      const preferenceCookie = await createAccessPreferenceCookie(
         app,
         testEnv,
         "test-client",
@@ -313,20 +455,20 @@ describe("oauth authorize routes", () => {
       const html = await response.text();
 
       expect(response.status).toBe(200);
-      expectSkillUnchecked(html, "inspect");
-      expectSkillUnchecked(html, "seer");
-      expectSkillChecked(html, "triage");
-      expectSkillChecked(html, "project-management");
+      expectAccessUnchecked(html, "inspect");
+      expectAccessUnchecked(html, "seer");
+      expectAccessChecked(html, "triage");
+      expectAccessChecked(html, "project-management");
     });
 
-    it("does not reuse remembered skills for a different client ID", async () => {
+    it("does not reuse remembered access for a different client ID", async () => {
       mockOAuthProvider.lookupClient.mockResolvedValue({
         clientId: "test-client",
         clientName: "Test Client",
         redirectUris: ["https://example.com/callback"],
         tokenEndpointAuthMethod: "client_secret_basic",
       });
-      const preferenceCookie = await createSkillPreferenceCookie(
+      const preferenceCookie = await createAccessPreferenceCookie(
         app,
         testEnv,
         "test-client",
@@ -355,13 +497,13 @@ describe("oauth authorize routes", () => {
       const html = await response.text();
 
       expect(response.status).toBe(200);
-      expectSkillChecked(html, "inspect");
-      expectSkillChecked(html, "seer");
-      expectSkillChecked(html, "triage");
-      expectSkillChecked(html, "project-management");
+      expectAccessChecked(html, "inspect");
+      expectAccessChecked(html, "seer");
+      expectAccessChecked(html, "triage");
+      expectAccessChecked(html, "project-management");
     });
 
-    it("ignores tampered remembered skill cookies and falls back to all approvable skills", async () => {
+    it("ignores tampered remembered access cookies and falls back to all approvable access", async () => {
       mockOAuthProvider.parseAuthRequest.mockResolvedValueOnce({
         clientId: "test-client",
         redirectUri: "https://example.com/callback",
@@ -379,7 +521,7 @@ describe("oauth authorize routes", () => {
         new Request("http://localhost/oauth/authorize", {
           method: "GET",
           headers: {
-            Cookie: `${SKILL_PREFERENCES_COOKIE_NAME}=bad-signature.${btoa(
+            Cookie: `${ACCESS_PREFERENCES_COOKIE_NAME}=bad-signature.${btoa(
               JSON.stringify({
                 clients: [["test-client", ["triage"]]],
               }),
@@ -391,10 +533,10 @@ describe("oauth authorize routes", () => {
       const html = await response.text();
 
       expect(response.status).toBe(200);
-      expectSkillChecked(html, "inspect");
-      expectSkillChecked(html, "seer");
-      expectSkillChecked(html, "triage");
-      expectSkillChecked(html, "project-management");
+      expectAccessChecked(html, "inspect");
+      expectAccessChecked(html, "seer");
+      expectAccessChecked(html, "triage");
+      expectAccessChecked(html, "project-management");
     });
   });
 
@@ -460,7 +602,7 @@ describe("oauth authorize routes", () => {
         testEnv.COOKIE_SECRET!,
       );
       formData.append("state", signedState);
-      formData.append("skill", "triage");
+      formData.append("access", "triage");
       const request = new Request("http://localhost/oauth/authorize", {
         method: "POST",
         body: formData,
@@ -470,7 +612,7 @@ describe("oauth authorize routes", () => {
       expect(response.status).toBe(302);
     });
 
-    it("should encode skills in the redirect state", async () => {
+    it("should encode access in the redirect state", async () => {
       const oauthReqInfo = {
         clientId: "test-client",
         redirectUri: "https://example.com/callback",
@@ -488,8 +630,8 @@ describe("oauth authorize routes", () => {
         testEnv.COOKIE_SECRET!,
       );
       formData.append("state", signedState);
-      formData.append("skill", "triage");
-      formData.append("skill", "project-management");
+      formData.append("access", "triage");
+      formData.append("access", "project-management");
       const request = new Request("http://localhost/oauth/authorize", {
         method: "POST",
         body: formData,
@@ -510,7 +652,7 @@ describe("oauth authorize routes", () => {
         stateParam!,
         testEnv.COOKIE_SECRET!,
       );
-      expect((decodedState.req as any).skills).toEqual([
+      expect((decodedState.req as any).access).toEqual([
         "triage",
         "project-management",
       ]);
@@ -521,14 +663,66 @@ describe("oauth authorize routes", () => {
       expect((decodedState.req as any).scope).toEqual(["read", "write"]);
     });
 
-    it("uses submitted skills rather than remembered skills for redirect state", async () => {
+    // Sentry shows its consent screen for any scope a grant lacks, so a scope
+    // set that varies per connection (experimental mode, URL, access) adds
+    // consent prompts and per-connection logic. A scope for an unreleased
+    // feature is opt-in through `sentry auth login --scope` until it launches.
+    // See "Adding a Sentry Scope" in docs/operations/security.md.
+    it.each([
+      [undefined, ["inspect"]],
+      ["http://localhost/mcp", ["inspect"]],
+      ["http://localhost/mcp?experimental=1", ["inspect"]],
+      ["http://localhost/mcp/sentry?experimental=1", ["triage"]],
+      ["http://localhost/mcp/sentry/backend?experimental=1", ["seer"]],
+      ["http://localhost/mcp", ["triage", "project-management"]],
+    ])(
+      "asks Sentry for exactly SCOPES for resource %s and access %j",
+      async (resource, access) => {
+        const formData = new FormData();
+        const signedState = await signState(
+          {
+            req: {
+              oauthReqInfo: {
+                clientId: "test-client",
+                redirectUri: "https://example.com/callback",
+                scope: ["read"],
+                state: "original-state",
+                resource,
+              },
+            },
+            iat: Date.now(),
+            exp: Date.now() + 10 * 60 * 1000,
+          },
+          testEnv.COOKIE_SECRET!,
+        );
+        formData.append("state", signedState);
+        for (const id of access) {
+          formData.append("access", id);
+        }
+        const response = await app.fetch(
+          new Request("http://localhost/oauth/authorize", {
+            method: "POST",
+            body: formData,
+          }),
+          testEnv,
+        );
+
+        expect(response.status).toBe(302);
+        const location = new URL(response.headers.get("location")!);
+        expect(location.searchParams.get("scope")).toBe(
+          Object.keys(SCOPES).join(" "),
+        );
+      },
+    );
+
+    it("uses submitted access rather than remembered access for redirect state", async () => {
       mockOAuthProvider.lookupClient.mockResolvedValue({
         clientId: "test-client",
         clientName: "Test Client",
         redirectUris: ["https://example.com/callback"],
         tokenEndpointAuthMethod: "client_secret_basic",
       });
-      const preferenceCookie = await createSkillPreferenceCookie(
+      const preferenceCookie = await createAccessPreferenceCookie(
         app,
         testEnv,
         "test-client",
@@ -550,7 +744,7 @@ describe("oauth authorize routes", () => {
         testEnv.COOKIE_SECRET!,
       );
       formData.append("state", signedState);
-      formData.append("skill", "triage");
+      formData.append("access", "triage");
 
       const response = await app.fetch(
         new Request("http://localhost/oauth/authorize", {
@@ -569,10 +763,10 @@ describe("oauth authorize routes", () => {
         stateParam!,
         testEnv.COOKIE_SECRET!,
       );
-      expect((decodedState.req as any).skills).toEqual(["triage"]);
+      expect((decodedState.req as any).access).toEqual(["triage"]);
     });
 
-    it("should handle no skills selected", async () => {
+    it("should handle no access selected", async () => {
       const oauthReqInfo = {
         clientId: "test-client",
         redirectUri: "https://example.com/callback",
@@ -603,10 +797,10 @@ describe("oauth authorize routes", () => {
         stateParam!,
         testEnv.COOKIE_SECRET!,
       );
-      expect((decodedState.req as any).skills).toEqual([]);
+      expect((decodedState.req as any).access).toEqual([]);
     });
 
-    it("should handle only triage skill", async () => {
+    it("should handle only triage access", async () => {
       const oauthReqInfo = {
         clientId: "test-client",
         redirectUri: "https://example.com/callback",
@@ -623,7 +817,7 @@ describe("oauth authorize routes", () => {
         testEnv.COOKIE_SECRET!,
       );
       formData.append("state", signedState);
-      formData.append("skill", "triage");
+      formData.append("access", "triage");
       const request = new Request("http://localhost/oauth/authorize", {
         method: "POST",
         body: formData,
@@ -637,7 +831,7 @@ describe("oauth authorize routes", () => {
         stateParam!,
         testEnv.COOKIE_SECRET!,
       );
-      expect((decodedState.req as any).skills).toEqual(["triage"]);
+      expect((decodedState.req as any).access).toEqual(["triage"]);
     });
 
     it("should include Set-Cookie header for approval", async () => {
@@ -896,7 +1090,7 @@ describe("oauth authorize routes", () => {
 
         expect(response.status).toBe(200);
         const html = await response.text();
-        expect(html).toContain(">test-org</strong> organization");
+        expect(html).toContain("Scoped to <strong>test-org</strong></p>");
       });
 
       it("should allow request with project-scoped resource parameter", async () => {
@@ -923,8 +1117,9 @@ describe("oauth authorize routes", () => {
 
         expect(response.status).toBe(200);
         const html = await response.text();
-        expect(html).toContain(">test-project</strong> project");
-        expect(html).toContain(">test-org</strong> organization");
+        expect(html).toContain(
+          "Scoped to <strong>test-org</strong> / <strong>test-project</strong>",
+        );
       });
 
       it("should reject request with invalid resource hostname", async () => {

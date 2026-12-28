@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const { customFetch, getActiveTokenHost, refreshToken } = vi.hoisted(() => ({
   customFetch: vi.fn(),
@@ -7,11 +7,20 @@ const { customFetch, getActiveTokenHost, refreshToken } = vi.hoisted(() => ({
 }));
 
 vi.mock("../../src/lib/custom-ca.js", () => ({ customFetch }));
-vi.mock("../../src/lib/db/auth.js", () => ({ refreshToken }));
+vi.mock("../../src/lib/db/auth.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/db/auth.js")>()),
+  refreshToken,
+}));
 vi.mock("../../src/lib/token-host.js", () => ({ getActiveTokenHost }));
 
-import { queryDocs } from "../../src/lib/docs-service.js";
-import { EXIT, HostScopeError, isUserError } from "../../src/lib/errors.js";
+import { listDocs, queryDocs } from "../../src/lib/docs-service.js";
+import {
+  EXIT,
+  HostScopeError,
+  isUserError,
+  ValidationError,
+} from "../../src/lib/errors.js";
+import { useTestConfigDir } from "../helpers.js";
 
 describe("queryDocs", () => {
   test("refuses a self-hosted token before calling the hosted docs service", async () => {
@@ -161,5 +170,82 @@ describe("queryDocs", () => {
     }).catch((caught: unknown) => caught);
 
     expect(isUserError(error)).toBe(true);
+  });
+});
+
+describe("listDocs", () => {
+  useTestConfigDir("docs-list-");
+
+  const doctree = {
+    path: "/",
+    children: ["django", "celery"].map((slug) => ({
+      path: `platforms/python/integrations/${slug}/`,
+      frontmatter: { title: slug },
+    })),
+  };
+  const urls = async (...args: Parameters<typeof listDocs>) =>
+    (await listDocs(...args)).results.map((result) => result.url);
+  const DJANGO = "https://docs.sentry.io/platforms/python/integrations/django/";
+  const CELERY = "https://docs.sentry.io/platforms/python/integrations/celery/";
+
+  beforeEach(() => {
+    vi.stubEnv("SENTRY_NO_CACHE", "0");
+    refreshToken.mockClear();
+    customFetch.mockReset();
+    customFetch.mockImplementation(async () =>
+      Response.json(doctree, {
+        headers: { "Cache-Control": "max-age=0, must-revalidate", ETag: '"1"' },
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test("searches the public docs index without a login", async () => {
+    await expect(urls("django", 8)).resolves.toEqual([DJANGO]);
+
+    expect(refreshToken).not.toHaveBeenCalled();
+    expect(customFetch).toHaveBeenCalledExactlyOnceWith(
+      "https://docs.sentry.io/doctree.json",
+      expect.anything(),
+    );
+    expect(customFetch.mock.calls[0]?.[1].headers).not.toHaveProperty(
+      "Authorization",
+    );
+  });
+
+  test("revalidates the cached index, and uses it offline", async () => {
+    await listDocs("django", 8);
+
+    customFetch.mockResolvedValueOnce(new Response(null, { status: 304 }));
+    await expect(urls("django", 8)).resolves.toEqual([DJANGO]);
+    expect(customFetch.mock.calls[1]?.[1].headers).toMatchObject({
+      "if-none-match": '"1"',
+    });
+
+    customFetch.mockRejectedValueOnce(new TypeError("fetch failed"));
+    await expect(urls("django", 8)).resolves.toEqual([DJANGO]);
+  });
+
+  test("keeps pages that match any pattern, ignoring case", async () => {
+    await expect(urls("", 8, ["/DJANGO$"])).resolves.toEqual([DJANGO]);
+    await expect(urls("", 8, ["/django$", "/celery$"])).resolves.toEqual([
+      CELERY,
+      DJANGO,
+    ]);
+    await expect(urls("celery", 8, ["/django$"])).resolves.toEqual([]);
+  });
+
+  test("rejects an invalid pattern before it fetches the index", async () => {
+    await expect(listDocs("", 8, ["("])).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+    expect(customFetch).not.toHaveBeenCalled();
+  });
+
+  test("reports an index it cannot fetch", async () => {
+    customFetch.mockResolvedValueOnce(new Response("oops", { status: 503 }));
+    await expect(listDocs("django", 8)).rejects.toMatchObject({ status: 503 });
   });
 });

@@ -1,1 +1,4 @@
-export { searchIssueEventsAgent } from "../support/search-issue-events/agent";
+export {
+  searchIssueEventsAgent,
+  suggestSearchIssueEventsFix,
+} from "../support/search-issue-events/agent";

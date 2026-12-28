@@ -96,13 +96,16 @@ function toMonitorSummary(
     projectSlug: monitor.project?.slug ?? null,
     status: monitor.status ?? null,
     scheduleType:
-      typeof config.schedule_type === "string" ? config.schedule_type : null,
-    schedule: formatSchedule(config.schedule),
-    timezone: typeof config.timezone === "string" ? config.timezone : null,
-    checkInMargin: numberOrNull(config.checkin_margin),
-    maxRuntime: numberOrNull(config.max_runtime),
-    failureIssueThreshold: numberOrNull(config.failure_issue_threshold),
-    recoveryThreshold: numberOrNull(config.recovery_threshold),
+      typeof config["schedule_type"] === "string"
+        ? config["schedule_type"]
+        : null,
+    schedule: formatSchedule(config["schedule"]),
+    timezone:
+      typeof config["timezone"] === "string" ? config["timezone"] : null,
+    checkInMargin: numberOrNull(config["checkin_margin"]),
+    maxRuntime: numberOrNull(config["max_runtime"]),
+    failureIssueThreshold: numberOrNull(config["failure_issue_threshold"]),
+    recoveryThreshold: numberOrNull(config["recovery_threshold"]),
     workflowIds,
     webUrl,
   };
@@ -111,7 +114,7 @@ function toMonitorSummary(
 export default defineTool({
   name: "create_monitor",
   title: "Create Cron Monitor",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read", "project:read", "alerts:write"],
   description: [
     "Create a Sentry cron monitor that alerts on missed, failed, or slow runs of a scheduled job. Uptime URL checks: find_uptime_monitors. Metric thresholds: find_metric_monitors.",
@@ -212,6 +215,7 @@ export default defineTool({
       )
       .optional(),
   },
+  undo: { irreversible: "No tool deletes a cron monitor." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

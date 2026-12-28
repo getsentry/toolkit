@@ -138,17 +138,16 @@ describe("stripping", () => {
     expect(customNames(result.module)).toEqual(["producers", "build_id"]);
   });
 
-  test("--strip-names is a no-op without --strip", () => {
-    const withFlag = splitWasm(debugModule(), {
-      stripNames: true,
-      buildId: fromHex("00".repeat(16)),
-    });
-    const without = splitWasm(debugModule(), {
-      buildId: fromHex("00".repeat(16)),
-    });
+  test("--strip-names alone removes only the name section", () => {
+    const result = splitWasm(debugModule(), { stripNames: true });
 
-    expect(customNames(withFlag.module)).toContain("name");
-    expect(toHex(withFlag.module)).toBe(toHex(without.module));
+    expect(customNames(result.module)).toEqual([
+      ".debug_info",
+      ".debug_line",
+      "producers",
+      "build_id",
+    ]);
+    expect(result.moduleChanged).toBe(true);
   });
 
   test("leaves a section whose custom name is unreadable", () => {

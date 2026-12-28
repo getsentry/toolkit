@@ -1,129 +1,38 @@
 /**
- * Shared platform validation for Sentry projects.
+ * Sentry platform identifiers: their types, `other`, and suggestions for a
+ * mistyped identifier.
  *
- * Source of truth: sentry/src/sentry/models/project.py GETTING_STARTED_DOCS_PLATFORMS
+ * The live list comes from the registry through `getPlatforms()` in
+ * `release-registry.ts`, and the list this CLI was built with from
+ * `platform-snapshot.ts`. This module stays free of network code because
+ * shell completion imports it.
  */
 
 import { levenshtein } from "./fuzzy.js";
 
-/** Full list of valid Sentry platform identifiers from the backend, plus "other". */
-export const VALID_PLATFORMS = [
-  "android",
-  "apple",
-  "apple-ios",
-  "apple-macos",
-  "bun",
-  "capacitor",
-  "cordova",
-  "dart",
-  "deno",
-  "dotnet",
-  "dotnet-aspnet",
-  "dotnet-aspnetcore",
-  "dotnet-awslambda",
-  "dotnet-gcpfunctions",
-  "dotnet-maui",
-  "dotnet-uwp",
-  "dotnet-winforms",
-  "dotnet-wpf",
-  "dotnet-xamarin",
-  "electron",
-  "elixir",
-  "flutter",
-  "go",
-  "go-echo",
-  "go-fasthttp",
-  "go-fiber",
-  "go-gin",
-  "go-http",
-  "go-iris",
-  "go-martini",
-  "go-negroni",
-  "godot",
-  "ionic",
-  "java",
-  "java-log4j2",
-  "java-logback",
-  "java-spring",
-  "java-spring-boot",
-  "javascript",
-  "javascript-angular",
-  "javascript-astro",
-  "javascript-ember",
-  "javascript-gatsby",
-  "javascript-nextjs",
-  "javascript-nuxt",
-  "javascript-react",
-  "javascript-react-router",
-  "javascript-remix",
-  "javascript-solid",
-  "javascript-solidstart",
-  "javascript-svelte",
-  "javascript-sveltekit",
-  "javascript-tanstackstart-react",
-  "javascript-vue",
-  "kotlin",
-  "minidump",
-  "native",
-  "native-qt",
-  "nintendo-switch",
-  "node",
-  "node-awslambda",
-  "node-azurefunctions",
-  "node-cloudflare-pages",
-  "node-cloudflare-workers",
-  "node-connect",
-  "node-eve",
-  "node-express",
-  "node-fastify",
-  "node-flue",
-  "node-gcpfunctions",
-  "node-hapi",
-  "node-hono",
-  "node-koa",
-  "node-mastra",
-  "node-nestjs",
-  "other",
-  "php",
-  "php-laravel",
-  "php-symfony",
-  "playstation",
-  "powershell",
-  "python",
-  "python-aiohttp",
-  "python-asgi",
-  "python-awslambda",
-  "python-bottle",
-  "python-celery",
-  "python-chalice",
-  "python-django",
-  "python-falcon",
-  "python-fastapi",
-  "python-flask",
-  "python-gcpfunctions",
-  "python-pylons",
-  "python-pymongo",
-  "python-pyramid",
-  "python-quart",
-  "python-rq",
-  "python-sanic",
-  "python-serverless",
-  "python-starlette",
-  "python-tornado",
-  "python-tryton",
-  "python-wsgi",
-  "react-native",
-  "ruby",
-  "ruby-rack",
-  "ruby-rails",
-  "rust",
-  "unity",
-  "unreal",
-  "xbox",
-] as const;
+/** A Sentry platform and the SDK that sets it up, as the release registry lists it. */
+export type RegistryPlatform = {
+  /** Platform identifier, such as `python-django` */
+  readonly platform: string;
+  /** Registry ID of the SDK that sets it up, such as `sentry.python` */
+  readonly sdk: string | null;
+  /** That SDK's package, such as `pypi:sentry-sdk` */
+  readonly package: string | null;
+  /** Latest version of the package */
+  readonly version: string | null;
+  readonly repoUrl: string | null;
+  readonly docsUrl: string | null;
+};
 
-/** O(1) lookup set for platform validation. */
-export const VALID_PLATFORM_SET: ReadonlySet<string> = new Set(VALID_PLATFORMS);
+/** `other`, which Sentry accepts for a project on no listed platform. */
+export const OTHER_PLATFORM: RegistryPlatform = {
+  platform: "other",
+  sdk: null,
+  package: null,
+  version: null,
+  repoUrl: null,
+  docsUrl: null,
+};
 
 /** Curated subset shown in help text when platform is missing or invalid. */
 export const COMMON_PLATFORMS = [
@@ -156,21 +65,19 @@ export const COMMON_PLATFORMS = [
   "flutter",
 ] as const;
 
-/** Check if a platform string is valid. */
-export function isValidPlatform(platform: string): boolean {
-  return VALID_PLATFORM_SET.has(platform);
-}
-
 function addUnique(arr: string[], value: string): void {
   if (!arr.includes(value)) {
     arr.push(value);
   }
 }
 
-function findSuffixMatches(invalid: string): string[] {
+function findSuffixMatches(
+  invalid: string,
+  platforms: readonly string[],
+): string[] {
   const results: string[] = [];
   const suffix = `-${invalid}`;
-  for (const p of VALID_PLATFORMS) {
+  for (const p of platforms) {
     if (p.endsWith(suffix)) {
       results.push(p);
     }
@@ -178,10 +85,13 @@ function findSuffixMatches(invalid: string): string[] {
   return results;
 }
 
-function findPrefixMatches(invalid: string): string[] {
+function findPrefixMatches(
+  invalid: string,
+  platforms: readonly string[],
+): string[] {
   const results: string[] = [];
   const prefix = `${invalid}-`;
-  for (const p of VALID_PLATFORMS) {
+  for (const p of platforms) {
     if (p.startsWith(prefix)) {
       results.push(p);
     }
@@ -189,7 +99,10 @@ function findPrefixMatches(invalid: string): string[] {
   return results;
 }
 
-function findSwapMatches(invalid: string): string[] {
+function findSwapMatches(
+  invalid: string,
+  platforms: readonly string[],
+): string[] {
   const dashIdx = invalid.indexOf("-");
   if (dashIdx <= 0) {
     return [];
@@ -198,12 +111,12 @@ function findSwapMatches(invalid: string): string[] {
   const results: string[] = [];
   const suffix = invalid.slice(dashIdx + 1);
 
-  if (VALID_PLATFORM_SET.has(suffix)) {
+  if (platforms.includes(suffix)) {
     results.push(suffix);
   }
 
   const swapped = `${suffix}-${invalid.slice(0, dashIdx)}`;
-  if (VALID_PLATFORM_SET.has(swapped)) {
+  if (platforms.includes(swapped)) {
     results.push(swapped);
   }
 
@@ -213,7 +126,7 @@ function findSwapMatches(invalid: string): string[] {
   const suffixSuffix = `-${suffix}`;
   // Also match suffix as a middle component (e.g. "cloudflare" in "node-cloudflare-workers")
   const suffixMiddle = `-${suffix}-`;
-  for (const p of VALID_PLATFORMS) {
+  for (const p of platforms) {
     if (p.startsWith(suffixPrefix) && p !== swapped) {
       results.push(p);
     } else if (p.endsWith(suffixSuffix) && p !== invalid) {
@@ -226,10 +139,13 @@ function findSwapMatches(invalid: string): string[] {
   return results;
 }
 
-function findFuzzyMatches(invalid: string): string[] {
+function findFuzzyMatches(
+  invalid: string,
+  platforms: readonly string[],
+): string[] {
   const threshold = Math.max(2, Math.floor(invalid.length / 3));
   const scored: { platform: string; dist: number }[] = [];
-  for (const p of VALID_PLATFORMS) {
+  for (const p of platforms) {
     const dist = levenshtein(invalid, p);
     if (dist <= threshold) {
       scored.push({ platform: p, dist });
@@ -240,27 +156,30 @@ function findFuzzyMatches(invalid: string): string[] {
 }
 
 /**
- * Suggest close matches for an invalid platform string.
+ * Suggest close matches among `platforms` for an invalid platform string.
  * Returns up to 15 suggestions sorted by relevance.
  */
-export function suggestPlatform(invalid: string): string[] {
+export function suggestPlatform(
+  invalid: string,
+  platforms: readonly string[],
+): string[] {
   const suggestions: string[] = [];
 
-  for (const m of findSuffixMatches(invalid)) {
+  for (const m of findSuffixMatches(invalid, platforms)) {
     addUnique(suggestions, m);
   }
-  for (const m of findPrefixMatches(invalid)) {
+  for (const m of findPrefixMatches(invalid, platforms)) {
     addUnique(suggestions, m);
   }
-  for (const m of findSwapMatches(invalid)) {
+  for (const m of findSwapMatches(invalid, platforms)) {
     addUnique(suggestions, m);
   }
 
   if (suggestions.length === 0) {
-    for (const m of findFuzzyMatches(invalid)) {
+    for (const m of findFuzzyMatches(invalid, platforms)) {
       addUnique(suggestions, m);
       // Also include family members (e.g. "node" → "node-express", "node-hono")
-      for (const child of findPrefixMatches(m)) {
+      for (const child of findPrefixMatches(m, platforms)) {
         addUnique(suggestions, child);
       }
     }

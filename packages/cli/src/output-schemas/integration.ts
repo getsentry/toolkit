@@ -3,14 +3,17 @@
  */
 
 import {
+  boolean,
   description,
   looseObject,
   nullable,
+  object,
   optional,
   pipe,
   string,
 } from "valibot";
 import { orgListItemSchema } from "./org-list.js";
+import { DryRunOutputField } from "./output.js";
 
 /** Provider summary embedded in an installed integration. */
 export const IntegrationProviderSchema = looseObject({
@@ -50,3 +53,16 @@ export const SentryIntegrationSchema = pipe(
 export const IntegrationListItemSchema = orgListItemSchema(
   SentryIntegrationSchema,
 );
+
+/** `integration delete`. */
+export const IntegrationDeleteOutputSchema = object({
+  deleted: pipe(
+    boolean(),
+    description("Whether it was removed; false when cancelled or a dry run"),
+  ),
+  org: pipe(string(), description("Organization slug")),
+  id: pipe(string(), description("Integration ID")),
+  name: pipe(string(), description("Integration name")),
+  provider: pipe(string(), description("Integration provider")),
+  dryRun: DryRunOutputField,
+});

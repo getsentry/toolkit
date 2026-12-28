@@ -8,6 +8,7 @@
  * how the route prefix maps to introspection, and `--fields` narrowing.
  */
 
+import { safeParse } from "valibot";
 import { describe, expect, test } from "vitest";
 // Registers the CLI route map the help output is built from.
 import "../../src/app.js";
@@ -17,8 +18,25 @@ import {
   renderJsonHelp,
   rewriteHelpJsonToHelpCommand,
 } from "../../src/lib/help.js";
+import { HelpOutputSchema } from "../../src/output-schemas/help.js";
 
 const APP = "sentry";
+
+describe("help output schema", () => {
+  test.each([
+    ["the command tree", []],
+    ["a group", ["issue"]],
+    ["a command", ["issue", "list"]],
+    ["a command with a comma-separated variadic flag", ["local", "run"]],
+    ["a path that matches nothing", ["nope"]],
+  ])("describes %s", (_, path) => {
+    const out = JSON.parse(
+      renderJsonHelp([APP, ...path], ["--json"]) as string,
+    ) as unknown;
+    const result = safeParse(HelpOutputSchema, out);
+    expect(result.issues ?? []).toEqual([]);
+  });
+});
 
 describe("renderJsonHelp", () => {
   test("returns undefined without --json so text help is used", () => {

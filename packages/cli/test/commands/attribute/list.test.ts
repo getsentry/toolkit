@@ -25,12 +25,8 @@ import {
 vi.mock("../../../src/lib/api-client.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../src/lib/api-client.js")>();
-  return Object.fromEntries(
-    Object.entries(actual).map(([k, v]) => [
-      k,
-      typeof v === "function" ? vi.fn(v as (...args: unknown[]) => unknown) : v,
-    ]),
-  );
+  const { mockFunctionExports } = await import("../../mock-exports.js");
+  return mockFunctionExports(actual);
 });
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for vi.mocked access
@@ -39,19 +35,15 @@ import * as apiClient from "../../../src/lib/api-client.js";
 vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../src/lib/resolve-target.js")>();
-  return Object.fromEntries(
-    Object.entries(actual).map(([k, v]) => [
-      k,
-      typeof v === "function" ? vi.fn(v as (...args: unknown[]) => unknown) : v,
-    ]),
-  );
+  const { mockFunctionExports } = await import("../../mock-exports.js");
+  return mockFunctionExports(actual);
 });
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for vi.mocked access
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
 import { ApiError, ValidationError } from "../../../src/lib/errors.js";
 import { parsePeriod } from "../../../src/lib/time-range.js";
-import { useTestConfigDir } from "../../helpers.js";
+import { useTestConfigDir, at, loadCommand, must } from "../../helpers.js";
 
 useTestConfigDir("attribute-list-");
 
@@ -99,7 +91,7 @@ function createMockContext() {
   const stderrWrite = vi.fn((_chunk: string) => true);
   return {
     context: {
-      stdout: { write: stdoutWrite },
+      stdout: { write: stdoutWrite, isTTY: true },
       stderr: { write: stderrWrite },
       cwd: "/tmp",
       commandPrefix: ["sentry", "attribute", "list"],
@@ -120,20 +112,13 @@ function flags(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** The loaded command function, typed for direct `.call` in tests. */
-type ListFunc = (
-  this: unknown,
-  flags: Record<string, unknown>,
-  ...args: unknown[]
-) => Promise<void>;
-
 async function run(
   flagOverrides: Record<string, unknown>,
   target?: string,
   filter?: string,
 ): Promise<string> {
   const { context, stdoutWrite } = createMockContext();
-  const func = (await listCommand.loader()) as unknown as ListFunc;
+  const func = await loadCommand(listCommand);
   await func.call(context, flags(flagOverrides), target, filter);
   return stdoutWrite.mock.calls.map((c) => c[0]).join("");
 }
@@ -266,7 +251,7 @@ describe("fetchAttributeTypePage", () => {
     listSpy.mockImplementation(async (_org, options) => {
       const page = pages[options.cursor ?? "first"];
       expect(page).toBeDefined();
-      return page;
+      return must(page);
     });
 
     const page = await fetchAttributeTypePage(
@@ -513,11 +498,12 @@ describe("listCommand.func", () => {
       expect(options.perPage).toBe(2);
       const page = pages[options.cursor ?? "first"];
       expect(page).toBeDefined();
-      return page;
+      return must(page);
     });
     const collected: string[] = [];
     for (let index = 0; index < 5; index++) {
       const page = JSON.parse(
+        // oxlint-disable-next-line no-await-in-loop -- each page uses the cursor the last page stored
         await run(
           {
             json: true,
@@ -568,6 +554,7 @@ describe("listCommand.func", () => {
     const cursorLengths: number[] = [];
     for (let index = 0; index < 30; index++) {
       const page = JSON.parse(
+        // oxlint-disable-next-line no-await-in-loop -- each page uses the cursor the last page stored
         await run(
           {
             json: true,
@@ -589,7 +576,7 @@ describe("listCommand.func", () => {
     expect(collected).toEqual(data.map((row) => row.key));
     expect(cursorLengths.length).toBeGreaterThan(10);
     // Cursor stops growing once paging reaches a steady state
-    expect(Math.max(...cursorLengths) - cursorLengths[0]).toBeLessThan(64);
+    expect(Math.max(...cursorLengths) - at(cursorLengths, 0)).toBeLessThan(64);
   });
 
   test("continues mixed types past 100 rows without losing partially selected pages", async () => {

@@ -5,7 +5,7 @@
  * absolute authenticated API URL. JSON output never carries file bytes.
  */
 
-import { inlineCode, text } from "@sentry/toolkit-core/markdown";
+import { inlineCode, tableCell, text } from "@sentry/toolkit-core/markdown";
 import type { EventAttachmentDetailsResponse } from "@sentry/api";
 import { API_BASE_PATH } from "@sentry/api/client";
 import type { EventViewAttachment, SentryEvent } from "../types/index.js";
@@ -13,10 +13,10 @@ import { listEventAttachments } from "./api-client.js";
 import { sentry } from "./app-identity.js";
 import { renderMarkdown } from "./formatters/markdown.js";
 import { formatBytes } from "./formatters/numbers.js";
+import { sanitizeTerminalText } from "./formatters/strip-ansi.js";
 import { logger } from "./logger.js";
 import { resolveOrgRegion } from "./region.js";
 import { getApiBaseUrl } from "./sentry-client.js";
-import { shellQuote } from "./utils.js";
 
 const log = logger.withTag("event.view");
 
@@ -118,6 +118,23 @@ export async function loadEventAttachments(
     log.debug("Failed to fetch attachments for event", error);
     return [];
   }
+  return await withDownloadUrls(org, project, eventId, attachments);
+}
+
+/**
+ * Add each attachment's absolute authenticated download URL.
+ *
+ * @param org - Organization slug
+ * @param project - Project slug
+ * @param eventId - Event ID
+ * @param attachments - The event's attachments
+ */
+export async function withDownloadUrls(
+  org: string,
+  project: string,
+  eventId: string,
+  attachments: EventAttachmentDetailsResponse[],
+): Promise<EventViewAttachment[]> {
   if (attachments.length === 0) {
     return [];
   }
@@ -133,6 +150,46 @@ export async function loadEventAttachments(
     ...attachment,
     download: attachmentDownloadUrl(target, attachment.id),
   }));
+}
+
+/** {@link withDownloadUrls} for one attachment. */
+export async function withDownloadUrl(
+  org: string,
+  project: string,
+  eventId: string,
+  attachment: EventAttachmentDetailsResponse,
+): Promise<EventViewAttachment> {
+  const apiBase = await resolveAttachmentApiBase(org);
+  return {
+    ...attachment,
+    download: attachmentDownloadUrl(
+      { org, project, eventId, apiBase },
+      attachment.id,
+    ),
+  };
+}
+
+/**
+ * A sender-chosen value, such as an attachment name, as a literal table cell:
+ * no Markdown links or emphasis, and no terminal control sequences.
+ */
+export function untrustedTableCell(value: string): string {
+  return tableCell(sanitizeTerminalText(value));
+}
+
+/** The `mdKvTable` rows that `event attachment view` and `download` show. */
+export function attachmentDetailRows(
+  attachment: EventAttachmentDetailsResponse,
+): [string, string][] {
+  return [
+    ["Attachment ID", attachment.id],
+    ["Name", untrustedTableCell(attachment.name)],
+    [
+      "MIME Type",
+      attachment.mimetype ? untrustedTableCell(attachment.mimetype) : "—",
+    ],
+    ["Size", formatBytes(attachment.size)],
+  ];
 }
 
 function formatAttachment(attachment: EventAttachmentDetailsResponse): string {
@@ -161,14 +218,14 @@ export function formatEventAttachments(
  * Footer hint with a copy-pasteable download command for the first attachment.
  */
 export function attachmentDownloadHint(
+  target: { org: string; project: string; eventId: string },
   attachments: EventViewAttachment[],
 ): string | undefined {
   const [first] = attachments;
   if (!first) {
     return;
   }
-  const name = first.name || "attachment";
   const extra =
     attachments.length > 1 ? ` (${attachments.length - 1} more)` : "";
-  return `Download attachment: ${sentry`api ${shellQuote(first.download)} > ${shellQuote(name)}${extra}`}`;
+  return `Download attachment: ${sentry`event attachment download ${target.org}/${target.project}/${target.eventId} ${first.id}`}${extra}`;
 }

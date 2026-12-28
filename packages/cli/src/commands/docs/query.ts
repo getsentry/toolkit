@@ -1,18 +1,17 @@
 import type { SentryContext } from "../../context.js";
+import { DocsQueryOutputSchema } from "../../generated/output-schemas/docs.js";
+import type { DocsQueryOutputSchema as DocsQueryOutputSchemaSource } from "../../output-schemas/docs.js";
+import type { InferOutput } from "valibot";
 import { buildCommand } from "../../lib/command.js";
-import { parseText } from "../../lib/completion-target.js";
 import { detectDocsContext } from "../../lib/docs-context.js";
 import { queryDocs } from "../../lib/docs-service.js";
 import { ValidationError } from "../../lib/errors.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { withProgress } from "../../lib/polling.js";
+import { joinTextWords, textPositional } from "../../lib/text-positional.js";
 
 type QueryFlags = { readonly fields?: string[]; readonly json: boolean };
-type QueryOutput = {
-  answer: string;
-  detectedContext: Awaited<ReturnType<typeof detectDocsContext>>;
-  sources: string[];
-};
+type QueryOutput = InferOutput<typeof DocsQueryOutputSchemaSource>;
 
 /** Friendly wait messages for a docs-MCP request without measurable stages. */
 const DOCS_QUERY_PROGRESS_MESSAGES = [
@@ -51,20 +50,16 @@ export const queryCommand = buildCommand({
       },
     ],
   },
-  output: { human: formatQueryHuman },
+  output: { human: formatQueryHuman, schema: DocsQueryOutputSchema },
   parameters: {
     flags: {},
-    positional: {
-      kind: "array",
-      parameter: {
-        brief: "Natural-language docs question",
-        parse: parseText,
-        placeholder: "question",
-      },
-    },
+    positional: textPositional({
+      placeholder: "question",
+      brief: "Natural-language docs question",
+    }),
   },
   async *func(this: SentryContext, _flags: QueryFlags, ...parts: string[]) {
-    const query = parts.join(" ").trim();
+    const query = joinTextWords(parts);
     if (!query) {
       throw new ValidationError(
         "Provide a documentation question.",

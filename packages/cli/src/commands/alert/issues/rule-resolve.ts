@@ -1,8 +1,11 @@
 /**
- * Shared issue alert rule reference parsing and resolution (view / delete / edit).
+ * Shared issue alert rule reference resolution (view / delete / edit).
  */
 
-import { MAX_PAGINATION_PAGES } from "../../../lib/api/infrastructure.js";
+import {
+  MAX_PAGINATION_PAGES,
+  ORG_FANOUT_CONCURRENCY,
+} from "../../../lib/api/infrastructure.js";
 import {
   API_MAX_PER_PAGE,
   getIssueAlertRule,
@@ -13,10 +16,11 @@ import {
 import { type LazyCommand, sentry } from "../../../lib/app-identity.js";
 import { ORG_PROJECT_TARGET } from "../../../lib/completion-target.js";
 import { ResolutionError, ValidationError } from "../../../lib/errors.js";
+import { mapBounded } from "../../../lib/fan-out.js";
 import { fuzzyMatch } from "../../../lib/fuzzy.js";
 import { logger } from "../../../lib/logger.js";
 import type { ResolvedTarget } from "../../../lib/resolve-target.js";
-import { countChar, isAllDigits } from "../../../lib/utils.js";
+import { isAllDigits } from "../../../lib/utils.js";
 import { alertRuleParameter } from "../arguments.js";
 
 const log = logger.withTag("alert.issues");
@@ -27,59 +31,15 @@ export type IssueRuleResolution = {
 };
 
 /**
- * Parse `org/project/<rule-id-or-name>` (two+ slashes) or a bare `rule-id-or-name` (no slashes).
- * A single `org/project` (exactly one slash) is invalid — the rule id or name is required.
- */
-export function parseIssueRuleArg(
-  arg: string,
-  usageHint: string,
-): {
-  ref: string;
-  targetArg: string | undefined;
-} {
-  const trimmed = arg.trim();
-  if (!trimmed) {
-    throw new ValidationError(
-      `Rule id or name is required.\nUse: ${usageHint}`,
-      "rule",
-    );
-  }
-
-  const slashCount = countChar(trimmed, "/");
-  if (slashCount === 0) {
-    return { ref: trimmed, targetArg: undefined };
-  }
-  if (slashCount === 1) {
-    throw new ValidationError(
-      `Missing rule id or name after the project (got '${trimmed}').\n` +
-        `Use: ${usageHint}\n` +
-        `Example: ${trimmed}/<rule-id-or-name>`,
-      "rule",
-    );
-  }
-
-  const lastSlash = trimmed.lastIndexOf("/");
-  const targetPart = trimmed.slice(0, lastSlash).trim();
-  const ref = trimmed.slice(lastSlash + 1).trim();
-  if (!ref) {
-    throw new ValidationError(
-      `Invalid rule reference '${arg}'.\nUse: ${usageHint}`,
-      "rule",
-    );
-  }
-  return { ref, targetArg: targetPart || undefined };
-}
-
-/**
  * The `<org>/<project>/<rule-id-or-name>` parameter of an issue alert
- * command, parsed with {@link parseIssueRuleArg} before the command runs.
+ * command, parsed with the ID grammar before the command runs.
  */
 export function issueRuleParameter(usageHint: LazyCommand, brief: string) {
   return alertRuleParameter({
     placeholder: "org/project/rule-id-or-name",
     brief,
     kind: ORG_PROJECT_TARGET,
-    split: parseIssueRuleArg,
+    rule: "issueAlertRule",
     usageHint,
   });
 }
@@ -91,6 +51,7 @@ export async function listAllIssueRulesForTarget(
   const all: IssueAlertRule[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const { data, nextCursor } = await listIssueAlertsPaginated(
       target.org,
       target.project,
@@ -115,18 +76,24 @@ export async function resolveIssueAlertRule(
   usageHint: string,
 ): Promise<IssueRuleResolution> {
   if (isAllDigits(ref)) {
-    const hits: IssueRuleResolution[] = [];
-    for (const target of targets) {
-      try {
-        const rule = await getIssueAlertRule(target.org, target.project, ref);
-        hits.push({ target, rule });
-      } catch (e) {
-        if (isNotFoundApiError(e)) {
-          continue;
+    const lookups = await mapBounded(
+      targets,
+      async (target): Promise<IssueRuleResolution | null> => {
+        try {
+          return {
+            target,
+            rule: await getIssueAlertRule(target.org, target.project, ref),
+          };
+        } catch (e) {
+          if (isNotFoundApiError(e)) {
+            return null;
+          }
+          throw e;
         }
-        throw e;
-      }
-    }
+      },
+      ORG_FANOUT_CONCURRENCY,
+    );
+    const hits = lookups.filter((hit) => hit !== null);
 
     if (hits.length === 1) {
       return hits[0] as IssueRuleResolution;
@@ -147,8 +114,15 @@ export async function resolveIssueAlertRule(
   const hits: IssueRuleResolution[] = [];
   const allRuleNames: string[] = [];
 
-  for (const target of targets) {
-    const rules = await listAllIssueRulesForTarget(target);
+  const targetRules = await mapBounded(
+    targets,
+    async (target) => ({
+      target,
+      rules: await listAllIssueRulesForTarget(target),
+    }),
+    ORG_FANOUT_CONCURRENCY,
+  );
+  for (const { target, rules } of targetRules) {
     for (const r of rules) {
       if (r.name) {
         allRuleNames.push(r.name);

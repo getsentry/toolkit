@@ -7,18 +7,30 @@
  * remain real (they are pure).
  */
 
+import { createHash } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { getChunkUploadOptions } from "../../../src/lib/api/chunk-upload.js";
+import {
+  type assembleDebugFiles,
+  getChunkUploadOptions,
+  type uploadChunkPayloads,
+} from "../../../src/lib/api/chunk-upload.js";
 import {
   ASSEMBLE_BATCH_SIZE,
   type DebugFileUpload,
+  type DifFile,
   uploadDebugFiles,
 } from "../../../src/lib/api/debug-files.js";
-import { ApiError } from "../../../src/lib/errors.js";
+import { TimeoutError, ValidationError } from "../../../src/lib/errors.js";
+import { must, at } from "../../helpers.js";
 
 const { assembleMock, uploadChunkPayloadsMock } = vi.hoisted(() => ({
-  assembleMock: vi.fn(),
-  uploadChunkPayloadsMock: vi.fn(() => Promise.resolve()),
+  assembleMock: vi.fn<typeof assembleDebugFiles>(),
+  uploadChunkPayloadsMock: vi.fn<typeof uploadChunkPayloads>(() =>
+    Promise.resolve(),
+  ),
 }));
 
 vi.mock("../../../src/lib/region.js", () => ({
@@ -46,6 +58,8 @@ vi.mock("../../../src/lib/api/chunk-upload.js", async (importOriginal) => {
   };
 });
 
+type AssembleResponse = Awaited<ReturnType<typeof assembleDebugFiles>>;
+
 /** Build a single debug-file upload payload. */
 function makeDif(
   name: string,
@@ -56,13 +70,8 @@ function makeDif(
 }
 
 /** The single checksum key from the most recent assemble body. */
-function lastAssembleBody(): Record<
-  string,
-  { name: string; debug_id?: string; chunks: string[] }
-> {
-  const calls = assembleMock.mock.calls;
-  const lastCall = calls.at(-1);
-  return lastCall?.[2];
+function lastAssembleBody(): Parameters<typeof assembleDebugFiles>[2] {
+  return must(assembleMock.mock.calls.at(-1), "assemble was not called")[2];
 }
 
 const SOLE = {
@@ -117,9 +126,9 @@ describe("uploadDebugFiles", () => {
     // echo its keys back as "ok" — server already holds the file, so no-wait
     // completes on the first assemble.
     assembleMock.mockImplementationOnce(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const body = assembleBody as Record<string, unknown>;
-        const data: Record<string, { state: string }> = {};
+      async (_org, _project, assembleBody) => {
+        const body = assembleBody;
+        const data: AssembleResponse = {};
         for (const key of Object.keys(body)) {
           data[key] = { state: "ok" };
         }
@@ -138,7 +147,7 @@ describe("uploadDebugFiles", () => {
     const keys = Object.keys(body);
     expect(keys).toHaveLength(1);
     expect(keys[0]).toMatch(/^[0-9a-f]{40}$/);
-    const entry = body[keys[0]];
+    const entry = body[at(keys, 0)];
     expect(entry?.name).toBe("libfoo.so");
     expect(entry?.debug_id).toBe("abc123-def");
     expect(Array.isArray(entry?.chunks)).toBe(true);
@@ -151,9 +160,9 @@ describe("uploadDebugFiles", () => {
 
   test("omits debug_id from the body when not provided", async () => {
     assembleMock.mockImplementationOnce(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const body = assembleBody as Record<string, unknown>;
-        const data: Record<string, { state: string }> = {};
+      async (_org, _project, assembleBody) => {
+        const body = assembleBody;
+        const data: AssembleResponse = {};
         for (const key of Object.keys(body)) {
           data[key] = { state: "ok" };
         }
@@ -179,17 +188,17 @@ describe("uploadDebugFiles", () => {
 
     // First assemble: server is missing the chunk. Second: held (created).
     assembleMock.mockImplementationOnce(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const body = assembleBody as Record<string, { chunks: string[] }>;
-        const key = Object.keys(body)[0];
+      async (_org, _project, assembleBody) => {
+        const body = assembleBody;
+        const key = at(Object.keys(body), 0);
         return {
           [key]: { state: "not_found", missingChunks: body[key]?.chunks },
         };
       },
     );
     assembleMock.mockImplementationOnce(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const key = Object.keys(assembleBody)[0];
+      async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
         return { [key]: { state: "created" } };
       },
     );
@@ -208,19 +217,175 @@ describe("uploadDebugFiles", () => {
     expect(results[0]?.state).toBe("created");
   });
 
+  test("reports upload progress through onProgress", async () => {
+    // Varied bytes, so no two chunks share a checksum (shared chunks are
+    // sent once).
+    const content = Array.from({ length: 20_000 }, (_, i) =>
+      String.fromCharCode(33 + (i % 90)),
+    ).join("");
+    const dif = makeDif("libbar.so", content, "id-1");
+    uploadChunkPayloadsMock.mockImplementationOnce(
+      async ({ chunks, onUploaded }) => {
+        for (const chunk of chunks) {
+          onUploaded?.(chunk.size);
+        }
+      },
+    );
+    assembleMock.mockImplementationOnce(
+      async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
+        return {
+          [key]: {
+            state: "not_found",
+            missingChunks: assembleBody[key]?.chunks,
+          },
+        };
+      },
+    );
+    assembleMock.mockImplementationOnce(
+      async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
+        return { [key]: { state: "created" } };
+      },
+    );
+    const onProgress = vi.fn();
+
+    await uploadDebugFiles({
+      ...SOLE,
+      difs: [dif],
+      wait: false,
+      maxWaitMs: 60_000,
+      onProgress,
+    });
+
+    // 20 000 bytes at an 8192-byte chunk size: three chunks.
+    expect(onProgress.mock.calls.map(([event]) => event)).toEqual([
+      { phase: "uploading", files: 1, totalBytes: 20_000 },
+      { phase: "upload-progress", uploadedBytes: 8192, totalBytes: 20_000 },
+      { phase: "upload-progress", uploadedBytes: 16_384, totalBytes: 20_000 },
+      { phase: "upload-progress", uploadedBytes: 20_000, totalBytes: 20_000 },
+      { phase: "uploaded", files: 1 },
+    ]);
+  });
+
+  test("reports progress for chunks re-sent while polling", async () => {
+    vi.useFakeTimers();
+    const dif = makeDif("libbar.so", "debug bytes", "id-1");
+    const missing = async (
+      _org: string,
+      _project: string,
+      assembleBody: Parameters<typeof assembleDebugFiles>[2],
+    ): Promise<AssembleResponse> => {
+      const key = at(Object.keys(assembleBody), 0);
+      return {
+        [key]: { state: "not_found", missingChunks: assembleBody[key]?.chunks },
+      };
+    };
+    // Missing on the first assemble, and still missing on the two after the
+    // first delivery, so the poll loop re-sends; held on the last.
+    assembleMock
+      .mockImplementationOnce(missing)
+      .mockImplementationOnce(missing)
+      .mockImplementationOnce(missing)
+      .mockImplementationOnce(async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
+        return { [key]: { state: "created" } };
+      });
+    const onProgress = vi.fn();
+
+    const promise = uploadDebugFiles({
+      ...SOLE,
+      difs: [dif],
+      wait: false,
+      maxWaitMs: 60_000,
+      onProgress,
+    });
+    await vi.runAllTimersAsync();
+    await promise;
+
+    const phases = onProgress.mock.calls.map(([event]) => event.phase);
+    expect(phases).toEqual(["uploading", "uploaded", "uploading", "uploaded"]);
+  });
+
+  test("reports up-to-date when the server already holds every chunk", async () => {
+    const dif = makeDif("libfoo.so", "debug bytes", "id-1");
+    assembleMock.mockImplementationOnce(
+      async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
+        return { [key]: { state: "ok" } };
+      },
+    );
+    const onProgress = vi.fn();
+
+    await uploadDebugFiles({
+      ...SOLE,
+      difs: [dif],
+      wait: false,
+      maxWaitMs: 60_000,
+      onProgress,
+    });
+
+    expect(uploadChunkPayloadsMock).not.toHaveBeenCalled();
+    expect(onProgress.mock.calls.map(([event]) => event)).toEqual([
+      { phase: "up-to-date", files: 1 },
+    ]);
+  });
+
+  test("wait mode reports processing progress on each poll", async () => {
+    vi.useFakeTimers();
+    const difs = [
+      makeDif("a.so", "first debug bytes", "id-a"),
+      makeDif("b.so", "second debug bytes", "id-b"),
+    ];
+    const states = [
+      ["assembling", "assembling"],
+      ["ok", "assembling"],
+      ["ok", "ok"],
+    ] as const;
+    for (const [first, second] of states) {
+      assembleMock.mockImplementationOnce(
+        async (_org, _project, assembleBody) => {
+          const [a, b] = Object.keys(assembleBody);
+          return {
+            [must(a, "first key")]: { state: first },
+            [must(b, "second key")]: { state: second },
+          };
+        },
+      );
+    }
+    const onProgress = vi.fn();
+
+    const promise = uploadDebugFiles({
+      ...SOLE,
+      difs,
+      wait: true,
+      maxWaitMs: 60_000,
+      onProgress,
+    });
+    await vi.runAllTimersAsync();
+    await promise;
+
+    expect(onProgress.mock.calls.map(([event]) => event)).toEqual([
+      { phase: "up-to-date", files: 2 },
+      { phase: "processing", processed: 0, total: 2 },
+      { phase: "processing", processed: 1, total: 2 },
+      { phase: "processing", processed: 2, total: 2 },
+    ]);
+  });
+
   test("wait mode polls past 'assembling' until terminal 'ok'", async () => {
     vi.useFakeTimers();
     const dif = makeDif("libbaz.so", "debug bytes", "id-2");
 
     assembleMock.mockImplementationOnce(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const key = Object.keys(assembleBody)[0];
+      async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
         return { [key]: { state: "assembling" } };
       },
     );
     assembleMock.mockImplementationOnce(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const key = Object.keys(assembleBody)[0];
+      async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
         return { [key]: { state: "ok" } };
       },
     );
@@ -241,8 +406,8 @@ describe("uploadDebugFiles", () => {
   test("wait mode collects an 'error' state without throwing", async () => {
     const dif = makeDif("broken.so", "debug bytes", "id-3");
     assembleMock.mockImplementationOnce(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const key = Object.keys(assembleBody)[0];
+      async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
         return { [key]: { state: "error", detail: "corrupt object" } };
       },
     );
@@ -258,15 +423,13 @@ describe("uploadDebugFiles", () => {
     expect(results[0]?.detail).toBe("corrupt object");
   });
 
-  test("wait mode throws ApiError when assembly does not finish in time", async () => {
+  test("wait mode throws TimeoutError when assembly does not finish in time", async () => {
     const dif = makeDif("slow.so", "debug bytes", "id-4");
     // Always "assembling" → never terminal. maxWaitMs=0 trips the deadline.
-    assembleMock.mockImplementation(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const key = Object.keys(assembleBody)[0];
-        return { [key]: { state: "assembling" } };
-      },
-    );
+    assembleMock.mockImplementation(async (_org, _project, assembleBody) => {
+      const key = at(Object.keys(assembleBody), 0);
+      return { [key]: { state: "assembling" } };
+    });
 
     await expect(
       uploadDebugFiles({
@@ -275,14 +438,14 @@ describe("uploadDebugFiles", () => {
         wait: true,
         maxWaitMs: 0,
       }),
-    ).rejects.toBeInstanceOf(ApiError);
+    ).rejects.toBeInstanceOf(TimeoutError);
   });
 
   test("batches multiple files into one assemble request", async () => {
     assembleMock.mockImplementationOnce(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const body = assembleBody as Record<string, unknown>;
-        const data: Record<string, { state: string }> = {};
+      async (_org, _project, assembleBody) => {
+        const body = assembleBody;
+        const data: AssembleResponse = {};
         for (const key of Object.keys(body)) {
           data[key] = { state: "ok" };
         }
@@ -303,16 +466,14 @@ describe("uploadDebugFiles", () => {
   });
 
   test("includes code_id and shader_group only when provided", async () => {
-    assembleMock.mockImplementation(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const body = assembleBody as Record<string, unknown>;
-        const data: Record<string, { state: string }> = {};
-        for (const key of Object.keys(body)) {
-          data[key] = { state: "ok" };
-        }
-        return data;
-      },
-    );
+    assembleMock.mockImplementation(async (_org, _project, assembleBody) => {
+      const body = assembleBody;
+      const data: AssembleResponse = {};
+      for (const key of Object.keys(body)) {
+        data[key] = { state: "ok" };
+      }
+      return data;
+    });
 
     await uploadDebugFiles({
       ...SOLE,
@@ -334,8 +495,8 @@ describe("uploadDebugFiles", () => {
       string,
       unknown
     >[];
-    expect(entry?.code_id).toBe("d9a5d2fa49f0cf6c");
-    expect(entry?.shader_group).toBe("Global/FSentryTestCS/0");
+    expect(entry?.["code_id"]).toBe("d9a5d2fa49f0cf6c");
+    expect(entry?.["shader_group"]).toBe("Global/FSentryTestCS/0");
 
     await uploadDebugFiles({
       ...SOLE,
@@ -352,16 +513,14 @@ describe("uploadDebugFiles", () => {
   });
 
   test("splits the assemble request into batches and merges the responses", async () => {
-    assembleMock.mockImplementation(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const body = assembleBody as Record<string, unknown>;
-        const data: Record<string, { state: string }> = {};
-        for (const key of Object.keys(body)) {
-          data[key] = { state: "ok" };
-        }
-        return data;
-      },
-    );
+    assembleMock.mockImplementation(async (_org, _project, assembleBody) => {
+      const body = assembleBody;
+      const data: AssembleResponse = {};
+      for (const key of Object.keys(body)) {
+        data[key] = { state: "ok" };
+      }
+      return data;
+    });
     const difs = Array.from({ length: ASSEMBLE_BATCH_SIZE + 1 }, (_, i) =>
       makeDif(`f${i}.so`, `bytes ${i}`, `id-${i}`),
     );
@@ -375,7 +534,7 @@ describe("uploadDebugFiles", () => {
 
     expect(assembleMock).toHaveBeenCalledTimes(2);
     const sizes = assembleMock.mock.calls.map(
-      (call) => Object.keys(call[2] as object).length,
+      (call) => Object.keys(call[2]).length,
     );
     expect(sizes).toEqual([ASSEMBLE_BATCH_SIZE, 1]);
     expect(results).toHaveLength(ASSEMBLE_BATCH_SIZE + 1);
@@ -388,9 +547,9 @@ describe("uploadDebugFiles", () => {
     // call after the chunks are re-uploaded.
     assembleMock.mockImplementationOnce(async () => ({}));
     assembleMock.mockImplementationOnce(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const body = assembleBody as Record<string, unknown>;
-        const data: Record<string, { state: string }> = {};
+      async (_org, _project, assembleBody) => {
+        const body = assembleBody;
+        const data: AssembleResponse = {};
         for (const key of Object.keys(body)) {
           data[key] = { state: "ok" };
         }
@@ -418,14 +577,14 @@ describe("uploadDebugFiles", () => {
     // client must still upload all chunks for that file, otherwise the loop
     // would poll forever without sending anything.
     assembleMock.mockImplementationOnce(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const key = Object.keys(assembleBody)[0];
+      async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
         return { [key]: { state: "not_found" } };
       },
     );
     assembleMock.mockImplementationOnce(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const key = Object.keys(assembleBody)[0];
+      async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
         return { [key]: { state: "ok" } };
       },
     );
@@ -446,9 +605,9 @@ describe("uploadDebugFiles", () => {
   test("does not assemble oversized files but reports them as failures", async () => {
     setServerOptions({ maxFileSize: 5 });
     assembleMock.mockImplementationOnce(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const body = assembleBody as Record<string, unknown>;
-        const data: Record<string, { state: string }> = {};
+      async (_org, _project, assembleBody) => {
+        const body = assembleBody;
+        const data: AssembleResponse = {};
         for (const key of Object.keys(body)) {
           data[key] = { state: "ok" };
         }
@@ -501,12 +660,10 @@ describe("uploadDebugFiles", () => {
     vi.useFakeTimers();
     // Always "assembling" → never terminal. The clamped 1s deadline trips
     // well before the requested 60s.
-    assembleMock.mockImplementation(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const key = Object.keys(assembleBody)[0];
-        return { [key]: { state: "assembling" } };
-      },
-    );
+    assembleMock.mockImplementation(async (_org, _project, assembleBody) => {
+      const key = at(Object.keys(assembleBody), 0);
+      return { [key]: { state: "assembling" } };
+    });
 
     const promise = uploadDebugFiles({
       ...SOLE,
@@ -517,16 +674,16 @@ describe("uploadDebugFiles", () => {
     await vi.runAllTimersAsync();
     const err = await promise;
 
-    expect(err).toBeInstanceOf(ApiError);
-    expect((err as ApiError).detail).toContain("within 1s");
+    expect(err).toBeInstanceOf(TimeoutError);
+    expect((err as TimeoutError).message).toContain("within 1s");
   });
 
   test("does not clamp when the server advertises no maxWait (0)", async () => {
     setServerOptions({ maxWait: 0 });
     const dif = makeDif("ok.so", "debug bytes", "id-ok");
     assembleMock.mockImplementationOnce(
-      async (_org: string, _project: string, assembleBody: object) => {
-        const key = Object.keys(assembleBody)[0];
+      async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
         return { [key]: { state: "ok" } };
       },
     );
@@ -539,5 +696,89 @@ describe("uploadDebugFiles", () => {
     });
 
     expect(results[0]?.state).toBe("ok");
+  });
+});
+
+describe("uploadDebugFiles with a file left on disk", () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "dif-upload-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  /** Varied bytes, so no two 8192-byte chunks share a checksum. */
+  const BYTES = Buffer.from(
+    Array.from({ length: 20_000 }, (_, i) => 33 + (i % 90)),
+  );
+
+  async function writeDif(
+    bytes: Buffer,
+    scannedBytes: Buffer = bytes,
+  ): Promise<DifFile> {
+    const path = join(dir, "libfoo.so");
+    await writeFile(path, bytes);
+    return {
+      path,
+      size: scannedBytes.length,
+      sha1: createHash("sha1").update(scannedBytes).digest("hex"),
+    };
+  }
+
+  test("hashes the file and reads its missing chunks from disk", async () => {
+    const file = await writeDif(BYTES);
+    let sent: Buffer[] = [];
+    uploadChunkPayloadsMock.mockImplementationOnce(async ({ chunks }) => {
+      sent = await Promise.all(chunks.map((chunk) => chunk.read()));
+    });
+    assembleMock.mockImplementationOnce(
+      async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
+        return {
+          [key]: {
+            state: "not_found",
+            missingChunks: assembleBody[key]?.chunks,
+          },
+        };
+      },
+    );
+    assembleMock.mockImplementationOnce(
+      async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
+        return { [key]: { state: "created" } };
+      },
+    );
+
+    await uploadDebugFiles({
+      ...SOLE,
+      difs: [{ name: "libfoo.so", content: file }],
+      wait: false,
+      maxWaitMs: 60_000,
+    });
+
+    expect(Object.keys(lastAssembleBody())).toEqual([file.sha1]);
+    expect(sent).toHaveLength(3);
+    expect(Buffer.concat(sent)).toEqual(BYTES);
+  });
+
+  test("refuses a file that changed after it was scanned", async () => {
+    const file = await writeDif(
+      BYTES,
+      Buffer.from("the bytes that were scanned"),
+    );
+
+    const upload = uploadDebugFiles({
+      ...SOLE,
+      difs: [{ name: "libfoo.so", content: file }],
+      wait: false,
+      maxWaitMs: 60_000,
+    });
+
+    await expect(upload).rejects.toThrow(ValidationError);
+    await expect(upload).rejects.toThrow("changed after it was scanned");
+    expect(assembleMock).not.toHaveBeenCalled();
   });
 });

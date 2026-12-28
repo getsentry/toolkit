@@ -1,6 +1,6 @@
 # Security
 
-Authentication and security patterns for the Sentry MCP server.
+Authentication and security patterns for the Sentry MCP server and CLI.
 
 ## Remote HTTP Auth Model
 
@@ -39,7 +39,7 @@ For OAuth-backed remote sessions, there are two distinct tokens:
    - Issued by our OAuth provider (`@cloudflare/workers-oauth-provider`)
    - Sent to the MCP client
    - Used to authenticate requests to `/mcp`
-   - Carries encrypted props such as the upstream Sentry token, granted skills, and optional org/project constraints
+   - Carries encrypted props such as the upstream Sentry token, granted access, and optional org/project constraints
 
 ### End-to-End Flow
 
@@ -62,17 +62,44 @@ When we redirect to Sentry OAuth, we always request the shared Sentry scope set
 defined in `packages/mcp-core/src/scopes.ts`:
 
 ```text
-org:read project:write team:write event:write alerts:write
+org:read project:write team:write event:write alerts:write dashboard:read dashboard:write saved_query:read saved_query:write
 ```
 
 We ask Sentry for this broader shared token because:
 
 1. Sentry OAuth scopes are coarse compared to our MCP capability model.
-2. A single upstream token must support every tool that could be enabled for the granted MCP skills.
+2. A single upstream token must support every tool that could be enabled for the granted MCP access.
 3. The worker reuses the same upstream token across later MCP token refreshes and MCP requests for that grant.
 
 This token is therefore a server-side capability token for talking to Sentry,
 not the final permission boundary presented to the MCP client.
+
+### Adding a Sentry Scope
+
+The scopes we ask Sentry for by default are one fixed set per surface:
+
+- Remote MCP: `SCOPES` in `packages/mcp-core/src/scopes.ts`.
+- CLI login: `OAUTH_SCOPES` and `OAUTH_OPTIONAL_SCOPES` in
+  `packages/cli/src/lib/oauth.ts`.
+
+A new scope in these sets costs users: Sentry shows its consent screen again
+the next time each user authorizes remote MCP, and a new `OAUTH_SCOPES` entry makes every CLI
+login stale, so it is re-authorized on upgrade (getsentry/toolkit#2567 undid
+that for `user_preference:*`). Older self-hosted Sentry also rejects a login
+that asks for a scope it doesn't know. So:
+
+1. A feature needs no toolkit change before launch. `sentry auth login
+   --scope` and `sentry auth refresh --scope` request any scope, with a
+   warning when the CLI doesn't know it, and `sentry mcp --experimental` uses
+   that login. The CLI's `SENTRY_SCOPES` comes from `@sentry/api`, so once
+   Sentry's list has the scope, the next `@sentry/api` bump adds completion,
+   drops the warning, and lets 403 hints name it. An MCP tool can name the
+   command in its own 403: `sentry mcp` sets `loginWithScopesCommand` on the
+   server context for a stored login (see `withInboxErrors`).
+2. Add it to a default set only when the feature that needs it launches.
+3. Do not add a second scope set, or pick scopes per connection from
+   experimental mode, the resource URL, or access. `authorize.test.ts` checks
+   that the remote server asks for exactly `SCOPES` on every connection.
 
 ### Downstream MCP Restrictions
 
@@ -82,12 +109,12 @@ captures three separate kinds of restriction:
 1. **OAuth scope requested by the MCP client**
    - Stored as `scope` on the MCP grant/token props
    - Represents the downstream OAuth grant made to the MCP client
-   - Useful as part of the wrapper-token contract even though runtime tool authorization is primarily skill-based today
+   - Useful as part of the wrapper-token contract even though runtime tool authorization is primarily access-based today
 
-2. **Granted MCP skills**
-   - Stored as `grantedSkills`
+2. **Granted MCP access**
+   - Stored as `grantedAccess`
    - This is the primary authorization mechanism for tool exposure in `mcp-core`
-   - Tools are registered only when their skill set is enabled
+   - Tools are registered only when their access set is enabled
 
 3. **Optional resource constraints**
    - Derived from the OAuth `resource` parameter for `/mcp`, `/mcp/:org`, or `/mcp/:org/:project`
@@ -98,20 +125,25 @@ captures three separate kinds of restriction:
 
 Today, runtime authorization for remote HTTP sessions is driven primarily by:
 
-- `grantedSkills` for which tools the session can access
-- path constraints for which org/project the session can access
+- `grantedAccess` for which tools the session can access
+- path constraints for which org/project the session can access, except that
+  trace and span lookups (`get_trace_details`, `get_span_details`, and trace or
+  span resources in `get_sentry_resource`) are org-scoped: Sentry's
+  organization trace endpoint ignores project filters because a distributed
+  trace can span any project in the organization, so a project-scoped session
+  can receive spans from other projects the user can access
 - Sentry's own upstream bearer-token checks for whether the user can perform the underlying API operation
 
 `grantedScopes` still exists on tokens for backward compatibility with older
-clients, but it is transitional. Skills are the primary authorization model.
-Note that `grantedScopes` is derived from the selected skills, not from what
+clients, but it is transitional. Access is the primary authorization model.
+Note that `grantedScopes` is derived from the selected access, not from what
 Sentry granted. The scopes Sentry actually granted on the upstream token (from
 the `scope` field of Sentry's token response) are stored separately as
 `upstreamScopes`. Grants created before `upstreamScopes` existed do not have it.
 
-Direct `Sentry-Bearer` sessions default to all active skills and can be narrowed
-with `skills` or `disable-skills` query parameters. They do not get OAuth
-consent-screen skill selection.
+Direct `Sentry-Bearer` sessions default to all active access and can be narrowed
+with `access` or `disable-access` query parameters. They do not get OAuth
+consent-screen access selection.
 
 ## Security Model
 
@@ -126,7 +158,7 @@ The remote deployment intentionally separates trust boundaries:
    - All Sentry API access happens server-side
 
 3. **Session narrowing**
-   - Broad upstream Sentry scopes are narrowed by MCP-side skills and URL constraints
+   - Broad upstream Sentry scopes are narrowed by MCP-side access and URL constraints
    - A client may hold a valid MCP token but still be unable to access tools or resources outside the granted session shape
 
 4. **Revocation on upstream failure**
@@ -136,15 +168,17 @@ The remote deployment intentionally separates trust boundaries:
 ## Key Security Properties
 
 1. **Sentry credentials are server-held**: MCP clients never need direct Sentry API tokens.
-2. **Authorization is layered**: Sentry scopes, MCP skills, and MCP resource constraints each narrow access differently.
+2. **Authorization is layered**: Sentry scopes, MCP access, and MCP resource constraints each narrow access differently.
 3. **Each session can be path-scoped**: `/mcp/:org` and `/mcp/:org/:project` produce tokens that only work for that scoped MCP URL.
 4. **Refresh does not widen access**: MCP refresh reuses the same stored grant props and does not ask Sentry for broader permissions.
-5. **Stale or invalid grants fail closed**: missing props, invalid skills, or rejected upstream tokens are revoked or require re-authentication. Already-issued Cloudflare grants with the old `preprod` skill are treated as `inspect`.
+5. **Stale or invalid grants fail closed**: missing props, invalid access, or rejected upstream tokens are revoked or require re-authentication. Already-issued Cloudflare grants with the old `preprod` access are treated as `inspect`.
 
 For direct `Sentry-Bearer` sessions, the client intentionally provides the raw
 Sentry token. The worker still enforces MCP tool exposure and passes URL
 constraints into tool context, but token lifetime, refresh, and revocation are
-owned by the caller and upstream Sentry API behavior.
+owned by the caller and upstream Sentry API behavior. When Sentry rejects that
+token, tool calls answer "Access Token Rejected" and tell the caller to replace
+it, not to re-authorize.
 
 ## OAuth Architecture
 
@@ -186,7 +220,7 @@ interface ServerContext {
   userIpAddress?: string;
   clientId: string;
   accessToken: string;
-  grantedSkills: Set<Skill>; // Primary authorization method
+  grantedAccess: Set<Access>; // Primary authorization method
   // grantedScopes is deprecated and will be removed Jan 1, 2026
   constraints: Constraints;
   sentryHost: string;
@@ -254,7 +288,7 @@ const validatedHost = validateRegionUrl(regionUrl, baseHost);
 
 ### State Parameter Protection
 
-The OAuth `state` is a compact HMAC-signed payload with a 10‑minute expiry:
+The OAuth `state` sent to Sentry is a compact HMAC-signed payload with a 30‑minute expiry, long enough for a new user to sign in, sign up, and approve consent on Sentry:
 
 ```typescript
 // Payload contains only what's needed on callback
@@ -332,6 +366,96 @@ if (!organizations.find((org) => org.slug === requestedOrg)) {
   throw new UserInputError("No access to organization");
 }
 ```
+
+## CLI Host Trust
+
+The CLI, the SDK, and `sentry mcp` send a token only to the server it belongs
+to. Each source that can name a server is trusted according to who controls
+it, not how hard it is to write.
+
+| Source                                        | Controlled by                                            | Scopes a token                   |
+| --------------------------------------------- | -------------------------------------------------------- | -------------------------------- |
+| `url` claim of an `sntrys_` org auth token    | The Sentry server that issued the token                  | Yes, over every other source     |
+| `SENTRY_HOST`/`SENTRY_URL` at startup         | Whoever runs the command: shell profile or CI workflow   | Yes, for a token without a claim |
+| `sentry mcp --host`/`--url`, the SDK `url`    | The caller                                               | Yes, the same as `SENTRY_URL`    |
+| Stored login (`sentry auth login --url`)      | The user, interactively                                  | Yes, for that account            |
+| `.sentryclirc` `[defaults] url`               | Whoever controls the files in the working tree or `HOME` | Never                            |
+| Persisted default URL (`sentry cli defaults`) | The CLI config directory                                 | Never                            |
+
+### Threat: Files Without the Environment
+
+The attacker can write files the CLI reads, such as a `.sentryclirc`, but
+cannot change the environment or the CI workflow definition, and cannot read
+the token:
+
+- A developer clones a repo and runs `sentry` with `SENTRY_AUTH_TOKEN` in their
+  shell profile. The repo's author controls its files, not that shell.
+- A `pull_request_target` or `workflow_run` job checks out the PR head. The
+  workflow file comes from the base branch and the job has secrets, but the
+  fork author controls the files in the workspace.
+- The attacker can only append to a `.sentryclirc`, or add a project-level
+  one under a global rc that holds the token.
+
+Defense: a non-SaaS `.sentryclirc` URL that the CLI would route requests to
+must match the active token's host or a stored login, or the command fails
+with `HostScopeError` before sending anything. An `sntrys_` token from the
+file is compared with its own claim, never with anything else in the file:
+a "URL and token come from the same file" rule fails against an append-only
+write.
+
+### Accepted Risk: Environment Injection
+
+The attacker can set environment variables for a later step but cannot read
+the token, such as a CI step that appends `SENTRY_URL` to `$GITHUB_ENV`. For a
+token without a claim, the environment is the only signal of its server, so
+the CLI follows it. Refusing a self-hosted environment URL for such tokens
+would break every self-hosted CI job that uses one.
+
+This is accepted, not defended, because the attacker runs code inside the job:
+it can usually also rewrite the files the CLI reads, so no file check stops
+it. The mitigation is an `sntrys_` org auth token in CI. Its claim wins over
+an injected `SENTRY_HOST`/`SENTRY_URL`, and the fetch guard refuses to attach
+it to a request for any other host.
+
+A self-hosted `SENTRY_HOST`/`SENTRY_URL` alone is still not trusted enough to
+make the env token an account next to stored logins; only a claim or a SaaS
+host is.
+
+### Sentry Local Is Never Trusted
+
+The organization `@local` routes to the Sentry Local daemon on a loopback
+port, which any process on the machine can listen on. The daemon's address
+comes from its state file, never from the environment, a flag, or a file in
+the working tree. Requests to it carry a fixed placeholder token and no
+`SENTRY_CUSTOM_HEADERS`, even when a real token is scoped to that same origin,
+and a 401 from it never refreshes or retries with a real token
+(`packages/cli/src/lib/local-server.ts`,
+`packages/cli/test/lib/security/local-server-token.test.ts`).
+
+### Out of Scope: Workflow Authors
+
+Anyone who can edit the workflow file of a job that has secrets can print the
+token directly, so no CLI check helps. A `pull_request` job from a fork runs
+the fork's workflow file but gets no secrets.
+
+### Rules for Changes
+
+- Nothing from the working tree or `HOME` (`.sentryclirc`, project files) and
+  no persisted default may scope a token or count as trust in a host.
+- A check on a file URL matters only when the CLI would send requests to that
+  URL. When the environment, a flag, or the SDK `url` names the server, the
+  file URL is not used, and refusing it protects nothing.
+- An environment URL may scope a token without a claim, but must never
+  override a claim.
+- A change that moves a source to another row of the table above needs a
+  security review, not only a code review.
+
+### References
+
+- Host snapshot and trust model: `packages/cli/src/lib/env-token-host.ts`
+- `.sentryclirc` shim and URL check: `packages/cli/src/lib/sentryclirc.ts`
+- `sentry mcp` credential handling: [Stdio Authentication](stdio-auth.md)
+- Tests: `packages/cli/test/lib/security/`
 
 ## Environment Variables
 

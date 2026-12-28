@@ -125,6 +125,7 @@ const BOUND_TARGET_TYPES = new Set([
   "ProjectBoundTarget",
   "ReleaseTarget",
   "AlertRuleArgument",
+  "AttributeViewArguments",
   "BoundArguments",
   "ConversationArguments",
   "DashboardArguments",
@@ -139,11 +140,13 @@ const BOUND_TARGET_TYPES = new Set([
   "ReplayArguments",
   "SpanListArguments",
   "SpanViewArguments",
+  "TeamCreateTarget",
   "TokenArguments",
   "TokenCreateTarget",
   "TraceLogsArguments",
   "TraceViewArguments",
   "TrialStartArguments",
+  "UploadArguments",
   "WidgetAddArguments",
 ]);
 
@@ -164,8 +167,7 @@ function silentBody(block, parameter) {
   const statement = block.body[0];
   return (
     statement.type === "ReturnStatement" &&
-    (!parameter ||
-      parameter.type !== "Identifier" ||
+    (parameter?.type !== "Identifier" ||
       !containsIdentifier(statement.argument, parameter.name))
   );
 }
@@ -183,6 +185,12 @@ function staticText(node) {
   }
   if (node?.type === "ConditionalExpression") {
     return `${staticText(node.consequent)}\n${staticText(node.alternate)}`;
+  }
+  if (
+    node?.type === "TSAsExpression" ||
+    node?.type === "TSSatisfiesExpression"
+  ) {
+    return staticText(node.expression);
   }
   return "";
 }
@@ -210,6 +218,12 @@ function hasExamplesSection(text) {
     );
 }
 
+/**
+ * Most words a `fullDescription` may have. `--help` prints it above the flags,
+ * and half of the commands need fewer than 45.
+ */
+const MAX_DESCRIPTION_WORDS = 200;
+
 /** Regex sources that match markdown headings or code fences. */
 const MARKDOWN_STRUCTURE_RE = /(?:(?<!\[)\^|\\n)\(?(?:\?:)?#|`\{3|```|~\{3|~~~/;
 
@@ -236,6 +250,16 @@ const AD_HOC_ID_PARSING = new Set([
   "detectSwappedViewArgs",
   "HEX_ID_RE",
   "SPAN_ID_RE",
+  // `[<org>/]<name>` split on an org-slug regex: names of org-only kinds
+  // (`ID_KINDS.release`, `token`, ...) go through `parseOrgNameInput()` or
+  // `parseIdArguments()`
+  "parseOrgScopedArg",
+  "ORG_SLUG_RE",
+  "parseReleaseArg",
+  // Alert rules split on slashes: `ID_KINDS.issueAlertRule` and
+  // `metricAlertRule` read `[<org>/]<project>/<rule>` and `<org>/<rule>`
+  "parseIssueRuleArg",
+  "parseMetricRuleArg",
 ]);
 
 /**
@@ -341,6 +365,14 @@ function parameterName(node) {
   return undefined;
 }
 
+/**
+ * Whether an object literal defines a flag, such as `{ kind: "boolean" }` or
+ * `{ kind: "boolean" as const }`.
+ */
+function isFlagDefinition(node) {
+  return staticText(objectProperty(node, "kind")?.value) !== "";
+}
+
 /** Why a `parse` value declares no completion kind, or `undefined`. */
 function untaggedParser(value) {
   if (value.type === "Identifier" && BUILTIN_PARSERS.has(value.name))
@@ -361,7 +393,7 @@ function untaggedParser(value) {
 
 /**
  * Top-level routes of the CLI, read from `src/command-manifest.ts` (one
- * `name: route(…)` or `name: hidden(…)` entry each). Only `sentry <route>`
+ * `name: group(…)`, `name: command(…)`, or `name: hidden(…)` entry each). Only `sentry <route>`
  * is a command; `sentry binary` or `sentry v1.2` is prose.
  */
 const ROUTE_NAMES = new Set(
@@ -369,7 +401,7 @@ const ROUTE_NAMES = new Set(
     ...readFileSync(
       new URL("../src/command-manifest.ts", import.meta.url),
       "utf-8",
-    ).matchAll(/^ {2}"?([a-z][a-z0-9-]*)"?: (?:route|hidden)\(/gm),
+    ).matchAll(/^ {2}"?([a-z][a-z0-9-]*)"?: (?:group|command|hidden)\(/gm),
   ].map(([, routeName]) => routeName),
 );
 
@@ -468,10 +500,16 @@ function isInvocationSafe(node) {
 
 /**
  * Sanctioned raw API transports for `sentry-cli/no-manual-api-request`, keyed by
- * a path under `packages/cli/src/`. `true` exempts the whole file; a list names
- * the top-level functions allowed to call the helpers. Each entry needs a reason.
+ * a path under `packages/cli/src/`. `true` exempts the whole file, for the
+ * transport itself and for hosts that aren't the Sentry API. A list names the
+ * top-level functions allowed to call the helpers. Each entry needs a reason.
+ *
+ * The function lists are frozen and only shrink
+ * (`test/lib/lint-rules/manual-api-request-exceptions.test.ts`). A Sentry API route
+ * with no generated operation gets published in getsentry/sentry, then called
+ * through the `@sentry/api` operation that follows.
  */
-const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
+export const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
   // Defines apiRequest, apiRequestToRegion and apiRequestToRegionNoContent.
   ["lib/api/infrastructure.ts", true],
   // Re-exports the infrastructure helpers.
@@ -499,6 +537,8 @@ const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
   ],
   // Unauthenticated transport for the generated shared-issue call on another host.
   ["lib/api/issues.ts", ["getSharedIssue"]],
+  // Unauthenticated transport for the generated handoff claim before login exists.
+  ["lib/agent-handoff.ts", ["exchangeAgentHandoff"]],
   // Public status page, not the Sentry API.
   ["lib/api/status-page.ts", true],
   // CLI binary downloads from release hosts.
@@ -509,6 +549,8 @@ const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
   ["lib/ghcr.ts", true],
   // GitHub release notes.
   ["lib/release-notes.ts", true],
+  // Sentry's release registry, not the Sentry API.
+  ["lib/release-registry.ts", true],
   // Docs service, not the Sentry API.
   ["lib/docs-service.ts", true],
   // Games leaderboard Worker, not the Sentry API.
@@ -533,11 +575,156 @@ function topLevelName(node) {
   return undefined;
 }
 
+/**
+ * Flags a file may make required for `sentry-cli/no-dependent-flags`, keyed
+ * by a path under `packages/cli/src/`. Each entry needs a reason.
+ *
+ * The list is frozen and only shrinks
+ * (`test/lib/lint-rules/frozen-exceptions.test.ts`). Fix a new case
+ * instead: infer the missing value, let the flag imply the other one, fold
+ * it into the other flag's value, or take the value as a positional.
+ */
+export const DEPENDENT_FLAG_EXCEPTIONS = new Map([
+  // A check-in's monitor_config needs a schedule (Relay's MonitorConfig and
+  // Sentry's ConfigValidator). `monitor run` reads the monitor's current one
+  // when logged in, but check-ins authenticate by DSN, so without a login the
+  // other monitor settings still need --schedule.
+  ["lib/envelope/checkin-builder.ts", ["--schedule"]],
+]);
+
+/**
+ * Matches text that makes a flag depend on another, such as "requires
+ * --release" or "only with --app-id", and captures the other flag.
+ */
+const DEPENDENT_FLAG_RE =
+  /\b(?:requires|needs|ignored without|(?:can )?only (?:be used |works |applies |valid )?(?:with|alongside))\s+(?:the\s+)?`?(--[a-z][\w-]*)/gi;
+
+/**
+ * Matches text that makes a flag required at runtime, such as "--title is
+ * required" or "Specify --index or --title", and captures the flag. A value
+ * a command cannot run without belongs in a positional.
+ */
+const REQUIRED_FLAG_RE =
+  /(?:`?(--[a-z][\w-]*)`? (?:is|are) required|\b(?:specify|provide) (?:either |one of )?`?(--[a-z][\w-]*)`?(?: <[^>]+>)? or --)/gi;
+
+/**
+ * Matches a flag `brief` that says a command cannot run without the flag, such
+ * as "Required: GitHub organization". "Required for self-hosted" states a
+ * condition and passes.
+ */
+const REQUIRED_BRIEF_RE = /^required\b(?! (?:for|on|when|if)\b)|\(required\)/i;
+
+/** Matches a flag in what a `ContextError` says is missing. */
+const FLAG_RE = /--[a-z]/;
+
+/**
+ * Flags that `text` makes required, by itself or by another flag, and
+ * `allowed` does not list.
+ */
+function dependentFlags(text, allowed) {
+  return [
+    ...text.matchAll(DEPENDENT_FLAG_RE),
+    ...text.matchAll(REQUIRED_FLAG_RE),
+  ]
+    .map((match) => match[1] ?? match[2])
+    .filter((flag) => !allowed?.includes(flag));
+}
+
+/**
+ * Whether `node` waits for time to pass: a sleep call, or a promised timer.
+ * `abortableSleep` paces the streams that run until Ctrl+C, so it passes.
+ */
+function isSleep(node) {
+  if (node.type === "NewExpression" && node.callee.name === "Promise")
+    return containsIdentifier(node, "setTimeout");
+  return (
+    node.type === "CallExpression" &&
+    node.callee.type === "Identifier" &&
+    /^(?:setTimeout|sleep\w*|delay)$/i.test(node.callee.name)
+  );
+}
+
+/** Whether a loop awaits a sleep itself, outside the functions it creates. */
+function sleepsInLoop(node) {
+  if (!node || typeof node !== "object" || FUNCTION_TYPES.has(node.type))
+    return false;
+  if (node.type === "AwaitExpression" && isSleep(node.argument)) return true;
+  return Object.entries(node).some(
+    ([key, value]) => key !== "parent" && [value].flat().some(sleepsInLoop),
+  );
+}
+
+/** Matches a regex source that names a git host, such as `github\\.com`. */
+const GIT_HOST_RE = /(?:github|gitlab)\\?\.com|bitbucket\\?\.org/i;
+
+/**
+ * Code that waits for API results. `sentry local` waits for processes and
+ * files instead.
+ */
+const POLLING_SCOPE_RE =
+  /\/packages\/cli\/src\/(?:commands\/(?!local\/)|lib\/api\/)/;
+
+/**
+ * Whether `node`, a `new ApiError(...)`, rewords an API failure: it reports a
+ * 403, or copies another error's endpoint.
+ */
+function rewordsApiFailure(node) {
+  const [, status, , endpoint] = node.arguments;
+  return (
+    (status?.type === "Literal" && status.value === 403) ||
+    member(endpoint, "endpoint")
+  );
+}
+
+/** The closest `if` statement around a node, or else the function. */
+function enclosingBranch(node) {
+  let current = node.parent;
+  while (
+    current &&
+    current.type !== "IfStatement" &&
+    !FUNCTION_TYPES.has(current.type)
+  )
+    current = current.parent;
+  return current;
+}
+
 const LOCALE_DATE_METHODS = [
   "toLocaleString",
   "toLocaleDateString",
   "toLocaleTimeString",
 ];
+
+/**
+ * Upload flags that every command defines from one shared constant in
+ * `src/lib/upload-flags.ts`, keyed by flag name.
+ */
+const SHARED_UPLOAD_FLAGS = new Map([
+  ["wait", "WAIT_FLAG"],
+  ["no-wait", "NO_WAIT_FLAG"],
+  ["ignore-file", "IGNORE_FILE_FLAG"],
+  ["ext", "EXT_FLAG"],
+  ["ignore", "IGNORE_FLAG"],
+]);
+
+/**
+ * True unless `value` is an inline flag object. An inline object passes only
+ * when it spreads the shared constant first and then overrides just `brief`.
+ */
+function usesSharedFlag(value, shared) {
+  if (value.type !== "ObjectExpression") return true;
+  const [first, ...rest] = value.properties;
+  return (
+    first?.type === "SpreadElement" &&
+    first.argument.type === "Identifier" &&
+    first.argument.name === shared &&
+    rest.every(
+      (p) =>
+        p.type === "Property" &&
+        !p.computed &&
+        (p.key.name ?? p.key.value) === "brief",
+    )
+  );
+}
 
 const rules = {
   "no-silent-catch": rule(
@@ -616,6 +803,33 @@ const rules = {
           }
         : {},
   ),
+  "no-help-argument-checks-in-commands": rule(
+    "Look `help` up as a real value first, then call throwIfHelpMatchedNothing when the lookup finds nothing.",
+    (_context, file, report) => {
+      if (!file.includes("/src/commands/")) return {};
+      const isHelp = (node) =>
+        node?.type === "Literal" && node.value === "help";
+      return {
+        BinaryExpression(node) {
+          if (
+            ["===", "!==", "==", "!="].includes(node.operator) &&
+            (isHelp(node.left) || isHelp(node.right))
+          )
+            report(node);
+        },
+        SwitchCase(node) {
+          if (isHelp(node.test)) report(node);
+        },
+        CallExpression(node) {
+          if (
+            node.callee.type === "Identifier" &&
+            node.callee.name === "isHelpArgument"
+          )
+            report(node);
+        },
+      };
+    },
+  ),
   "no-process-stdout-in-commands": rule(
     "Use CommandOutput instead of process.stdout in commands.",
     (_context, file, report) =>
@@ -650,14 +864,15 @@ const rules = {
               if (
                 call(node, "query") &&
                 node.arguments.length > 0 &&
-                /(?:SELECT value FROM|DELETE FROM) metadata/.test(
+                /(?:SELECT value FROM|DELETE FROM) (?:cache_)?metadata/.test(
                   context.sourceCode.getText(node.arguments[0]),
                 )
               )
                 report(node);
               if (
                 node.callee.name === "runUpsert" &&
-                node.arguments[1]?.value === "metadata"
+                (node.arguments[1]?.value === "metadata" ||
+                  node.arguments[1]?.value === "cache_metadata")
               )
                 report(node);
             },
@@ -852,31 +1067,6 @@ const rules = {
           }
         : {},
   ),
-  "no-manual-pagination": rule(
-    "Use the shared pagination helpers instead of a limit-bounded cursor loop: paginate() or fetchAllPages() from infrastructure.js in the CLI; paginate() from @sentry/api/client or fetchEveryPage() from api-client/pagination.ts in mcp-core.",
-    (_context, file, report) => {
-      if (
-        !file.includes("/src/") ||
-        file.endsWith("/lib/api/infrastructure.ts")
-      )
-        return {};
-      // A loop that follows cursors and also counts toward a limit is
-      // re-deriving per_page and cursor-after-trim rules that paginate() owns.
-      const check = (node) => {
-        const followsCursors =
-          containsIdentifier(node, "MAX_PAGINATION_PAGES") ||
-          containsIdentifier(node, "nextCursor");
-        if (followsCursors && containsIdentifier(node, "limit")) report(node);
-      };
-      return {
-        ForStatement: check,
-        WhileStatement: check,
-        DoWhileStatement: check,
-      };
-    },
-    [],
-    ["/packages/cli/", "/packages/mcp-core/"],
-  ),
   "no-manual-api-request": rule(
     "Call the generated @sentry/api operation instead of apiRequest*/customFetch. Sanctioned exceptions live in MANUAL_API_REQUEST_EXCEPTIONS.",
     (_context, file, report) => {
@@ -897,6 +1087,10 @@ const rules = {
             (parent.type === "MemberExpression" &&
               parent.property === node &&
               !parent.computed) ||
+            // Another API's option of that name, such as Hono's `proxy`.
+            (parent.type === "Property" &&
+              parent.key === node &&
+              !parent.shorthand) ||
             exception?.includes(topLevelName(node))
           )
             return;
@@ -1073,6 +1267,158 @@ const rules = {
                 node.callee.object.callee.name === "Date"
               )
                 report(node);
+            },
+          }
+        : {},
+  ),
+  "no-ad-hoc-timestamp-parse": rule(
+    "Parse user-typed timestamps with parseTimestamp() (flag parser) or " +
+      "tryParseTimestamp() from src/lib/time-range.ts instead of Date.parse() " +
+      "or new Date(flags.…). They take the same formats everywhere: Unix " +
+      "seconds or milliseconds, ISO 8601, and RFC 2822.",
+    (_context, file, report) =>
+      file.includes("/src/commands/")
+        ? {
+            CallExpression(node) {
+              if (
+                call(node, "parse") &&
+                node.callee.object.type === "Identifier" &&
+                node.callee.object.name === "Date"
+              )
+                report(node);
+            },
+            NewExpression(node) {
+              const [arg] = node.arguments;
+              if (
+                node.callee.type === "Identifier" &&
+                node.callee.name === "Date" &&
+                arg?.type === "MemberExpression" &&
+                arg.object.type === "Identifier" &&
+                arg.object.name === "flags"
+              )
+                report(node);
+            },
+          }
+        : {},
+  ),
+  "keep-api-error-reason": rule(
+    "This replaces Sentry's error and drops the reason it gave. Use " +
+      "explainApiError() from src/lib/errors.ts, which shows that reason " +
+      "before your advice, or pass on the error's `detail`.",
+    (_context, file, report) =>
+      file.includes("/packages/cli/src/") &&
+      !file.endsWith("/src/lib/errors.ts")
+        ? {
+            NewExpression(node) {
+              if (
+                node.callee.type === "Identifier" &&
+                node.callee.name === "ApiError" &&
+                rewordsApiFailure(node) &&
+                !someNode(enclosingBranch(node), (n) => member(n, "detail"))
+              )
+                report(node);
+            },
+          }
+        : {},
+  ),
+  "no-dependent-flags": rule(
+    "No flag may be required, by itself or by another flag. Infer the " +
+      "missing value, let this flag imply the other one, fold it into the " +
+      "other flag's value, or take a value the command cannot run without " +
+      "as a positional. Sanctioned exceptions live in " +
+      "DEPENDENT_FLAG_EXCEPTIONS.",
+    (_context, file, report) => {
+      const index = file.indexOf("/packages/cli/src/");
+      if (index === -1) return {};
+      const allowed = DEPENDENT_FLAG_EXCEPTIONS.get(
+        file.slice(index + "/packages/cli/src/".length),
+      );
+      const check = (node, text) => {
+        if (dependentFlags(text, allowed).length > 0) report(node);
+      };
+      const checkError = (node) => {
+        const { callee } = node;
+        if (callee.type !== "Identifier") return;
+        const text = staticText(node.arguments[0]);
+        if (callee.name === "ContextError" && FLAG_RE.test(text)) report(node);
+        if (
+          callee.name === "ValidationError" ||
+          callee.name === "validationError"
+        )
+          check(node, text);
+      };
+      return {
+        Property(node) {
+          if (node.computed || propertyKey(node) !== "brief") return;
+          const text = staticText(node.value);
+          if (isFlagDefinition(node.parent) && REQUIRED_BRIEF_RE.test(text))
+            report(node);
+          else check(node, text);
+        },
+        NewExpression: checkError,
+        CallExpression: checkError,
+      };
+    },
+  ),
+  "short-full-description": rule(
+    `Keep fullDescription to ${MAX_DESCRIPTION_WORDS} words: what the command ` +
+      "does and what the user has to do. State each fact once, and leave out " +
+      "what a flag's brief, an example, or the command's own output says.",
+    (_context, file, report) => {
+      if (!file.includes("/packages/cli/src/commands/")) return {};
+      return {
+        Property(node) {
+          if (node.computed || propertyKey(node) !== "fullDescription") return;
+          const words = staticText(node.value).match(/\S+/g)?.length ?? 0;
+          if (words > MAX_DESCRIPTION_WORDS) report(node);
+        },
+      };
+    },
+  ),
+  "no-git-host-regex": rule(
+    "Read a git remote with getRemoteHost() and parseRemoteUrl() from " +
+      "src/lib/git.ts, which handle HTTPS, SSH, and git@host:path remotes. " +
+      "For a web URL, compare `new URL(value).hostname`.",
+    (_context, file, report) => {
+      if (!file.includes("/packages/cli/src/")) return {};
+      const check = (node) => {
+        if (GIT_HOST_RE.test(regexSource(node))) report(node);
+      };
+      return { Literal: check, NewExpression: check };
+    },
+  ),
+  "use-poll-helper": rule(
+    "Wait for an API result with poll() from src/lib/polling.ts instead of " +
+      "sleeping in a loop. Return null from `fetchState` to keep waiting " +
+      "after an error that may pass.",
+    (_context, file, report) => {
+      if (!POLLING_SCOPE_RE.test(file)) return {};
+      const check = (node) => {
+        // A loop that counts up is a bounded retry.
+        if (!node.update && sleepsInLoop(node.body)) report(node);
+      };
+      return {
+        ForStatement: check,
+        WhileStatement: check,
+        DoWhileStatement: check,
+      };
+    },
+  ),
+  "use-shared-upload-flags": rule(
+    "Define --wait, --no-wait, --ignore-file, --ext and --ignore with " +
+      "WAIT_FLAG, NO_WAIT_FLAG, IGNORE_FILE_FLAG, EXT_FLAG and IGNORE_FLAG " +
+      "from src/lib/upload-flags.ts so the upload commands cannot diverge. " +
+      "Spread the constant and override only `brief` when a command needs " +
+      "its own help text.",
+    (_context, file, report) =>
+      file.includes("/src/commands/")
+        ? {
+            Property(node) {
+              if (node.computed) return;
+              const shared = SHARED_UPLOAD_FLAGS.get(
+                node.key.name ?? node.key.value,
+              );
+              if (shared && !usesSharedFlag(node.value, shared)) report(node);
             },
           }
         : {},

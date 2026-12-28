@@ -12,6 +12,7 @@ import { sentry } from "./app-identity.js";
 import { ContextError, ValidationError, validationError } from "./errors.js";
 import { validateResourceId } from "./input-validation.js";
 import { isGlobFilter } from "./list-filter.js";
+import { LOCAL_ORG } from "./local-server.js";
 
 import type { ParsedSentryUrl } from "./sentry-url-parser.js";
 import { applySentryUrlContext, parseSentryUrl } from "./sentry-url-parser.js";
@@ -665,12 +666,24 @@ function orgProjectFromUrl(parsed: ParsedSentryUrl): ParsedOrgProject {
  * valid project slugs. This guard provides a helpful redirect instead of
  * the confusing "Project '@latest' not found" resolution error.
  *
- * Unknown `@`-prefixed values are also rejected — `@` is never valid in
- * Sentry slugs.
+ * `@local` is the organization that selects Sentry Local, so it passes there
+ * and nowhere else. Unknown `@`-prefixed values are also rejected — `@` is
+ * never valid in Sentry slugs.
  */
 function rejectAtSelector(value: string, label: string): void {
   if (!value.startsWith("@")) {
     return;
+  }
+
+  if (value === LOCAL_ORG) {
+    if (label === "organization slug") {
+      return;
+    }
+    throw new ValidationError(
+      `Invalid ${label}: '${value}' is the Sentry Local organization.\n` +
+        `  Use: ${value}/<session>, or ${value}/ without a session`,
+      label,
+    );
   }
 
   const selector = parseSelector(value);
@@ -764,7 +777,7 @@ export type ListTargetOptions = {
 export type ListTargetInput = {
   readonly target: ListTarget;
   /** Base URL of a pasted Sentry web URL, for `applySentryUrlContext` */
-  readonly baseUrl?: string;
+  readonly baseUrl?: string | undefined;
 };
 
 /**
@@ -881,14 +894,12 @@ export const ISSUE_SELECTORS: Readonly<Record<IssueSelector, string>> = {
 
 /**
  * {@link ISSUE_SELECTORS} as `fullDescription` lines of an issue format list,
- * `  @latest          - Most recent unresolved issue`.
- *
- * @param width - Column the selectors are padded to, to align with the
- *   other lines of the list
+ * `  @latest          - Most recent unresolved issue`, padded to align with
+ * the other lines of the list.
  */
-export function issueSelectorHelp(width = 16): string {
+export function issueSelectorHelp(): string {
   return Object.entries(ISSUE_SELECTORS)
-    .map(([selector, picks]) => `  ${selector.padEnd(width)} - ${picks}\n`)
+    .map(([selector, picks]) => `  ${selector.padEnd(16)} - ${picks}\n`)
     .join("");
 }
 

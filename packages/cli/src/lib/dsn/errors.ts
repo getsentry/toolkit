@@ -22,14 +22,14 @@ import type { DsnDetectionResult } from "./types.js";
 export function formatConflictError(result: DsnDetectionResult): string {
   const lines = ["Error: Multiple Sentry DSNs detected in this project.\n"];
 
-  result.all.forEach((dsn, i) => {
+  for (const [i, dsn] of result.all.entries()) {
     lines.push(`  DSN ${i + 1}: ${dsn.raw}`);
     lines.push(`         Source: ${getDsnSourceDescription(dsn)}`);
     if (dsn.projectId) {
       lines.push(`         Project ID: ${dsn.projectId}`);
     }
     lines.push("");
-  });
+  }
 
   lines.push("To resolve, specify which project to use:");
   lines.push(`  ${sentry`<command> <org>/<project>`}`);
@@ -134,14 +134,22 @@ export function formatResolutionError(error: Error, dsnRaw: string): string {
  * Avoids circular dependency with resolve-target.ts.
  */
 type ProjectInfo = {
+  /** Organization slug; projects that share one share an org label */
+  org: string;
   orgDisplay: string;
   projectDisplay: string;
-  detectedFrom?: string;
+  detectedFrom?: string | undefined;
 };
 
 /**
  * Format a footer message when multiple Sentry projects were detected.
  * Used by commands to inform users about monorepo context.
+ *
+ * Targets of one org can carry different labels: one resolved from a cache
+ * row with the org's name, another from a lookup that only had the slug
+ * (`getProject` collapses the org, and the org list cache may have expired).
+ * Each org therefore shows the first label that differs from its slug, and
+ * the slug only when no project has a name for it.
  *
  * @param projects - Array of resolved project info
  * @returns Formatted footer message
@@ -154,16 +162,26 @@ type ProjectInfo = {
  * Use <org>/<project> to target a specific project.
  * ```
  */
-export function formatMultipleProjectsFooter(projects: ProjectInfo[]): string {
+export function formatMultipleProjectsFooter(
+  projects: readonly ProjectInfo[],
+): string {
   if (projects.length <= 1) {
     return "";
+  }
+
+  const orgLabels = new Map<string, string>();
+  for (const p of projects) {
+    if (p.orgDisplay !== p.org && !orgLabels.has(p.org)) {
+      orgLabels.set(p.org, p.orgDisplay);
+    }
   }
 
   const lines = [`Found ${projects.length} Sentry projects:`];
 
   for (const p of projects) {
     const source = p.detectedFrom ? ` (from ${p.detectedFrom})` : "";
-    lines.push(`  • ${p.orgDisplay} / ${p.projectDisplay}${source}`);
+    const orgLabel = orgLabels.get(p.org) ?? p.orgDisplay;
+    lines.push(`  • ${orgLabel} / ${p.projectDisplay}${source}`);
   }
 
   lines.push("Use <org>/<project> to target a specific project.");

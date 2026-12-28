@@ -12,9 +12,11 @@ harness the user already works in, such as Claude Code, Codex, or Cursor.
 - A change works in every tier 1 harness (Codex, Claude Code, Cursor). Tier 2
   harnesses (OpenCode, Pi, VS Code with Copilot) do not break, and a known
   tier 2 gap is written down in the supported harnesses guide before it ships.
-- A session lists only the tools it can call. Skills, the org or project
-  scope, and the server mode decide that before a tool is listed or run, so
-  the agent never picks a tool that fails for access reasons.
+- A session lists only the tools it can call. Access, the org or project
+  scope, the server mode, and the distribution (`sentry mcp`,
+  `@sentry/mcp-server`, or mcp.sentry.dev) decide that before a tool is
+  listed or run, so the agent never picks a tool that fails for access
+  reasons or needs a program the session does not run in.
 - Each tool definition stays small, because every name, description, and
   schema costs context in every session that lists it.
 - Tool descriptions and parameter descriptions carry the guidance on when to
@@ -32,6 +34,9 @@ harness the user already works in, such as Claude Code, Codex, or Cursor.
   that are not stable yet.
 - `search_sentry_tools` and `execute_sentry_tool`, only on the fallback
   gateway surface.
+- MCP Apps views, which follow [MCP Apps views](./mcp-apps.md).
+  `render_sentry_chart` and `render_issue_chart` are the tools with a
+  view.
 
 ## Rules
 

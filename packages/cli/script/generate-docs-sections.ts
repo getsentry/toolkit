@@ -20,6 +20,8 @@
  *     (from the `@form` lines in grammar/issue-argument.pegjs)
  *   - library-usage.md: `sdk.run()` sample (translated from command
  *     `docs.examples`)
+ *   - commands/wizard.md fragment: every wizard question, by id (from
+ *     `src/generated/wizard-questions.ts`)
  *
  * Unlike generate-command-docs.ts (which produces gitignored files from scratch),
  * this script edits committed files in-place between marker pairs.
@@ -40,6 +42,7 @@ import { parse as parseIssueSyntax } from "../src/generated/issue-argument-gramm
 import { buildOrgAwareAliases } from "../src/lib/alias.js";
 import { parseSelector } from "../src/lib/arg-parsing.js";
 import { exampleSteps } from "../src/lib/command-example.js";
+import { WIZARD_QUESTIONS } from "../src/generated/wizard-questions.js";
 import { AGENT_DISPLAY_NAMES } from "../src/lib/detect-agent.js";
 import { ENV_VAR_REGISTRY, type EnvVarEntry } from "../src/lib/env-registry.js";
 import {
@@ -144,7 +147,7 @@ const SKIP_ROUTES = new Set(["help"]);
 function isStandaloneCommand(route: RouteInfo): boolean {
   return (
     route.commands.length === 1 &&
-    route.commands[0].path === `sentry ${route.name}`
+    route.commands[0]?.path === `sentry ${route.name}`
   );
 }
 
@@ -210,13 +213,15 @@ function generateProjectStructure(allRoutes: RouteInfo[]): string {
   // for doc generation but still exists in the filesystem).
   // Add help before sorting so it lands in correct alphabetical position.
   const allStandaloneEntries: { name: string; brief: string }[] =
-    standalones.map((r) => ({ name: r.name, brief: r.commands[0].brief }));
+    standalones.map((r) => ({
+      name: r.name,
+      brief: r.commands[0]?.brief ?? "",
+    }));
   allStandaloneEntries.push({ name: "help", brief: "Help command" });
   allStandaloneEntries.sort((a, b) => a.name.localeCompare(b.name));
 
   // Render standalone command files
-  for (let i = 0; i < allStandaloneEntries.length; i += 1) {
-    const entry = allStandaloneEntries[i];
+  for (const [i, entry] of allStandaloneEntries.entries()) {
     const isLast = i === allStandaloneEntries.length - 1;
     const prefix = isLast ? "└──" : "├──";
     lines.push(
@@ -255,7 +260,7 @@ function groupScopesByResource(
 ): Map<string, string[]> {
   const groups = new Map<string, string[]>();
   for (const scope of scopes) {
-    const resource = scope.split(":")[0];
+    const [resource = scope] = scope.split(":");
     const existing = groups.get(resource);
     if (existing) {
       existing.push(scope);
@@ -303,14 +308,14 @@ const SEMVER_RE = /(\d+\.\d+)/;
  */
 function extractPnpmVersion(): string {
   const pm: string = workspace.packageManager ?? "";
-  const match = pm.match(PNPM_VERSION_RE);
-  if (!match) {
+  const [, captured] = pm.match(PNPM_VERSION_RE) ?? [];
+  if (captured === undefined) {
     throw new Error(
       `Cannot extract pnpm version from packageManager: "${pm}". ` +
         "Expected format: pnpm@X.Y.Z",
     );
   }
-  return match[1];
+  return captured;
 }
 
 /**
@@ -324,14 +329,14 @@ function extractNodeVersion(): string {
   if (!constraint) {
     throw new Error("Missing engines.node in package.json");
   }
-  const match = constraint.match(SEMVER_RE);
-  if (!match) {
+  const [, captured] = constraint.match(SEMVER_RE) ?? [];
+  if (captured === undefined) {
     throw new Error(
       `Cannot extract Node.js version from engines.node: "${constraint}". ` +
         "Expected a semver-like version (e.g., >=22.15)",
     );
   }
-  return match[1];
+  return captured;
 }
 
 /**
@@ -339,7 +344,7 @@ function extractNodeVersion(): string {
  * `devEngines.runtime.version`, falling back to `engines.node`.
  *
  * The published package supports a lower Node.js floor than local
- * development: consumers on older Node.js use a bundled WASM SQLite driver,
+ * development: consumers on older Node.js use a WASM SQLite driver,
  * but contributors run the sources directly (Node type stripping) against `node:sqlite`,
  * which requires Node.js 22.15+. This keeps the two floors independent.
  */
@@ -349,14 +354,14 @@ function extractDevNodeVersion(): string {
   if (!constraint) {
     throw new Error("Missing devEngines.runtime.version and engines.node");
   }
-  const match = constraint.match(SEMVER_RE);
-  if (!match) {
+  const [, captured] = constraint.match(SEMVER_RE) ?? [];
+  if (captured === undefined) {
     throw new Error(
       `Cannot extract dev Node.js version from "${constraint}". ` +
         "Expected a semver-like version (e.g., >=22.15)",
     );
   }
-  return match[1];
+  return captured;
 }
 
 /** Generate dev prerequisite line for README.md. */
@@ -539,9 +544,22 @@ function generateSelfHostedEnvVarsTable(): string {
  * adding or removing build targets.
  */
 const PLATFORM_ROWS: readonly [string, string, string][] = [
-  ["macOS", "x64, arm64 (Apple Silicon)", ""],
-  ["Linux", "x64, arm64", "Standalone binary requires glibc"],
-  ["Windows", "x64", "Via PowerShell, Git Bash, MSYS2, or WSL"],
+  [
+    "macOS",
+    "x64, arm64 (Apple Silicon)",
+    "macOS 12 or later. On older macOS, use <code>npm install -g sentry</code> with Node.js 22",
+  ],
+  [
+    "Linux (glibc)",
+    "x64, arm64",
+    "glibc 2.28 or later: Debian 10, Ubuntu 20.04, RHEL 8, and most others. Older systems get the newest v3 (<code>sentry-cli</code> 3.x)",
+  ],
+  [
+    "Linux (musl)",
+    "x64, arm64",
+    "Alpine: needs <code>bash</code> and <code>libstdc++</code>; the installer prints the exact <code>apk add</code> line",
+  ],
+  ["Windows", "x64, arm64", "Via PowerShell, Git Bash, MSYS2, or WSL"],
 ];
 
 /** Generate the platform support table for getting-started.mdx. */
@@ -607,6 +625,40 @@ function generateDetectedAgents(): string {
 }
 
 // ---------------------------------------------------------------------------
+// Section: Wizard Questions (commands/wizard.md fragment)
+// ---------------------------------------------------------------------------
+
+/** What an answer of each kind looks like in `--answers`. */
+const WIZARD_ANSWER_LABELS = {
+  boolean: "`true` or `false`",
+  choice: "one option",
+  choices: "a list of options",
+  text: "text",
+} as const;
+
+/**
+ * Generate the table of every question the wizards ask, by id, with the
+ * answer `--answers` takes, from the prompts' ids.
+ */
+function generateWizardQuestions(): string {
+  const cell = (text: string) => text.replaceAll("|", "\\|");
+  const rows = Object.entries(WIZARD_QUESTIONS).map(([id, spec]) => {
+    const question: {
+      answer: keyof typeof WIZARD_ANSWER_LABELS;
+      question: string;
+      values?: readonly (string | number | boolean)[];
+    } = spec;
+    const answer = question.values
+      ? `${WIZARD_ANSWER_LABELS[question.answer]}: ${question.values.map((value) => `\`${JSON.stringify(value)}\``).join(", ")}`
+      : WIZARD_ANSWER_LABELS[question.answer];
+    return `| \`${id}\` | ${answer} | ${cell(question.question)} |`;
+  });
+  return ["| Id | Answer | Question |", "| --- | --- | --- |", ...rows].join(
+    "\n",
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Section: Target Syntax (commands/index.md fragment, CONTRIBUTING.md)
 // ---------------------------------------------------------------------------
 
@@ -658,7 +710,10 @@ function generateTargetSyntax(): string {
   const annotations = readGrammarAnnotations(lines);
 
   const target = peggy.parser
-    .parse(targetGrammar, { grammarSource: TARGET_GRAMMAR })
+    .parse(targetGrammar, {
+      grammarSource: TARGET_GRAMMAR,
+      reservedWords: peggy.RESERVED_WORDS,
+    })
     .rules.find((rule) => rule.name === "target");
   if (target?.expression.type !== "choice") {
     throw new Error(
@@ -785,6 +840,7 @@ const SKILL_LAYOUT: readonly [path: string, note: string][] = [
   [".cursor/skills/sentry-cli/references", "Symlink to the plugin references"],
   ["plugins/README.md", "This file"],
   ["plugins/sentry-cli/.claude-plugin/plugin.json", "Plugin manifest"],
+  ["plugins/sentry-cli/README.md", "Plugin directory listing"],
   [
     "plugins/sentry-cli/skills/sentry-cli/SKILL.md",
     "CLI usage skill (generated)",
@@ -1064,6 +1120,11 @@ export async function emit({ check }: { check: boolean }): Promise<void> {
       generate: generateTargetSyntax,
     },
     {
+      filePath: `${DOCS_FRAGMENTS}/commands/wizard.md`,
+      sectionName: "wizard-questions",
+      generate: generateWizardQuestions,
+    },
+    {
       filePath: "CONTRIBUTING.md",
       sectionName: "target-syntax",
       generate: generateTargetSyntax,
@@ -1130,6 +1191,7 @@ export async function emit({ check }: { check: boolean }): Promise<void> {
   let staleCount = 0;
 
   for (const section of sections) {
+    // oxlint-disable-next-line no-await-in-loop -- several sections live in one file, so each read-modify-write must finish before the next
     const original = await readFile(section.filePath, "utf-8");
     const generated = section.generate();
     const updated = replaceMarkerSection(
@@ -1144,6 +1206,7 @@ export async function emit({ check }: { check: boolean }): Promise<void> {
         logger.error(`STALE: ${section.filePath} [${section.sectionName}]`);
         staleCount += 1;
       } else {
+        // oxlint-disable-next-line no-await-in-loop -- several sections live in one file, so each read-modify-write must finish before the next
         await writeFile(section.filePath, updated);
         logger.info(`Updated: ${section.filePath} [${section.sectionName}]`);
       }

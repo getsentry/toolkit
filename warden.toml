@@ -24,7 +24,7 @@ paths = [
   "docs/operations/stdio-auth.md",
   "packages/mcp-core/src/server.ts",
   "packages/mcp-core/src/server.test.ts",
-  "packages/mcp-core/src/skillDefinitions.json",
+  "packages/mcp-core/src/accessDefinitions.json",
   "packages/mcp-core/src/toolDefinitions.json",
   "packages/mcp-core/src/tools/**",
   "packages/mcp-core/src/transports/**",

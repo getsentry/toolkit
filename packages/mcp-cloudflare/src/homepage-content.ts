@@ -50,15 +50,29 @@ Parameters can be combined: \`${baseUrl}/mcp/my-org/my-project?experimental=1\`
 claude mcp add --transport http sentry ${baseUrl}/mcp/{organizationSlug}/{projectSlug}
 \`\`\`
 
-### Cursor
+### Grok Build (formerly Cursor)
 
-Use the "Install MCP Server" button, or manually add to MCP settings:
+Use the "Install in Grok Build" button, or manually add to MCP settings:
 
 \`\`\`json
 {
   "mcpServers": {
     "sentry": {
       "url": "${baseUrl}/mcp/{organizationSlug}/{projectSlug}"
+    }
+  }
+}
+\`\`\`
+
+### Antigravity
+
+Add to \`~/.gemini/config/mcp_config.json\`, or open MCP Servers → Manage MCP Servers → View raw config in the Antigravity IDE:
+
+\`\`\`json
+{
+  "mcpServers": {
+    "sentry": {
+      "serverUrl": "${baseUrl}/mcp/{organizationSlug}/{projectSlug}"
     }
   }
 }
@@ -174,7 +188,8 @@ export function generateHomepageFallbackHtml(
       } else {
         closeList();
         inCodeBlock = true;
-        codeBlockLang = fence[1].trim();
+        // The fence pattern captures everything after the opening ```.
+        codeBlockLang = line.slice(3).trim();
         codeLines = [];
       }
       continue;

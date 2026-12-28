@@ -19,6 +19,7 @@ import {
   type PreparedRawApiRequest,
   prepareRawApiRequest,
   rawApiRequest,
+  rawForbiddenHint,
 } from "../lib/api-client.js";
 import { buildCommand } from "../lib/command.js";
 import {
@@ -45,18 +46,12 @@ import {
 import { filterFields } from "../lib/formatters/json.js";
 import { CommandOutput } from "../lib/formatters/output.js";
 import { validateEndpoint } from "../lib/input-validation.js";
-import { imageBytesToKitty } from "../lib/kitty-image.js";
 import { LIST_CURSOR_FLAG } from "../lib/list-command.js";
+import { assertLocalCommand } from "../lib/local-server.js";
 import { logger } from "../lib/logger.js";
 import { buildCacheKey } from "../lib/response-cache.js";
-import {
-  canRenderKitty,
-  canRenderSixel,
-  terminalPixelWidth,
-  tmuxKittyPlacement,
-} from "../lib/sixel.js";
-import { imageBytesToSixel } from "../lib/sixel-image.js";
 import { setOrgProjectContext } from "../lib/telemetry.js";
+import { terminalImage } from "../lib/terminal-image.js";
 import { topLevelBrief } from "../top-level-briefs.js";
 
 const log = logger.withTag("api");
@@ -248,7 +243,7 @@ function hasBareApiPrefix(endpoint: string): boolean {
 
 function resolveApiTarget(endpoint: string): {
   normalizedEndpoint: string;
-  requestBaseUrl?: string;
+  requestBaseUrl?: string | undefined;
   strippedApiPrefix: boolean;
 } {
   const cleaned = endpoint.replace(LINE_BREAK_PATTERN, "").trim();
@@ -294,7 +289,13 @@ export function parseOrgProjectFromApiPath(
     : { org: scope.organization };
 }
 
+/** A path under organization `@local`, which this command would send to Sentry. */
+const LOCAL_ORG_PATH_RE = /^[^?#]*\/(?:@|%40)local(?:[/?#]|$)/;
+
 function tagOrgFromApiPath(endpoint: string): void {
+  if (LOCAL_ORG_PATH_RE.test(endpoint)) {
+    assertLocalCommand();
+  }
   const parsed = parseOrgProjectFromApiPath(endpoint);
   if (parsed) {
     setOrgProjectContext([parsed.org], parsed.project ? [parsed.project] : []);
@@ -773,7 +774,7 @@ export function prepareRequestOptions(
   typedFields?: string[],
   rawFields?: string[],
 ): {
-  body?: Record<string, unknown>;
+  body?: Record<string, unknown> | undefined;
   params?: Record<string, string | string[]>;
 } {
   const hasTypedFields = typedFields && typedFields.length > 0;
@@ -880,7 +881,7 @@ function parseUrlEncodedParams(
  * @internal Exported for testing
  */
 export function dataToQueryParams(
-  data: Record<string, unknown> | unknown[] | string,
+  data: unknown,
 ): Record<string, string | string[]> {
   if (typeof data === "string") {
     return parseUrlEncodedParams(data);
@@ -951,8 +952,8 @@ function tryParseJsonField(
  * @internal Exported for testing
  */
 export function extractJsonBody(fields: string[] | undefined): {
-  body?: Record<string, unknown> | unknown[];
-  remaining?: string[];
+  body?: Record<string, unknown> | unknown[] | undefined;
+  remaining?: string[] | undefined;
 } {
   if (!fields || fields.length === 0) {
     return {};
@@ -991,6 +992,33 @@ export function extractJsonBody(fields: string[] | undefined): {
 }
 
 /**
+ * Handle an --input value that names no file. Agents often pass inline JSON
+ * to --input instead of --data (CLI-1JY), so send a JSON object or array as
+ * the body with a warning instead of failing.
+ */
+function parseInlineJsonInput(inputPath: string): Record<string, unknown> {
+  const firstChar = inputPath.trimStart()[0];
+  if (firstChar !== "{" && firstChar !== "[") {
+    throw new ValidationError(`File not found: ${inputPath}`, "input");
+  }
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(inputPath) as Record<string, unknown>;
+  } catch {
+    throw new ValidationError(
+      `File not found: ${inputPath}\n\n` +
+        "--input expects a file path. Use --data/-d to send inline JSON.",
+      "input",
+    );
+  }
+  log.warn(
+    "--input expects a file path; sending its value as inline JSON. " +
+      "Use --data/-d for inline JSON.",
+  );
+  return parsed;
+}
+
+/**
  * Build request body from --input flag (file or stdin).
  * Tries to parse the content as JSON, otherwise returns as string.
  * @internal Exported for testing
@@ -1009,7 +1037,7 @@ export async function buildBodyFromInput(
       () => false,
     );
     if (!exists) {
-      throw new ValidationError(`File not found: ${inputPath}`, "input");
+      return parseInlineJsonInput(inputPath);
     }
     content = await readFile(inputPath, "utf-8");
   }
@@ -1115,6 +1143,32 @@ export function formatEmptyErrorBody(
       ? ` — ${method} ${API_PREFIX_WITH_SLASH}${endpoint}`
       : "";
   return `HTTP ${statusLabel}${request}`;
+}
+
+const LEGACY_ISSUE_PREFIX = /^(?:issues|groups)\/(?=[^/?]+\/)/;
+
+/**
+ * Suggest the org-scoped form of a legacy unscoped `issues/<id>/` route.
+ * Sentry deprecated those routes and serves them from one region only, so
+ * they 404 for organizations in other regions and 410 during deprecation
+ * brownouts. The org-scoped form is routed to the organization's region.
+ * @internal Exported for testing
+ */
+export function formatLegacyIssueRouteHint(
+  status: number,
+  endpoint: string,
+): string | undefined {
+  if (
+    (status !== 404 && status !== 410) ||
+    !LEGACY_ISSUE_PREFIX.test(endpoint)
+  ) {
+    return;
+  }
+  const scoped = endpoint.replace(
+    LEGACY_ISSUE_PREFIX,
+    "organizations/<org>/issues/",
+  );
+  return `Unscoped issue routes are deprecated and reach only one region. Use ${scoped} instead.`;
 }
 
 type ApiResponseOutputOptions = {
@@ -1334,8 +1388,8 @@ export function buildFromFields(
   method: HttpMethod,
   flags: Pick<ApiFlags, "field" | "raw-field">,
 ): {
-  body?: Record<string, unknown> | unknown[];
-  params?: Record<string, string | string[]>;
+  body?: Record<string, unknown> | unknown[] | undefined;
+  params?: Record<string, string | string[]> | undefined;
 } {
   const field = normalizeFields(flags.field);
   let rawField = normalizeFields(flags["raw-field"]);
@@ -1399,8 +1453,8 @@ export async function resolveBody(
   flags: Pick<ApiFlags, "method" | "data" | "input" | "field" | "raw-field">,
   stdin: NodeJS.ReadStream & { fd: 0 },
 ): Promise<{
-  body?: Record<string, unknown> | unknown[] | string;
-  params?: Record<string, string | string[]>;
+  body?: Record<string, unknown> | unknown[] | string | undefined;
+  params?: Record<string, string | string[]> | undefined;
 }> {
   if (flags.data !== undefined && flags.input !== undefined) {
     throw new ValidationError(
@@ -1458,7 +1512,7 @@ function recordApiErrorAttributes(
   const span = Sentry.getActiveSpan();
   if (span) {
     span.setAttribute("api_error.status", status);
-    span.setAttribute("api_error.endpoint", templateEndpoint(endpoint));
+    span.setAttribute("api_error.endpoint", templateEndpoint(endpoint, method));
     span.setAttribute("api_error.method", method);
   }
 }
@@ -1487,9 +1541,9 @@ function logResponse(response: {
   log.debug(
     `< HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}`,
   );
-  response.headers.forEach((value, key) => {
+  for (const [key, value] of response.headers) {
     log.debug(`< ${key}: ${value}`);
-  });
+  }
   log.debug("<");
 }
 
@@ -1558,27 +1612,9 @@ export function resolveBinaryTtyOutput(
   allowGraphics = true,
 ): string | undefined {
   if (allowGraphics) {
-    // Cap the rendered width to the terminal's pixel budget so a wide image
-    // doesn't overflow the columns and garble the session. Falls back to the
-    // encoder's default when the terminal didn't report a cell width.
-    const maxWidth = terminalPixelWidth();
-    const contentType = headers.get("content-type");
-    if (canRenderKitty()) {
-      const kitty = imageBytesToKitty(
-        body,
-        contentType,
-        maxWidth,
-        tmuxKittyPlacement(),
-      );
-      if (kitty) {
-        return kitty;
-      }
-    }
-    if (canRenderSixel()) {
-      const sixel = imageBytesToSixel(body, contentType, maxWidth);
-      if (sixel) {
-        return sixel;
-      }
+    const image = terminalImage(body, headers.get("content-type"));
+    if (image) {
+      return image;
     }
   }
 
@@ -1633,7 +1669,7 @@ export const apiCommand = buildCommand({
       },
       {
         description: "Get a specific issue",
-        run: "api issues/123456789/",
+        run: "api organizations/my-org/issues/123456789/",
       },
       {
         description: "Create a release",
@@ -1641,11 +1677,11 @@ export const apiCommand = buildCommand({
       },
       {
         description: "Update an issue status",
-        run: "api issues/123456789/ -X PUT -F status=resolved",
+        run: "api organizations/my-org/issues/123456789/ -X PUT -F status=resolved",
       },
       {
         description: "Send an inline JSON body",
-        run: 'api issues/123456789/ -X PUT -d \'{"status":"resolved"}\'',
+        run: 'api organizations/my-org/issues/123456789/ -X PUT -d \'{"status":"resolved"}\'',
       },
       {
         description: "Set a nested field",
@@ -1653,7 +1689,7 @@ export const apiCommand = buildCommand({
       },
       {
         description: "Assign an issue",
-        run: 'api issues/123456789/ -X PUT --field assignedTo="user@example.com"',
+        run: 'api organizations/my-org/issues/123456789/ -X PUT --field assignedTo="user@example.com"',
       },
       {
         description: "Delete a project",
@@ -1665,7 +1701,7 @@ export const apiCommand = buildCommand({
       },
       {
         description: "Read the request body from a file",
-        run: "api projects/my-org/my-project/releases/ -X POST --input release.json",
+        run: "api organizations/my-org/releases/ -X POST --input release.json",
       },
       {
         description: "Show the full HTTP request and response",
@@ -1842,6 +1878,17 @@ export const apiCommand = buildCommand({
         normalizedEndpoint,
         flags.method,
       );
+      const hint = formatLegacyIssueRouteHint(
+        response.status,
+        normalizedEndpoint,
+      );
+      if (hint) {
+        log.warn(hint);
+      }
+      const forbiddenHint = rawForbiddenHint(response.status, response.headers);
+      if (forbiddenHint) {
+        log.warn(forbiddenHint);
+      }
     }
 
     let pagination: ApiPaginationMetadata = parseLinkHeader(
@@ -1865,8 +1912,10 @@ export const apiCommand = buildCommand({
         );
         response.body = envelope ? { ...envelope, data: page.data } : page.data;
         pagination = {
-          nextCursor: page.nextCursor,
-          prevCursor: pagination.prevCursor,
+          ...(page.nextCursor !== undefined && { nextCursor: page.nextCursor }),
+          ...(pagination.prevCursor !== undefined && {
+            prevCursor: pagination.prevCursor,
+          }),
         };
       } else if (navigation.position.skip > 0) {
         throw new ValidationError(

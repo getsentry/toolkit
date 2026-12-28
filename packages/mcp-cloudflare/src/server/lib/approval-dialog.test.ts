@@ -1,27 +1,39 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { signState } from "../oauth/state";
 import {
-  getRememberedSkillsForClient,
+  clientIdAlreadyApproved,
+  getRememberedAccessForClient,
   parseRedirectApproval,
   renderApprovalDialog,
-  SKILL_PREFERENCES_COOKIE_NAME,
+  ACCESS_PREFERENCES_COOKIE_NAME,
 } from "./approval-dialog";
 
-function skillInputAttributes(html: string, skillId: string): string {
+const { logError, logWarn } = vi.hoisted(() => ({
+  logError: vi.fn(),
+  logWarn: vi.fn(),
+}));
+
+vi.mock("@sentry/mcp-core/telem/logging", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/mcp-core/telem/logging")>()),
+  logError,
+  logWarn,
+}));
+
+function accessInputAttributes(html: string, accessId: string): string {
   const match = html.match(
     new RegExp(
-      `<input type="checkbox" name="skill" value="${skillId}"([^>]*)>`,
+      `<input type="checkbox" name="access" value="${accessId}"([^>]*)>`,
     ),
   );
   return match?.[1] ?? "";
 }
 
-function expectSkillChecked(html: string, skillId: string): void {
-  expect(skillInputAttributes(html, skillId)).toContain("checked");
+function expectAccessChecked(html: string, accessId: string): void {
+  expect(accessInputAttributes(html, accessId)).toContain("checked");
 }
 
-function expectSkillUnchecked(html: string, skillId: string): void {
-  expect(skillInputAttributes(html, skillId)).not.toContain("checked");
+function expectAccessUnchecked(html: string, accessId: string): void {
+  expect(accessInputAttributes(html, accessId)).not.toContain("checked");
 }
 
 function extractCookiePair(setCookie: string, cookieName: string): string {
@@ -31,6 +43,13 @@ function extractCookiePair(setCookie: string, cookieName: string): string {
   const rest = setCookie.slice(start);
   const end = rest.indexOf(";");
   return end === -1 ? rest : rest.slice(0, end);
+}
+
+/** Returns the signed state embedded in the approval form. */
+function extractSignedState(html: string): string {
+  const state = html.match(/name="state" value="([^"]+)"/)?.[1];
+  assert(state, "approval form should include a signed state");
+  return state;
 }
 
 describe("approval-dialog", () => {
@@ -71,7 +90,7 @@ describe("approval-dialog", () => {
       expect(html).not.toContain("history.back");
     });
 
-    it("selects all approvable skills when no remembered defaults are provided", async () => {
+    it("selects all approvable access when no remembered defaults are provided", async () => {
       const response = await renderApprovalDialog(
         new Request("https://example.com/oauth/authorize"),
         {
@@ -83,13 +102,13 @@ describe("approval-dialog", () => {
       );
       const html = await response.text();
 
-      expectSkillChecked(html, "inspect");
-      expectSkillChecked(html, "seer");
-      expectSkillChecked(html, "triage");
-      expectSkillChecked(html, "project-management");
+      expectAccessChecked(html, "inspect");
+      expectAccessChecked(html, "seer");
+      expectAccessChecked(html, "triage");
+      expectAccessChecked(html, "project-management");
     });
 
-    it("uses remembered skill defaults when provided", async () => {
+    it("does not show per-access tool counts", async () => {
       const response = await renderApprovalDialog(
         new Request("https://example.com/oauth/authorize"),
         {
@@ -97,18 +116,14 @@ describe("approval-dialog", () => {
           server: { name: "Test Server" },
           state: { oauthReqInfo: { clientId: "test-client" } },
           cookieSecret: TEST_SECRET,
-          defaultSkills: ["triage", "project-management"],
         },
       );
       const html = await response.text();
 
-      expectSkillUnchecked(html, "inspect");
-      expectSkillUnchecked(html, "seer");
-      expectSkillChecked(html, "triage");
-      expectSkillChecked(html, "project-management");
+      expect(html).not.toMatch(/\d+ tools?\b/);
     });
 
-    it("ignores unknown and deprecated remembered skill defaults", async () => {
+    it("uses remembered access defaults when provided", async () => {
       const response = await renderApprovalDialog(
         new Request("https://example.com/oauth/authorize"),
         {
@@ -116,17 +131,36 @@ describe("approval-dialog", () => {
           server: { name: "Test Server" },
           state: { oauthReqInfo: { clientId: "test-client" } },
           cookieSecret: TEST_SECRET,
-          defaultSkills: ["docs", "unknown", "triage"],
+          defaultAccess: ["triage", "project-management"],
         },
       );
       const html = await response.text();
 
-      expectSkillChecked(html, "triage");
+      expectAccessUnchecked(html, "inspect");
+      expectAccessUnchecked(html, "seer");
+      expectAccessChecked(html, "triage");
+      expectAccessChecked(html, "project-management");
+    });
+
+    it("ignores unknown and deprecated remembered access defaults", async () => {
+      const response = await renderApprovalDialog(
+        new Request("https://example.com/oauth/authorize"),
+        {
+          client: mockClient,
+          server: { name: "Test Server" },
+          state: { oauthReqInfo: { clientId: "test-client" } },
+          cookieSecret: TEST_SECRET,
+          defaultAccess: ["docs", "unknown", "triage"],
+        },
+      );
+      const html = await response.text();
+
+      expectAccessChecked(html, "triage");
       expect(html).not.toContain('value="docs"');
       expect(html).not.toContain('value="unknown"');
     });
 
-    it("does not render deprecated skill checkboxes", async () => {
+    it("does not render deprecated access checkboxes", async () => {
       const response = await renderApprovalDialog(
         new Request("https://example.com/oauth/authorize"),
         {
@@ -183,12 +217,8 @@ describe("approval-dialog", () => {
 
       const html = await response.text();
 
-      expect(html).toContain("Session scope");
-      expect(html).toContain("This session will be limited to the");
-      expect(html).toContain(">sentry</strong> organization");
-      expect(html).toContain(
-        "The permissions below apply only within this scope.",
-      );
+      expect(html).toContain('aria-label="Session scope"');
+      expect(html).toContain("Scoped to <strong>sentry</strong></p>");
     });
 
     it("should render project scope summary when provided", async () => {
@@ -208,8 +238,27 @@ describe("approval-dialog", () => {
 
       const html = await response.text();
 
-      expect(html).toContain(">javascript</strong> project");
-      expect(html).toContain(">sentry</strong> organization");
+      expect(html).toContain(
+        "Scoped to <strong>sentry</strong> / <strong>javascript</strong>",
+      );
+    });
+  });
+
+  describe("clientIdAlreadyApproved", () => {
+    it("treats an approval cookie with an empty signature as unsigned, without reporting an error", async () => {
+      const payload = btoa(JSON.stringify(["test-client"]));
+      const request = new Request("https://example.com/oauth/authorize", {
+        headers: { Cookie: `mcp-approved-clients=.${payload}` },
+      });
+
+      await expect(
+        clientIdAlreadyApproved(request, "test-client", TEST_SECRET),
+      ).resolves.toBe(false);
+      expect(logWarn).toHaveBeenCalledWith(
+        "Signed cookie signature verification failed",
+        expect.anything(),
+      );
+      expect(logError).not.toHaveBeenCalled();
     });
   });
 
@@ -235,12 +284,11 @@ describe("approval-dialog", () => {
       const html = await response.text();
 
       // Extract the signed state from the HTML form
-      const stateMatch = html.match(/name="state" value="([^"]+)"/);
-      expect(stateMatch).toBeTruthy();
-      const signedState = stateMatch![1];
+      const signedState = extractSignedState(html);
 
       // Step 2: Tamper with the state (try to change clientId)
       const [sig, b64] = signedState.split(".");
+      assert(sig && b64, "signed state should be <signature>.<payload>");
       const payload = JSON.parse(atob(b64));
 
       // Modify the clientId to a malicious one
@@ -252,7 +300,7 @@ describe("approval-dialog", () => {
       // Step 3: Try to submit the tampered form
       const formData = new FormData();
       formData.append("state", tamperedState);
-      formData.append("skill", "inspect");
+      formData.append("access", "inspect");
 
       const tamperedRequest = new Request(
         "https://example.com/oauth/authorize",
@@ -288,7 +336,7 @@ describe("approval-dialog", () => {
       // Try to submit with expired state
       const formData = new FormData();
       formData.append("state", expiredState);
-      formData.append("skill", "inspect");
+      formData.append("access", "inspect");
 
       const request = new Request("https://example.com/oauth/authorize", {
         method: "POST",
@@ -300,7 +348,7 @@ describe("approval-dialog", () => {
       );
     });
 
-    it("should accept valid signed state and ignore deprecated skill submissions", async () => {
+    it("should accept valid signed state and ignore deprecated access submissions", async () => {
       const oauthReqInfo = {
         clientId: "test-client",
         redirectUri: "https://example.com/callback",
@@ -319,14 +367,13 @@ describe("approval-dialog", () => {
       );
 
       const html = await response.text();
-      const stateMatch = html.match(/name="state" value="([^"]+)"/);
-      const encodedState = stateMatch![1];
+      const encodedState = extractSignedState(html);
 
       // Step 2: Submit valid form
       const formData = new FormData();
       formData.append("state", encodedState);
-      formData.append("skill", "inspect");
-      formData.append("skill", "docs");
+      formData.append("access", "inspect");
+      formData.append("access", "docs");
 
       const request = new Request("https://example.com/oauth/authorize", {
         method: "POST",
@@ -341,10 +388,10 @@ describe("approval-dialog", () => {
 
       expect(result.state).toBeDefined();
       expect(result.state.oauthReqInfo).toEqual(oauthReqInfo);
-      expect(result.skills).toEqual(["inspect"]);
+      expect(result.access).toEqual(["inspect"]);
     });
 
-    it("should write approval and skill preference cookies", async () => {
+    it("should write approval and access preference cookies", async () => {
       const oauthReqInfo = {
         clientId: "test-client",
         redirectUri: "https://example.com/callback",
@@ -360,13 +407,12 @@ describe("approval-dialog", () => {
         },
       );
       const html = await response.text();
-      const stateMatch = html.match(/name="state" value="([^"]+)"/);
-      const encodedState = stateMatch![1];
+      const encodedState = extractSignedState(html);
 
       const formData = new FormData();
       formData.append("state", encodedState);
-      formData.append("skill", "triage");
-      formData.append("skill", "project-management");
+      formData.append("access", "triage");
+      formData.append("access", "project-management");
 
       const result = await parseRedirectApproval(
         new Request("https://example.com/oauth/authorize", {
@@ -378,13 +424,13 @@ describe("approval-dialog", () => {
 
       const setCookie = result.headers.get("Set-Cookie") ?? "";
       expect(setCookie).toContain("mcp-approved-clients=");
-      expect(setCookie).toContain(`${SKILL_PREFERENCES_COOKIE_NAME}=`);
+      expect(setCookie).toContain(`${ACCESS_PREFERENCES_COOKIE_NAME}=`);
 
       const preferenceCookie = extractCookiePair(
         setCookie,
-        SKILL_PREFERENCES_COOKIE_NAME,
+        ACCESS_PREFERENCES_COOKIE_NAME,
       );
-      const remembered = await getRememberedSkillsForClient(
+      const remembered = await getRememberedAccessForClient(
         preferenceCookie,
         "test-client",
         TEST_SECRET,
@@ -392,7 +438,7 @@ describe("approval-dialog", () => {
       expect(remembered).toEqual(["triage", "project-management"]);
     });
 
-    it("should keep only the ten newest skill preference clients", async () => {
+    it("should keep only the ten newest access preference clients", async () => {
       let preferenceCookie = "";
 
       for (let index = 0; index < 12; index++) {
@@ -401,6 +447,7 @@ describe("approval-dialog", () => {
           redirectUri: "https://example.com/callback",
           scope: ["read"],
         };
+        // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
         const encodedState = await signState(
           {
             req: { oauthReqInfo },
@@ -411,8 +458,9 @@ describe("approval-dialog", () => {
         );
         const formData = new FormData();
         formData.append("state", encodedState);
-        formData.append("skill", "triage");
+        formData.append("access", "triage");
 
+        // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
         const result = await parseRedirectApproval(
           new Request("https://example.com/oauth/authorize", {
             method: "POST",
@@ -423,33 +471,33 @@ describe("approval-dialog", () => {
         );
         preferenceCookie = extractCookiePair(
           result.headers.get("Set-Cookie") ?? "",
-          SKILL_PREFERENCES_COOKIE_NAME,
+          ACCESS_PREFERENCES_COOKIE_NAME,
         );
       }
 
       expect(
-        await getRememberedSkillsForClient(
+        await getRememberedAccessForClient(
           preferenceCookie,
           "client-0",
           TEST_SECRET,
         ),
       ).toBeUndefined();
       expect(
-        await getRememberedSkillsForClient(
+        await getRememberedAccessForClient(
           preferenceCookie,
           "client-1",
           TEST_SECRET,
         ),
       ).toBeUndefined();
       expect(
-        await getRememberedSkillsForClient(
+        await getRememberedAccessForClient(
           preferenceCookie,
           "client-2",
           TEST_SECRET,
         ),
       ).toEqual(["triage"]);
       expect(
-        await getRememberedSkillsForClient(
+        await getRememberedAccessForClient(
           preferenceCookie,
           "client-11",
           TEST_SECRET,
@@ -457,7 +505,7 @@ describe("approval-dialog", () => {
       ).toEqual(["triage"]);
     });
 
-    it("should refresh an existing skill preference client as newest", async () => {
+    it("should refresh an existing access preference client as newest", async () => {
       let preferenceCookie = "";
 
       for (const clientId of [
@@ -474,6 +522,7 @@ describe("approval-dialog", () => {
         "client-0",
         "client-10",
       ]) {
+        // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
         const encodedState = await signState(
           {
             req: {
@@ -490,8 +539,9 @@ describe("approval-dialog", () => {
         );
         const formData = new FormData();
         formData.append("state", encodedState);
-        formData.append("skill", "triage");
+        formData.append("access", "triage");
 
+        // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
         const result = await parseRedirectApproval(
           new Request("https://example.com/oauth/authorize", {
             method: "POST",
@@ -502,19 +552,19 @@ describe("approval-dialog", () => {
         );
         preferenceCookie = extractCookiePair(
           result.headers.get("Set-Cookie") ?? "",
-          SKILL_PREFERENCES_COOKIE_NAME,
+          ACCESS_PREFERENCES_COOKIE_NAME,
         );
       }
 
       expect(
-        await getRememberedSkillsForClient(
+        await getRememberedAccessForClient(
           preferenceCookie,
           "client-0",
           TEST_SECRET,
         ),
       ).toEqual(["triage"]);
       expect(
-        await getRememberedSkillsForClient(
+        await getRememberedAccessForClient(
           preferenceCookie,
           "client-1",
           TEST_SECRET,
@@ -541,13 +591,12 @@ describe("approval-dialog", () => {
       );
 
       const html = await response.text();
-      const stateMatch = html.match(/name="state" value="([^"]+)"/);
-      const signedState = stateMatch![1];
+      const signedState = extractSignedState(html);
 
       // Try to verify with different secret
       const formData = new FormData();
       formData.append("state", signedState);
-      formData.append("skill", "inspect");
+      formData.append("access", "inspect");
 
       const request = new Request("https://example.com/oauth/authorize", {
         method: "POST",
@@ -556,6 +605,31 @@ describe("approval-dialog", () => {
 
       await expect(parseRedirectApproval(request, "secret-2")).rejects.toThrow(
         /invalid signature/i,
+      );
+    });
+
+    it("rejects signed state whose request has no redirect URI", async () => {
+      const now = Date.now();
+      const signedState = await signState(
+        {
+          req: { oauthReqInfo: { clientId: "test-client", scope: ["read"] } },
+          iat: now,
+          exp: now + 10 * 60 * 1000,
+        },
+        TEST_SECRET,
+      );
+
+      const formData = new FormData();
+      formData.append("state", signedState);
+      formData.append("access", "inspect");
+
+      const request = new Request("https://example.com/oauth/authorize", {
+        method: "POST",
+        body: formData,
+      });
+
+      await expect(parseRedirectApproval(request, TEST_SECRET)).rejects.toThrow(
+        /could not extract clientId/i,
       );
     });
   });

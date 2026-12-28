@@ -11,8 +11,11 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   getCliEnvironment,
   getConfiguredSentryUrl,
+  getUserAgent,
   normalizeUrl,
+  sanitizePipeline,
 } from "../../src/lib/constants.js";
+import { withEnv } from "../../src/lib/env.js";
 
 describe("normalizeUrl", () => {
   test("returns undefined for undefined", () => {
@@ -110,55 +113,104 @@ describe("getConfiguredSentryUrl", () => {
   let originalUrl: string | undefined;
 
   beforeEach(() => {
-    originalHost = process.env.SENTRY_HOST;
-    originalUrl = process.env.SENTRY_URL;
+    originalHost = process.env["SENTRY_HOST"];
+    originalUrl = process.env["SENTRY_URL"];
   });
 
   afterEach(() => {
     // Restore original values (set or delete)
     if (originalHost !== undefined) {
-      process.env.SENTRY_HOST = originalHost;
+      process.env["SENTRY_HOST"] = originalHost;
     } else {
-      delete process.env.SENTRY_HOST;
+      delete process.env["SENTRY_HOST"];
     }
     if (originalUrl !== undefined) {
-      process.env.SENTRY_URL = originalUrl;
+      process.env["SENTRY_URL"] = originalUrl;
     } else {
-      delete process.env.SENTRY_URL;
+      delete process.env["SENTRY_URL"];
     }
   });
 
   test("returns undefined when no env vars set", () => {
-    delete process.env.SENTRY_HOST;
-    delete process.env.SENTRY_URL;
+    delete process.env["SENTRY_HOST"];
+    delete process.env["SENTRY_URL"];
     expect(getConfiguredSentryUrl()).toBeUndefined();
   });
 
   test("normalizes bare SENTRY_HOST", () => {
-    process.env.SENTRY_HOST = "sentry.example.com";
-    delete process.env.SENTRY_URL;
+    process.env["SENTRY_HOST"] = "sentry.example.com";
+    delete process.env["SENTRY_URL"];
     expect(getConfiguredSentryUrl()).toBe("https://sentry.example.com");
   });
 
   test("normalizes bare SENTRY_URL", () => {
-    delete process.env.SENTRY_HOST;
-    process.env.SENTRY_URL = "sentry.example.com";
+    delete process.env["SENTRY_HOST"];
+    process.env["SENTRY_URL"] = "sentry.example.com";
     expect(getConfiguredSentryUrl()).toBe("https://sentry.example.com");
   });
 
   test("SENTRY_HOST takes precedence over SENTRY_URL", () => {
-    process.env.SENTRY_HOST = "host.example.com";
-    process.env.SENTRY_URL = "url.example.com";
+    process.env["SENTRY_HOST"] = "host.example.com";
+    process.env["SENTRY_URL"] = "url.example.com";
     expect(getConfiguredSentryUrl()).toBe("https://host.example.com");
   });
 
   test("preserves protocol when already present", () => {
-    process.env.SENTRY_HOST = "https://sentry.example.com";
+    process.env["SENTRY_HOST"] = "https://sentry.example.com";
     expect(getConfiguredSentryUrl()).toBe("https://sentry.example.com");
   });
 
   test("preserves http:// for local development", () => {
-    process.env.SENTRY_HOST = "http://localhost:8000";
+    process.env["SENTRY_HOST"] = "http://localhost:8000";
     expect(getConfiguredSentryUrl()).toBe("http://localhost:8000");
+  });
+});
+
+describe("sanitizePipeline", () => {
+  test("returns undefined when unset or empty", () => {
+    expect(sanitizePipeline(undefined)).toBeUndefined();
+    expect(sanitizePipeline("")).toBeUndefined();
+    expect(sanitizePipeline(" \t ")).toBeUndefined();
+  });
+
+  test("keeps a plain name/version token", () => {
+    expect(sanitizePipeline("github-action-release/3.9.2")).toBe(
+      "github-action-release/3.9.2",
+    );
+    expect(sanitizePipeline("@sentry/webpack-plugin/3.0.0+build.1")).toBe(
+      "@sentry/webpack-plugin/3.0.0+build.1",
+    );
+  });
+
+  test("replaces CR, LF, and other disallowed characters", () => {
+    expect(sanitizePipeline("plugin/1.0\r\nX-Injected: yes")).toBe(
+      "plugin/1.0 X-Injected yes",
+    );
+    expect(sanitizePipeline('plugin/1.0\u0000\u{1F680}"')).toBe("plugin/1.0");
+  });
+
+  test("returns undefined when only disallowed characters are left", () => {
+    expect(sanitizePipeline("\r\n\u0000")).toBeUndefined();
+  });
+
+  test("caps the length at 128 characters", () => {
+    const cleaned = sanitizePipeline(`  ${"a".repeat(200)}`);
+    expect(cleaned).toBe("a".repeat(128));
+  });
+});
+
+describe("getUserAgent", () => {
+  test("has no pipeline suffix when SENTRY_PIPELINE is unset", () => {
+    const userAgent = withEnv({}, () => getUserAgent());
+    expect(userAgent).toMatch(/^sentry-cli\/\S+ \(\S+\) (node|bun)\/\S+$/);
+  });
+
+  test("appends the sanitized SENTRY_PIPELINE after the CLI prefix", () => {
+    const userAgent = withEnv(
+      { SENTRY_PIPELINE: "github-action-release/3.9.2\r\n" },
+      () => getUserAgent(),
+    );
+    expect(userAgent).toMatch(/^sentry-cli\//);
+    expect(userAgent.endsWith(" github-action-release/3.9.2")).toBe(true);
   });
 });

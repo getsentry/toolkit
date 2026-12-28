@@ -1,0 +1,458 @@
+{
+  "source": "getsentry/relay@ddfba7e8bb1bda5ff9e410c062443227e426bc26:relay-otel/src/logs.rs",
+  "cases": [
+    {
+      "name": "parse_otel_log",
+      "input": {
+        "timeUnixNano": "1544712660300000000",
+        "observedTimeUnixNano": "1544712660300000000",
+        "severityNumber": 10,
+        "severityText": "Information",
+        "traceId": "5B8EFFF798038103D269B633813FC60C",
+        "spanId": "EEE19B7EC3C1B174",
+        "body": {
+          "stringValue": "Example log record"
+        },
+        "attributes": [
+          {
+            "key": "string.attribute",
+            "value": {
+              "stringValue": "some string"
+            }
+          },
+          {
+            "key": "boolean.attribute",
+            "value": {
+              "boolValue": true
+            }
+          },
+          {
+            "key": "int.attribute",
+            "value": {
+              "intValue": "10"
+            }
+          },
+          {
+            "key": "double.attribute",
+            "value": {
+              "doubleValue": 637.704
+            }
+          },
+          {
+            "key": "array.attribute",
+            "value": {
+              "arrayValue": {
+                "values": [
+                  {
+                    "stringValue": "many"
+                  },
+                  {
+                    "stringValue": "values"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "key": "map.attribute",
+            "value": {
+              "kvlistValue": {
+                "values": [
+                  {
+                    "key": "some.map.key",
+                    "value": {
+                      "stringValue": "some value"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "timestamp": 1544712660.3,
+        "trace_id": "5b8efff798038103d269b633813fc60c",
+        "span_id": "eee19b7ec3c1b174",
+        "level": "info",
+        "body": "Example log record",
+        "attributes": {
+          "array.attribute": {
+            "type": "array",
+            "value": ["many", "values"]
+          },
+          "boolean.attribute": {
+            "type": "boolean",
+            "value": true
+          },
+          "double.attribute": {
+            "type": "double",
+            "value": 637.704
+          },
+          "instrumentation.name": {
+            "type": "string",
+            "value": "Eins Name"
+          },
+          "instrumentation.version": {
+            "type": "string",
+            "value": "123.42"
+          },
+          "int.attribute": {
+            "type": "integer",
+            "value": 10
+          },
+          "map.attribute": {
+            "type": "string",
+            "value": "{\"some.map.key\":\"some value\"}"
+          },
+          "resource.service.name": {
+            "type": "string",
+            "value": "test-service"
+          },
+          "resource.telemetry.sdk.language": {
+            "type": "string",
+            "value": "nodejs"
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.logs"
+          },
+          "sentry.platform": {
+            "type": "string",
+            "value": "node"
+          },
+          "string.attribute": {
+            "type": "string",
+            "value": "some string"
+          }
+        }
+      },
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "test-service"
+            }
+          },
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "nodejs"
+            }
+          }
+        ]
+      },
+      "scope": {
+        "name": "Eins Name",
+        "version": "123.42"
+      }
+    },
+    {
+      "name": "parse_otel_log_with_db_attributes",
+      "input": {
+        "timeUnixNano": "1544712660300000000",
+        "observedTimeUnixNano": "1544712660300000000",
+        "severityNumber": 10,
+        "severityText": "Information",
+        "traceId": "5B8EFFF798038103D269B633813FC60C",
+        "spanId": "EEE19B7EC3C1B174",
+        "body": {
+          "stringValue": "Database query executed"
+        },
+        "attributes": [
+          {
+            "key": "db.name",
+            "value": {
+              "stringValue": "database"
+            }
+          },
+          {
+            "key": "db.type",
+            "value": {
+              "stringValue": "sql"
+            }
+          },
+          {
+            "key": "db.statement",
+            "value": {
+              "stringValue": "SELECT \"table\".\"col\" FROM \"table\" WHERE \"table\".\"col\" = %s"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "timestamp": 1544712660.3,
+        "trace_id": "5b8efff798038103d269b633813fc60c",
+        "span_id": "eee19b7ec3c1b174",
+        "level": "info",
+        "body": "Database query executed",
+        "attributes": {
+          "db.name": {
+            "type": "string",
+            "value": "database"
+          },
+          "db.statement": {
+            "type": "string",
+            "value": "SELECT \"table\".\"col\" FROM \"table\" WHERE \"table\".\"col\" = %s"
+          },
+          "db.type": {
+            "type": "string",
+            "value": "sql"
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.logs"
+          }
+        }
+      }
+    },
+    {
+      "name": "parse_otel_log_without_span_and_trace_ids",
+      "input": {
+        "timeUnixNano": "1544712660300000000",
+        "observedTimeUnixNano": "1544712660300000000",
+        "severityNumber": 10,
+        "severityText": "Information",
+        "body": {
+          "stringValue": "Log without trace context"
+        },
+        "attributes": [
+          {
+            "key": "test.attribute",
+            "value": {
+              "stringValue": "test value"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "timestamp": 1544712660.3,
+        "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "level": "info",
+        "body": "Log without trace context",
+        "attributes": {
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.logs"
+          },
+          "test.attribute": {
+            "type": "string",
+            "value": "test value"
+          }
+        },
+        "_meta": {
+          "trace_id": {
+            "": {
+              "rem": [["trace_id.missing", "s"]]
+            }
+          }
+        }
+      },
+      "redacted": [".trace_id"]
+    },
+    {
+      "name": "parse_otel_log_with_empty_trace_ids",
+      "input": {
+        "timeUnixNano": "1544712660300000000",
+        "observedTimeUnixNano": "1544712660300000000",
+        "severityNumber": 17,
+        "severityText": "Error",
+        "traceId": "",
+        "spanId": "",
+        "body": {
+          "stringValue": "Error log with empty trace IDs"
+        },
+        "attributes": [
+          {
+            "key": "error.type",
+            "value": {
+              "stringValue": "ValidationError"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "timestamp": 1544712660.3,
+        "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "level": "error",
+        "body": "Error log with empty trace IDs",
+        "attributes": {
+          "error.type": {
+            "type": "string",
+            "value": "ValidationError"
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.logs"
+          }
+        },
+        "_meta": {
+          "trace_id": {
+            "": {
+              "rem": [["trace_id.missing", "s"]]
+            }
+          }
+        }
+      },
+      "redacted": [".trace_id"]
+    },
+    {
+      "name": "parse_otel_log_with_invalid_trace_and_span_ids",
+      "input": {
+        "timeUnixNano": "1544712660300000000",
+        "observedTimeUnixNano": "1544712660300000000",
+        "severityNumber": 13,
+        "severityText": "Warning",
+        "traceId": "abc123",
+        "spanId": "def456",
+        "body": {
+          "stringValue": "Warning log with invalid trace IDs"
+        },
+        "attributes": [
+          {
+            "key": "warning.code",
+            "value": {
+              "intValue": "42"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "timestamp": 1544712660.3,
+        "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "span_id": null,
+        "level": "warn",
+        "body": "Warning log with invalid trace IDs",
+        "attributes": {
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.logs"
+          },
+          "warning.code": {
+            "type": "integer",
+            "value": 42
+          }
+        },
+        "_meta": {
+          "span_id": {
+            "": {
+              "err": [
+                [
+                  "invalid_data",
+                  {
+                    "reason": "not a valid span id"
+                  }
+                ]
+              ]
+            }
+          },
+          "trace_id": {
+            "": {
+              "rem": [["trace_id.invalid", "s"]]
+            }
+          }
+        }
+      },
+      "redacted": [".trace_id"]
+    },
+    {
+      "name": "parse_otel_log_with_event_name",
+      "input": {
+        "eventName": "user.login",
+        "timeUnixNano": "1704103200000000000",
+        "severityText": "INFO",
+        "body": {
+          "stringValue": "User login successful"
+        },
+        "attributes": [
+          {
+            "key": "user.id",
+            "value": {
+              "stringValue": "12345"
+            }
+          },
+          {
+            "key": "login.method",
+            "value": {
+              "stringValue": "oauth"
+            }
+          }
+        ],
+        "traceId": "abcdef1234567890abcdef1234567890",
+        "spanId": "7890123456789012"
+      },
+      "expected": {
+        "timestamp": 1704103200,
+        "trace_id": "abcdef1234567890abcdef1234567890",
+        "span_id": "7890123456789012",
+        "level": "info",
+        "body": "User login successful",
+        "attributes": {
+          "event.name": {
+            "type": "string",
+            "value": "user.login"
+          },
+          "login.method": {
+            "type": "string",
+            "value": "oauth"
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.logs"
+          },
+          "user.id": {
+            "type": "string",
+            "value": "12345"
+          }
+        }
+      }
+    },
+    {
+      "name": "parse_otel_log_without_body",
+      "input": {
+        "timeUnixNano": "1544712660300000000",
+        "traceId": "5B8EFFF798038103D269B633813FC60C",
+        "eventName": "browser.page_view"
+      },
+      "expected": {
+        "timestamp": 1544712660.3,
+        "trace_id": "5b8efff798038103d269b633813fc60c",
+        "level": "info",
+        "body": "",
+        "attributes": {
+          "event.name": {
+            "type": "string",
+            "value": "browser.page_view"
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.logs"
+          }
+        }
+      }
+    },
+    {
+      "name": "parse_otel_only_observed_timestamp",
+      "input": {
+        "observedTimeUnixNano": "1544712660300000000",
+        "traceId": "5B8EFFF798038103D269B633813FC60C",
+        "body": {
+          "stringValue": "Example log record"
+        }
+      },
+      "expected": {
+        "timestamp": 1544712660.3,
+        "trace_id": "5b8efff798038103d269b633813fc60c",
+        "level": "info",
+        "body": "Example log record",
+        "attributes": {
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.logs"
+          }
+        }
+      }
+    }
+  ]
+}

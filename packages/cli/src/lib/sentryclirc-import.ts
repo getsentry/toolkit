@@ -31,6 +31,8 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isSaaSTrustOrigin } from "@sentry/toolkit-core/sentry-origin";
+import type { InferOutput } from "valibot";
+import type { CliImportOutputSchema } from "../output-schemas/cli.js";
 import { sentry } from "./app-identity.js";
 import { DEFAULT_SENTRY_URL, normalizeUrl } from "./constants.js";
 import {
@@ -101,7 +103,7 @@ export type ImportPlan = {
   /** Provenance: which file path contributed each effective field */
   effectiveSources: {
     token?: string;
-    url?: string;
+    url?: string | undefined;
     org?: string;
     project?: string;
   };
@@ -121,18 +123,7 @@ export type ImportPlan = {
 };
 
 /** Result after executing an import */
-export type ImportResult = {
-  /** Whether the import was executed successfully */
-  imported: boolean;
-  /** Which fields were stored */
-  stored: { token: boolean; url: boolean; org: boolean; project: boolean };
-  /** Whether the token was validated against the API (undefined if skipped) */
-  tokenValid?: boolean;
-  /** User identity from token validation */
-  user?: { name?: string; email?: string; username?: string };
-  /** Warnings emitted during import */
-  warnings: string[];
-};
+export type ImportResult = InferOutput<typeof CliImportOutputSchema>;
 
 // ---------------------------------------------------------------------------
 // Metadata keys
@@ -197,19 +188,19 @@ function extractFields(iniData: ReturnType<typeof parseIni>): {
     org?: string;
     project?: string;
   } = {};
-  const token = iniData.auth?.token?.trim();
+  const token = iniData["auth"]?.["token"]?.trim();
   if (token) {
     result.token = token;
   }
-  const url = iniData.defaults?.url?.trim();
+  const url = iniData["defaults"]?.["url"]?.trim();
   if (url) {
     result.url = url;
   }
-  const org = iniData.defaults?.org?.trim();
+  const org = iniData["defaults"]?.["org"]?.trim();
   if (org) {
     result.org = org;
   }
-  const project = iniData.defaults?.project?.trim();
+  const project = iniData["defaults"]?.["project"]?.trim();
   if (project) {
     result.project = project;
   }
@@ -265,15 +256,13 @@ export async function discoverRcFiles(
   }
 
   // Check global fallback paths (config-dir first, then homedir)
-  for (const globalPath of globalPathSet) {
-    if (seen.has(globalPath)) {
-      continue;
-    }
-    seen.add(globalPath);
-    const file = await readRcFile(
-      globalPath,
-      classifyRcFileLocation(globalPath),
-    );
+  const globalFiles = await Promise.all(
+    // The walk above skips these paths, so none of them is in `seen`.
+    [...globalPathSet].map((globalPath) =>
+      readRcFile(globalPath, classifyRcFileLocation(globalPath)),
+    ),
+  );
+  for (const file of globalFiles) {
     if (file) {
       files.push(file);
     }
@@ -517,7 +506,7 @@ async function validateAndFetchUser(
   previousAccountId: string | undefined,
 ): Promise<boolean> {
   try {
-    const { checkTokenAccess } = await import("./api-client.js");
+    const { checkTokenAccess } = await import("./api/organizations.js");
     await checkTokenAccess();
     result.tokenValid = true;
   } catch (error) {
@@ -543,7 +532,7 @@ async function validateAndFetchUser(
 
   // Fetch and cache user info (best-effort)
   try {
-    const { getCurrentUser } = await import("./api-client.js");
+    const { getCurrentUser } = await import("./api/users.js");
     const user = await getCurrentUser();
     try {
       setUserInfo({
@@ -696,7 +685,7 @@ export async function executeImport(
 /** Parse a stored import record from JSON. Returns null on parse failure. */
 function parseImportRecord(raw: string): ImportRecord | null {
   try {
-    const parsed = JSON.parse(raw) as ImportRecord;
+    const parsed = JSON.parse(raw) as ImportRecord | null;
     if (!Array.isArray(parsed?.sources)) {
       log.debug("Import record has invalid sources field");
       return null;
@@ -775,12 +764,12 @@ function clearImportRecord(): void {
 
 /** Verify all source files in a record still match their stored hashes */
 async function verifyRecordHashes(record: ImportRecord): Promise<boolean> {
-  for (const source of record.sources) {
-    if (!(await verifyFileHash(source.path, source.contentHash))) {
-      return false;
-    }
-  }
-  return true;
+  const matches = await Promise.all(
+    record.sources.map((source) =>
+      verifyFileHash(source.path, source.contentHash),
+    ),
+  );
+  return matches.every(Boolean);
 }
 
 /**

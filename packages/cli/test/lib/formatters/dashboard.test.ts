@@ -37,6 +37,7 @@ import type {
   TimeseriesResult,
   UnsupportedResult,
 } from "../../../src/types/dashboard.js";
+import { at } from "../../helpers.js";
 
 // ---------------------------------------------------------------------------
 // Constants (must match source)
@@ -73,30 +74,30 @@ function usePlainMode() {
   let savedPlain: string | undefined;
 
   beforeEach(() => {
-    savedNoColor = process.env.NO_COLOR;
-    savedForceColor = process.env.FORCE_COLOR;
-    savedPlain = process.env.SENTRY_PLAIN_OUTPUT;
+    savedNoColor = process.env["NO_COLOR"];
+    savedForceColor = process.env["FORCE_COLOR"];
+    savedPlain = process.env["SENTRY_PLAIN_OUTPUT"];
 
-    process.env.NO_COLOR = "1";
-    delete process.env.FORCE_COLOR;
-    delete process.env.SENTRY_PLAIN_OUTPUT;
+    process.env["NO_COLOR"] = "1";
+    delete process.env["FORCE_COLOR"];
+    delete process.env["SENTRY_PLAIN_OUTPUT"];
   });
 
   afterEach(() => {
     if (savedNoColor === undefined) {
-      delete process.env.NO_COLOR;
+      delete process.env["NO_COLOR"];
     } else {
-      process.env.NO_COLOR = savedNoColor;
+      process.env["NO_COLOR"] = savedNoColor;
     }
     if (savedForceColor === undefined) {
-      delete process.env.FORCE_COLOR;
+      delete process.env["FORCE_COLOR"];
     } else {
-      process.env.FORCE_COLOR = savedForceColor;
+      process.env["FORCE_COLOR"] = savedForceColor;
     }
     if (savedPlain === undefined) {
-      delete process.env.SENTRY_PLAIN_OUTPUT;
+      delete process.env["SENTRY_PLAIN_OUTPUT"];
     } else {
-      process.env.SENTRY_PLAIN_OUTPUT = savedPlain;
+      process.env["SENTRY_PLAIN_OUTPUT"] = savedPlain;
     }
   });
 }
@@ -114,26 +115,26 @@ function useRenderedMode() {
   let savedChalkLevel: typeof chalk.level;
 
   beforeEach(() => {
-    savedPlain = process.env.SENTRY_PLAIN_OUTPUT;
-    savedNoColor = process.env.NO_COLOR;
+    savedPlain = process.env["SENTRY_PLAIN_OUTPUT"];
+    savedNoColor = process.env["NO_COLOR"];
     savedChalkLevel = chalk.level;
 
-    process.env.SENTRY_PLAIN_OUTPUT = "0";
-    delete process.env.NO_COLOR;
+    process.env["SENTRY_PLAIN_OUTPUT"] = "0";
+    delete process.env["NO_COLOR"];
     chalk.level = 3;
   });
 
   afterEach(() => {
     chalk.level = savedChalkLevel;
     if (savedPlain === undefined) {
-      delete process.env.SENTRY_PLAIN_OUTPUT;
+      delete process.env["SENTRY_PLAIN_OUTPUT"];
     } else {
-      process.env.SENTRY_PLAIN_OUTPUT = savedPlain;
+      process.env["SENTRY_PLAIN_OUTPUT"] = savedPlain;
     }
     if (savedNoColor === undefined) {
-      delete process.env.NO_COLOR;
+      delete process.env["NO_COLOR"];
     } else {
-      process.env.NO_COLOR = savedNoColor;
+      process.env["NO_COLOR"] = savedNoColor;
     }
   });
 }
@@ -294,6 +295,34 @@ describe("formatDashboardWithData", () => {
       expect(lines[1]).not.toContain("Env:");
     });
 
+    test("renders the saved filters on one line", () => {
+      const data = makeDashboardData({
+        filters: {
+          releases: ["web@1.0"],
+          releaseIds: [],
+          globalFilters: [
+            {
+              dataset: "spans",
+              tagKey: "browser.name",
+              value: "browser.name:[Chrome]",
+            },
+            { dataset: "logs", tagKey: "severity", value: null },
+          ],
+        },
+      });
+      const lines = formatDashboardWithData(data).split("\n");
+      expect(lines[2]).toBe(
+        'Filters: release:"web@1.0", browser.name:[Chrome] (spans)',
+      );
+    });
+
+    test("omits the filters line when no filter is saved", () => {
+      const data = makeDashboardData({
+        filters: { releases: [], releaseIds: [], globalFilters: [] },
+      });
+      expect(formatDashboardWithData(data)).not.toContain("Filters:");
+    });
+
     test("renders URL on third line", () => {
       const url = "https://sentry.io/organizations/my-org/dashboard/42/";
       const data = makeDashboardData({ url });
@@ -329,14 +358,14 @@ describe("formatDashboardWithData", () => {
       const output = formatDashboardWithData(data);
       const lines = output.split("\n");
       // First line contains title and period
-      const firstLine = stripAnsi(lines[0]);
+      const firstLine = stripAnsi(at(lines, 0));
       expect(firstLine).toContain("24h");
     });
 
     test("renders environment with green color", () => {
       const data = makeDashboardData({ environment: ["production"] });
       const output = formatDashboardWithData(data);
-      const firstLine = stripAnsi(output.split("\n")[0]);
+      const firstLine = stripAnsi(at(output.split("\n"), 0));
       expect(firstLine).toContain("production");
     });
 
@@ -345,9 +374,9 @@ describe("formatDashboardWithData", () => {
       const data = makeDashboardData({ url });
       const output = formatDashboardWithData(data);
       // Rendered mode: title line, muted underline, blank separator
-      const secondLine = stripAnsi(output.split("\n")[1]);
+      const secondLine = stripAnsi(at(output.split("\n"), 1));
       expect(secondLine).toMatch(/^─+$/);
-      expect(stripAnsi(output.split("\n")[2])).toBe("");
+      expect(stripAnsi(at(output.split("\n"), 2))).toBe("");
     });
   });
 
@@ -1946,6 +1975,39 @@ describe("formatDashboardWithData", () => {
       );
       expect(output).toContain("Saved transformations");
       expect(output).toContain("Query 1 · count() (aggregate 1): none");
+    });
+  });
+
+  describe("dropped data (plain mode)", () => {
+    test("adds a section per dataset with material drops", () => {
+      const output = formatDashboardWithData(
+        makeDashboardData({
+          droppedData: [
+            {
+              dataset: "spans",
+              totalDropped: 12_345,
+              share: 0.256,
+              dominantReasons: ["key_quota", "spike_protection"],
+            },
+          ],
+        }),
+      );
+      const section = output.slice(output.indexOf("Dropped data"));
+      expect(section).toContain(
+        "Sentry dropped 12,345 spans (25.6% of volume) across this dashboard's projects in this period.",
+      );
+      expect(section).toContain(
+        "Dominant reasons: key_quota, spike_protection",
+      );
+      expect(section).toContain(
+        "event analytics <org>/<project> --dataset spans",
+      );
+    });
+
+    test("adds nothing without dropped data", () => {
+      expect(formatDashboardWithData(makeDashboardData())).not.toContain(
+        "Dropped data",
+      );
     });
   });
 });

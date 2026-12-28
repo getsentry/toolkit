@@ -38,7 +38,10 @@
  * }
  * ```
  */
-import type { UpdateOrganizationIssueData } from "@sentry/api";
+import type {
+  ListOrganizationInboxData,
+  UpdateOrganizationIssueData,
+} from "@sentry/api";
 import type { z } from "zod";
 import type {
   AgenticOnboardingRunSchema,
@@ -55,20 +58,19 @@ import type {
   AssignedToSchema,
   AutofixRunSchema,
   AutofixRunStateSchema,
-  SearchAgentStartSchema,
-  SearchAgentStateSchema,
   ClientKeyListSchema,
   ClientKeySchema,
   CommitListSchema,
   CommitSchema,
   CommittersResponseSchema,
-  DashboardListItemSchema,
-  DashboardSchema,
-  DashboardWidgetSchema,
   DefaultEventSchema,
   DeployListSchema,
   DeploySchema,
   DetectorSchema,
+  InboxCountSchema,
+  InboxItemEventSchema,
+  InboxItemListSchema,
+  InboxItemSchema,
   ErrorEventSchema,
   EventAttachmentListSchema,
   EventAttachmentSchema,
@@ -81,6 +83,7 @@ import type {
   FlamegraphProfileSchema,
   FlamegraphSchema,
   GenericEventSchema,
+  ISSUE_RELATION_TYPES,
   IssueActivityListResponseSchema,
   IssueActivitySchema,
   IssueAlertRuleListSchema,
@@ -93,8 +96,6 @@ import type {
   IssueSchema,
   IssueTagKeyListSchema,
   IssueTagValuesSchema,
-  MetricAlertRuleListSchema,
-  MetricAlertRuleSchema,
   MonitorCheckInListSchema,
   MonitorCheckInSchema,
   MonitorListSchema,
@@ -112,6 +113,7 @@ import type {
   ProjectListSchema,
   ProjectRepositoryMappingSchema,
   ProjectSchema,
+  UsageByOutcomeSchema,
   RELATED_ISSUE_TYPES,
   RelatedIssuesResponseSchema,
   ReleaseDetailsSchema,
@@ -127,6 +129,7 @@ import type {
   TagListSchema,
   TagSchema,
   TeamListSchema,
+  ProjectMemberListSchema,
   TeamSchema,
   TraceIssueSchema,
   TraceMetaSchema,
@@ -139,6 +142,7 @@ import type {
   UnknownEventSchema,
   UptimeCheckListSchema,
   UptimeCheckSchema,
+  UptimeSummarySchema,
   UptimeMonitorListSchema,
   UptimeMonitorSchema,
   UserReportListSchema,
@@ -153,6 +157,7 @@ export type User = z.infer<typeof UserSchema>;
 export type Organization = z.infer<typeof OrganizationSchema>;
 export type Team = z.infer<typeof TeamSchema>;
 export type Project = z.infer<typeof ProjectSchema>;
+export type UsageByOutcome = z.output<typeof UsageByOutcomeSchema>;
 export type ProjectRepositoryMapping = z.infer<
   typeof ProjectRepositoryMappingSchema
 >;
@@ -163,16 +168,16 @@ export type AlertRuleProjectScope = z.infer<typeof AlertRuleProjectScopeSchema>;
 export type Detector = z.infer<typeof DetectorSchema>;
 export type MetricMonitorUpdate = {
   name?: string;
-  description?: string | null;
+  description?: string | null | undefined;
   enabled?: boolean;
-  owner?: string | null;
+  owner?: string | null | undefined;
   workflowIds?: string[];
   config?: Record<string, unknown>;
   conditionGroup?: {
-    id?: string | number;
+    id?: string | number | undefined;
     logicType: string;
     conditions: Array<{
-      id?: string | number;
+      id?: string | number | undefined;
       type: string;
       comparison: unknown;
       conditionResult: unknown;
@@ -185,7 +190,7 @@ export type MetricMonitorUpdate = {
     timeWindow: number;
     environment: string | null;
     eventTypes: string[];
-    extrapolationMode?: string | null;
+    extrapolationMode?: string | null | undefined;
   }>;
 };
 export type MetricMonitorCreate = Pick<
@@ -202,14 +207,13 @@ export type AlertRuleUpdate = {
   name: string;
   enabled: boolean;
   config?: Record<string, unknown>;
-  environment?: string | null;
-  owner?: string | null;
-  triggers?: NonNullable<IssueAlertRule["triggers"]>;
+  environment?: string | null | undefined;
+  owner?: string | null | undefined;
+  triggers?: NonNullable<IssueAlertRule["triggers"]> | undefined;
   actionFilters?: NonNullable<IssueAlertRule["actionFilters"]>;
   detectorIds?: string[];
 };
 export type AlertRuleCreate = AlertRuleUpdate & { detectorIds: string[] };
-export type MetricAlertRule = z.infer<typeof MetricAlertRuleSchema>;
 export type ClientKey = z.infer<typeof ClientKeySchema>;
 export type Release = z.infer<typeof ReleaseSchema>;
 export type ReleaseDetails = z.infer<typeof ReleaseDetailsSchema>;
@@ -236,6 +240,7 @@ export type MonitorCheckIn = z.infer<typeof MonitorCheckInSchema>;
 export type MonitorStat = z.infer<typeof MonitorStatSchema>;
 export type UptimeMonitor = z.infer<typeof UptimeMonitorSchema>;
 export type UptimeCheck = z.infer<typeof UptimeCheckSchema>;
+export type UptimeSummary = z.infer<typeof UptimeSummarySchema>;
 
 // Individual event types
 export type ErrorEvent = z.infer<typeof ErrorEventSchema>;
@@ -256,22 +261,21 @@ export type StacktraceLink = z.infer<typeof StacktraceLinkSchema>;
 export type SourceMapDebug = z.infer<typeof SourceMapDebugSchema>;
 export type RelatedIssues = z.infer<typeof RelatedIssuesResponseSchema>;
 export type RelatedIssueType = (typeof RELATED_ISSUE_TYPES)[number];
+export type IssueRelationType = (typeof ISSUE_RELATION_TYPES)[number];
 
 export type EventAttachment = z.infer<typeof EventAttachmentSchema>;
 export type Tag = z.infer<typeof TagSchema>;
 export type AutofixRun = z.infer<typeof AutofixRunSchema>;
 export type AutofixRunState = z.infer<typeof AutofixRunStateSchema>;
-export type SearchAgentStart = z.infer<typeof SearchAgentStartSchema>;
-export type SearchAgentState = z.infer<typeof SearchAgentStateSchema>;
 export type AssignedTo = z.infer<typeof AssignedToSchema>;
 export type ReplayDetails = z.infer<typeof ReplayDetailsSchema>;
 export type ReplayList = z.infer<typeof ReplayListResponseSchema>["data"];
 
 export type OrganizationList = z.infer<typeof OrganizationListSchema>;
 export type TeamList = z.infer<typeof TeamListSchema>;
+export type ProjectMemberList = z.infer<typeof ProjectMemberListSchema>;
 export type ProjectList = z.infer<typeof ProjectListSchema>;
 export type IssueAlertRuleList = z.infer<typeof IssueAlertRuleListSchema>;
-export type MetricAlertRuleList = z.infer<typeof MetricAlertRuleListSchema>;
 export type ReleaseList = z.infer<typeof ReleaseListSchema>;
 export type DeployList = z.infer<typeof DeployListSchema>;
 export type CommitList = z.infer<typeof CommitListSchema>;
@@ -294,11 +298,6 @@ export type OrganizationEnvironmentList = z.infer<
 >;
 export type TagList = z.infer<typeof TagListSchema>;
 export type ClientKeyList = z.infer<typeof ClientKeyListSchema>;
-
-// Dashboard types
-export type Dashboard = z.infer<typeof DashboardSchema>;
-export type DashboardListItem = z.infer<typeof DashboardListItemSchema>;
-export type DashboardWidget = z.infer<typeof DashboardWidgetSchema>;
 
 // Trace types
 export type TraceMeta = z.infer<typeof TraceMetaSchema>;
@@ -335,9 +334,9 @@ export type LegacySpeedscopeProfile = z.infer<
 >;
 
 export function isLegacySpeedscopeProfile(
-  profile: TransactionProfile | LegacySpeedscopeProfile,
+  profile: TransactionProfile | ProfileChunk | LegacySpeedscopeProfile,
 ): profile is LegacySpeedscopeProfile {
-  return profile.format === "speedscope";
+  return "format" in profile && profile.format === "speedscope";
 }
 export type TransactionProfileSample = z.infer<
   typeof TransactionProfileSampleSchema
@@ -366,3 +365,27 @@ export type SentryAppExternalRequestOptions = z.infer<
 
 // User Report
 export type UserReportList = z.infer<typeof UserReportListSchema>;
+
+// Personal inbox
+export type InboxItem = z.infer<typeof InboxItemSchema>;
+export type InboxItemEvent = z.infer<typeof InboxItemEventSchema>;
+export type InboxItemList = z.infer<typeof InboxItemListSchema>;
+export type InboxCount = z.infer<typeof InboxCountSchema>;
+
+type InboxQuery = NonNullable<ListOrganizationInboxData["query"]>;
+
+/** An inbox subject type that `@sentry/api` knows. */
+export type InboxSubjectType = NonNullable<InboxQuery["subject_type"]>[number];
+
+/** An inbox event type that `@sentry/api` knows. */
+export type InboxEventType = NonNullable<InboxQuery["event_type"]>[number];
+
+/** Filters shared by the inbox list and count endpoints. */
+export interface InboxFilters {
+  subjectTypes?: InboxSubjectType[] | undefined;
+  eventTypes?: InboxEventType[] | undefined;
+  recipients?: InboxQuery["recipient"] | undefined;
+  isRead?: boolean | undefined;
+  /** Sentry leaves archived items out unless this is true. */
+  isArchived?: boolean | undefined;
+}

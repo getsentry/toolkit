@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { http, HttpResponse } from "msw";
 import { mswServer } from "@sentry/mcp-server-mocks";
@@ -30,10 +31,8 @@ const snapshotFixture = {
     pr_number: "789",
     repo_name: "getsentry/sentry",
   },
-  approval_info: {
-    status: "requires_approval",
-    is_auto_approved: false,
-  },
+  approval_status: "requires_approval",
+  approvers: [],
   images: [],
   changed: [
     {
@@ -148,7 +147,7 @@ describe("get_snapshot", () => {
           },
         ],
         "approval": {
-          "autoApproved": false,
+          "approvers": [],
           "status": "requires_approval",
         },
         "changed": [
@@ -218,6 +217,41 @@ describe("get_snapshot", () => {
     expect(serialized).not.toContain("skipped.png");
   });
 
+  it("returns approvers for an approved snapshot", async () => {
+    setupSnapshotMock({
+      ...snapshotFixture,
+      approval_status: "approved",
+      approvers: [
+        {
+          id: "1",
+          name: "Jane Doe",
+          email: "jane@example.com",
+          username: "jane",
+          avatar_url: "https://example.com/avatar.png",
+          approved_at: "2026-01-02T03:04:05Z",
+          source: "sentry",
+        },
+      ],
+    });
+
+    const content = getContent(await callHandler());
+
+    expect(content.approval).toEqual({
+      status: "approved",
+      approvers: [
+        {
+          name: "Jane Doe",
+          username: "jane",
+          source: "sentry",
+          approvedAt: "2026-01-02T03:04:05Z",
+        },
+      ],
+    });
+    const serialized = JSON.stringify(content);
+    expect(serialized).not.toContain("jane@example.com");
+    expect(serialized).not.toContain("avatar.png");
+  });
+
   it("points at the selectedSnapshot URL without imageIdentifier when get_snapshot_image is unavailable", async () => {
     setupSnapshotMock();
 
@@ -254,13 +288,13 @@ describe("get_snapshot", () => {
     expect(content.added.flatMap((group) => group.images)).toHaveLength(1);
   });
 
-  it("throws on missing explicit params", async () => {
-    await expect(
-      callHandler({
-        organizationSlug: null,
-        snapshotId: null,
-      } as unknown as Partial<Parameters<typeof getSnapshot.handler>[0]>),
-    ).rejects.toThrow("Provide both organizationSlug and snapshotId");
+  it("requires a snapshot ID in its input schema", () => {
+    expect(
+      z
+        .object(getSnapshot.inputSchema)
+        .safeParse({ organizationSlug: "sentry-mcp-evals", snapshotId: "" })
+        .success,
+    ).toBe(false);
   });
 
   it("lists unchanged and skipped sections when requested", async () => {

@@ -36,6 +36,7 @@ import {
   resolveOrgOnlyTarget,
   resolveOrgOptionalTarget,
   resolveProjectBoundTarget,
+  targetWithoutProject,
 } from "./resolve-target.js";
 import { applySentryUrlContext } from "./sentry-url-parser.js";
 import { setOrgProjectContext } from "./telemetry.js";
@@ -95,7 +96,7 @@ export type ParsedTraceTarget =
  */
 export type TraceTargetInput = {
   readonly parsed: ParsedTraceTarget;
-  readonly baseUrl?: string;
+  readonly baseUrl?: string | undefined;
   readonly warnings: readonly string[];
 };
 
@@ -231,7 +232,7 @@ function orgProjectToTraceTarget(
  */
 export type TraceArgumentsInput = TraceTargetInput & {
   /** The target argument as typed, for the recovery lookup */
-  readonly targetArg?: string;
+  readonly targetArg?: string | undefined;
 };
 
 /**
@@ -316,7 +317,7 @@ async function recoverTraceId(
  */
 async function recoveryContextFromTargetArg(
   targetArg: string | undefined,
-): Promise<{ org: string; project?: string }> {
+): Promise<{ org: string; project?: string | undefined }> {
   if (!targetArg) {
     return { org: "", project: undefined };
   }
@@ -380,6 +381,14 @@ export async function resolveTraceOrgOptionalProject(
     );
     return { traceId: parsed.traceId, ...resolved };
   }
+  if (parsed.type === "auto-detect") {
+    // The trace is fetched org-wide, so detection only needs the org. Asking
+    // for a project failed when a checkout held several of them.
+    const resolved = await resolveOrg({ cwd });
+    if (resolved) {
+      return { traceId: parsed.traceId, org: resolved.org };
+    }
+  }
   return await resolveTraceOrgProject(parsed, cwd, commandName, usageHint);
 }
 
@@ -387,7 +396,8 @@ export async function resolveTraceOrgOptionalProject(
  * Resolve a parsed trace target to org + project.
  *
  * For commands like `span list` and `span view` that require both
- * org and project for API calls.
+ * org and project for API calls. `@local/<trace-id>` resolves to an empty
+ * project.
  *
  * @throws {ContextError} If org-scoped without project
  * @throws {ContextError} If auto-detection fails
@@ -417,10 +427,16 @@ export async function resolveTraceOrgProject(
       );
 
     case "org-scoped":
-      throw new ContextError("Specific project", usageHint, [
-        `Use: ${usageHint.replace(USAGE_TARGET_RE, `${parsed.org}/<project>/${parsed.traceId}`)}`,
-        `List projects: ${sentry`project list ${parsed.org}/`}`,
-      ]);
+      return {
+        traceId: parsed.traceId,
+        ...targetWithoutProject(
+          parsed.org,
+          new ContextError("Specific project", usageHint, [
+            `Use: ${usageHint.replace(USAGE_TARGET_RE, `${parsed.org}/<project>/${parsed.traceId}`)}`,
+            `List projects: ${sentry`project list ${parsed.org}/`}`,
+          ]),
+        ),
+      };
 
     case "auto-detect": {
       // resolveOrgAndProject already sets telemetry context. On a failed

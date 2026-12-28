@@ -325,6 +325,43 @@ describe("formatErrorForUser", () => {
     });
   });
 
+  describe("ApiServerError", () => {
+    it("logs with a status fingerprint so upstream message variants group together", async () => {
+      const error = createApiError("API request failed: Bad Gateway", 502);
+      const result = await formatErrorForUser(error);
+
+      expect(result).toContain("HTTP 502 server error");
+      expect(result).toContain("**Event ID**: mock-event-id");
+      expect(logIssue).toHaveBeenCalledWith(error, {
+        fingerprint: ["api-server-error", "502"],
+        tags: { api_error_status: "502" },
+      });
+    });
+
+    it("tags the failing tool so one status issue can be split by tool", async () => {
+      const error = createApiError("Internal Error", 500);
+      await formatErrorForUser(error, { toolName: "get_sentry_resource" });
+
+      expect(logIssue).toHaveBeenCalledWith(error, {
+        fingerprint: ["api-server-error", "500"],
+        tags: {
+          api_error_status: "500",
+          "gen_ai.tool.name": "get_sentry_resource",
+        },
+      });
+    });
+
+    it("fingerprints by status, so 500 and 502 stay separate", async () => {
+      const error = createApiError("Internal Error", 500);
+      await formatErrorForUser(error);
+
+      expect(logIssue).toHaveBeenCalledWith(error, {
+        fingerprint: ["api-server-error", "500"],
+        tags: { api_error_status: "500" },
+      });
+    });
+  });
+
   describe("feedback suggestion", () => {
     const session = {
       availableToolNames: new Set(["submit_feedback_to_sentry_team"]),

@@ -100,7 +100,7 @@ export type ReplayArgumentsInput = {
   readonly replayId: string;
   readonly target: ParsedOrgProject;
   /** Server of a pasted Sentry URL, for `applySentryUrlContext` */
-  readonly baseUrl?: string;
+  readonly baseUrl?: string | undefined;
   /** Warnings to log, such as for reversed arguments */
   readonly warnings: readonly string[];
 };
@@ -126,7 +126,10 @@ export function replayArguments(
 ) {
   const commandLog = logger.withTag(`replay.${command}`);
   return boundArguments({
-    placeholder: "replay-id-or-url",
+    args: [
+      { name: "org/project", optional: true },
+      { name: "replay-id-or-url" },
+    ],
     brief: "[<org>/<project>] <replay-id or trace-id> or <replay-url>",
     kind: ORG_PROJECT_TARGET,
     parse: (raw) => parseReplayArguments(raw, usageHint()),
@@ -152,8 +155,8 @@ export function replayArguments(
 
 type ReplayProjectScope = {
   org: string;
-  project?: string;
-  expectedProjectId?: string;
+  project?: string | undefined;
+  expectedProjectId?: string | undefined;
   replayId: string;
   replay: ReplayDetails;
   /** Subcommand named in the error's usage hint. */
@@ -397,11 +400,6 @@ export const viewCommand = buildCommand({
       throw error;
     }
 
-    if (flags.web) {
-      await openInBrowser(buildReplayUrl(resolved.org, replay.id), "replay");
-      return;
-    }
-
     await validateReplayProjectScope({
       org: resolved.org,
       project: resolved.project,
@@ -409,6 +407,11 @@ export const viewCommand = buildCommand({
       replayId,
       replay,
     });
+
+    if (flags.web) {
+      await openInBrowser(buildReplayUrl(resolved.org, replay.id), "replay");
+      return;
+    }
 
     const enrichment = await enrichReplayView(resolved.org, replay);
     const data: ReplayViewData = {

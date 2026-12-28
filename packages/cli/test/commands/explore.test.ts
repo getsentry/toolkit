@@ -7,7 +7,15 @@
 
 import { execFileSync } from "node:child_process";
 import { buildApplication, run } from "@stricli/core";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+  type MockInstance,
+} from "vitest";
 import { exploreCommand } from "../../src/commands/explore.js";
 import { buildContext } from "../../src/context.js";
 import { createSentrySDK } from "../../src/index.js";
@@ -15,12 +23,8 @@ import { createSentrySDK } from "../../src/index.js";
 vi.mock("../../src/lib/api-client.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../src/lib/api-client.js")>();
-  return Object.fromEntries(
-    Object.entries(actual).map(([k, v]) => [
-      k,
-      typeof v === "function" ? vi.fn(v) : v,
-    ]),
-  );
+  const { mockFunctionExports } = await import("../mock-exports.js");
+  return mockFunctionExports(actual);
 });
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
@@ -29,12 +33,8 @@ import * as apiClient from "../../src/lib/api-client.js";
 vi.mock("../../src/lib/db/pagination.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../src/lib/db/pagination.js")>();
-  return Object.fromEntries(
-    Object.entries(actual).map(([k, v]) => [
-      k,
-      typeof v === "function" ? vi.fn(v) : v,
-    ]),
-  );
+  const { mockFunctionExports } = await import("../mock-exports.js");
+  return mockFunctionExports(actual);
 });
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
@@ -51,23 +51,15 @@ import { DEFAULT_REPLAY_EXPLORE_FIELDS } from "../../src/lib/replay-search.js";
 vi.mock("../../src/lib/resolve-target.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../src/lib/resolve-target.js")>();
-  return Object.fromEntries(
-    Object.entries(actual).map(([k, v]) => [
-      k,
-      typeof v === "function" ? vi.fn(v) : v,
-    ]),
-  );
+  const { mockFunctionExports } = await import("../mock-exports.js");
+  return mockFunctionExports(actual);
 });
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as resolveTarget from "../../src/lib/resolve-target.js";
 import { parsePeriod } from "../../src/lib/time-range.js";
+import type { ReplayListItem } from "../../src/types/replay.js";
 import { useTestConfigDir } from "../helpers.js";
-
-// Keep namespace references alive so linting doesn't strip the imports
-const _apiRef = apiClient;
-const _paginationRef = paginationDb;
-const _resolveRef = resolveTarget;
 
 useTestConfigDir("explore-test-");
 
@@ -88,6 +80,7 @@ function createContext() {
         write: vi.fn((s: string) => {
           stdoutChunks.push(s);
         }),
+        isTTY: true,
       },
       stderr: {
         write: vi.fn((s: string | Uint8Array) => {
@@ -117,7 +110,9 @@ const MOCK_EVENTS_RESPONSE = {
 };
 
 // Shape from events-timeseries responses, with anonymized values and timestamps.
-const MOCK_TIME_SERIES_RESPONSE = {
+const MOCK_TIME_SERIES_RESPONSE: Awaited<
+  ReturnType<(typeof apiClient)["queryEventsTimeSeries"]>
+> = {
   meta: {
     dataset: "errors",
     start: 1_735_689_600_000,
@@ -152,7 +147,7 @@ const MOCK_TIME_SERIES_RESPONSE = {
   ],
 };
 
-const MOCK_REPLAYS_RESPONSE = [
+const MOCK_REPLAYS_RESPONSE: ReplayListItem[] = [
   {
     id: "346789a703f6454384f1de473b8b9fcc",
     count_dead_clicks: 1,
@@ -167,18 +162,27 @@ const MOCK_REPLAYS_RESPONSE = [
     urls: ["/checkout"],
     user: { email: "user@example.com" },
     warning_ids: [],
+    releases: [],
   },
 ];
 
-let queryEventsSpy: ReturnType<typeof spyOn>;
-let queryEventsTimeSeriesSpy: ReturnType<typeof spyOn>;
-let queryMetricsMetaSpy: ReturnType<typeof spyOn>;
-let listReplaysSpy: ReturnType<typeof spyOn>;
-let resolveTargetSpy: ReturnType<typeof spyOn>;
-let resolveProjectIdSpy: ReturnType<typeof spyOn>;
-let resolveCursorSpy: ReturnType<typeof spyOn>;
-let advancePaginationStateSpy: ReturnType<typeof spyOn>;
-let hasPreviousPageSpy: ReturnType<typeof spyOn>;
+let queryEventsSpy: MockInstance<(typeof apiClient)["queryEvents"]>;
+let queryEventsTimeSeriesSpy: MockInstance<
+  (typeof apiClient)["queryEventsTimeSeries"]
+>;
+let queryMetricsMetaSpy: MockInstance<(typeof apiClient)["queryMetricsMeta"]>;
+let listReplaysSpy: MockInstance<(typeof apiClient)["listReplays"]>;
+let resolveTargetSpy: MockInstance<
+  (typeof resolveTarget)["resolveOrgOptionalTarget"]
+>;
+let resolveProjectIdSpy: MockInstance<
+  (typeof resolveTarget)["resolveLogProjectId"]
+>;
+let resolveCursorSpy: MockInstance<(typeof paginationDb)["resolveCursor"]>;
+let advancePaginationStateSpy: MockInstance<
+  (typeof paginationDb)["advancePaginationState"]
+>;
+let hasPreviousPageSpy: MockInstance<(typeof paginationDb)["hasPreviousPage"]>;
 
 const MOCK_METRICS_META = [
   { name: "llm.token_usage", type: "distribution", unit: "none" },
@@ -191,7 +195,6 @@ beforeEach(async () => {
   queryEventsSpy = vi.spyOn(apiClient, "queryEvents");
   queryEventsSpy.mockResolvedValue({
     data: MOCK_EVENTS_RESPONSE,
-    nextCursor: undefined,
   });
   queryEventsTimeSeriesSpy = vi.spyOn(apiClient, "queryEventsTimeSeries");
   queryEventsTimeSeriesSpy.mockResolvedValue(MOCK_TIME_SERIES_RESPONSE);
@@ -200,7 +203,6 @@ beforeEach(async () => {
   listReplaysSpy = vi.spyOn(apiClient, "listReplays");
   listReplaysSpy.mockResolvedValue({
     data: MOCK_REPLAYS_RESPONSE,
-    nextCursor: undefined,
   });
 
   // Default: resolveOrgOptionalTarget returns org-only (auto-detect)
@@ -236,7 +238,6 @@ afterEach(() => {
 
 const DEFAULT_FLAGS = {
   limit: 25,
-  agg: "sum",
   dataset: "errors",
   period: parsePeriod("24h"),
   json: false,
@@ -256,7 +257,11 @@ async function runExploreArgs(args: string[]) {
     ...context,
     process: {
       ...process,
-      stderr: { ...process.stderr, write: context.stderr.write },
+      // Keep the real stream's members but capture what Stricli writes.
+      stderr: new Proxy(process.stderr, {
+        get: (target, key) =>
+          key === "write" ? context.stderr.write : Reflect.get(target, key),
+      }),
       exitCode: undefined,
     },
   };
@@ -269,7 +274,7 @@ async function runExploreArgs(args: string[]) {
 }
 
 const parseExploreDataset = (
-  exploreCommand.parameters.flags!.dataset as {
+  exploreCommand.parameters.flags!["dataset"] as {
     parse: (value: string) => string;
   }
 ).parse;
@@ -282,6 +287,31 @@ describe("sentry explore", () => {
         expect(parseExploreDataset(dataset)).toBe(dataset);
       },
     );
+  });
+
+  describe("aggregates on Sentry Local", () => {
+    test.each([
+      [{}, "-F 'id' -F 'title' -F 'timestamp'"],
+      [
+        { dataset: "spans", query: "process:web" },
+        "--dataset spans --query='process:web' -F 'span.op' -F 'span.description' -F 'span.duration'",
+      ],
+      [{ field: ["title", "count()"], sort: "-count()" }, "-F 'title'"],
+      [{ field: ["title"], sort: "-count()" }, "-F 'title'"],
+    ])("suggests plain fields for %j", async (flags, suggested) => {
+      resolveTargetSpy.mockResolvedValue({ org: "@local", project: "web" });
+      const { context } = createContext();
+
+      const refused = await func
+        .call(context, { ...DEFAULT_FLAGS, ...flags }, "@local/web")
+        .catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(ValidationError);
+      expect((refused as Error).message.split("\n").at(-1)).toBe(
+        `  sentry explore '@local/web' ${suggested}`,
+      );
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
   });
 
   describe("target resolution", () => {
@@ -950,6 +980,82 @@ describe("sentry explore", () => {
       expect(result.getStdout()).not.toContain("Next:");
     });
 
+    test("splits aggregates into their top groups by the non-aggregate fields", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--time-series",
+        "--dataset",
+        "spans",
+        "-F",
+        "span.op",
+        "-F",
+        "p95(span.duration)",
+        "--sort",
+        "-p95(span.duration)",
+        "-n",
+        "3",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsTimeSeriesSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["p95(span.duration)"],
+          dataset: "spans",
+          groupBy: ["span.op"],
+          sort: "-p95(span.duration)",
+          limit: 3,
+        }),
+      );
+    });
+
+    test("leaves the group count and ranking to the defaults", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--time-series",
+        "-F",
+        "release",
+        "-F",
+        "count()",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      const options = queryEventsTimeSeriesSpy.mock.calls[0]?.[1];
+      expect(options).toMatchObject({
+        fields: ["count()"],
+        groupBy: ["release"],
+      });
+      expect(options?.limit).toBeUndefined();
+      expect(options?.sort).toBeUndefined();
+    });
+
+    test("groups a resolved --metric by the other fields", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "web" });
+      const { context } = createContext();
+
+      await func.call(
+        context,
+        {
+          ...TIME_SERIES_FLAGS,
+          metric: "cache.hit_rate",
+          agg: "avg",
+          field: ["cache.key"],
+        },
+        "test-org/web",
+      );
+
+      expect(queryEventsTimeSeriesSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["avg(value,cache.hit_rate,distribution,none)"],
+          dataset: "tracemetrics",
+          groupBy: ["cache.key"],
+        }),
+      );
+    });
+
     test.each([
       {
         name: "removed interval flag",
@@ -957,9 +1063,9 @@ describe("sentry explore", () => {
         error: "No flag registered for --interval",
       },
       {
-        name: "non-aggregate fields",
-        args: ["--time-series", "auto", "-F", "project", "-F", "count()"],
-        error: "Grouping is not supported: project",
+        name: "grouping fields without an aggregate",
+        args: ["--time-series", "auto", "-F", "project"],
+        error: "Time series need an aggregate field to plot",
       },
       {
         name: "replays",
@@ -972,37 +1078,24 @@ describe("sentry explore", () => {
         error: "--cursor is only available for tables",
       },
       {
-        name: "sort",
+        name: "sort without grouping",
         args: ["--time-series", "auto", "--sort", "-count()"],
-        error: "--sort is only available for tables",
+        error: "--sort ranks the groups of a grouped time series",
       },
       {
-        name: "explicit limit",
-        args: ["--time-series", "auto", "--limit", "25"],
-        error: "--limit is only available for tables",
+        name: "limit without grouping",
+        args: ["--time-series", "auto", "--limit", "5"],
+        error: "--limit ranks the groups of a grouped time series",
+      },
+      {
+        name: "more groups than Sentry returns",
+        args: ["--time-series", "auto", "-F", "release", "-n", "11"],
+        error: "A grouped time series returns at most 10 groups",
       },
       {
         name: "unsupported time-series interval",
         args: ["--time-series", "20s"],
         error: 'Invalid interval "20s"',
-      },
-      {
-        name: "metrics without an aggregate",
-        args: ["--time-series", "auto", "--dataset", "metrics"],
-        error:
-          "The metrics dataset requires --metric or explicit --field flags",
-      },
-      {
-        name: "metric grouping fields",
-        args: [
-          "--time-series",
-          "auto",
-          "--metric",
-          "llm.token_usage",
-          "-F",
-          "project",
-        ],
-        error: "Grouping is not supported: project",
       },
     ])("rejects $name before querying the API", async ({ args, error }) => {
       const result = await runExploreArgs(["test-org/", ...args]);
@@ -1367,7 +1460,11 @@ describe("sentry explore", () => {
 
     const rejectedArgument = (fn: string, argument: string, hint?: string) => ({
       code: "invalid_function_argument",
-      functionArgument: { function: fn, argument, hint },
+      functionArgument: {
+        function: fn,
+        argument,
+        ...(hint === undefined ? {} : { hint }),
+      },
     });
     const rejectedArgumentError = (
       detail: string,
@@ -1585,7 +1682,13 @@ describe("sentry explore", () => {
       query: 'span.description:*"POST',
     };
     const parseError = (code?: string) =>
-      new ApiError("Bad request", 400, detail, undefined, { code });
+      new ApiError(
+        "Bad request",
+        400,
+        detail,
+        undefined,
+        code === undefined ? {} : { code },
+      );
 
     test("reports an unparseable --query as a query ValidationError", async () => {
       resolveTargetSpy.mockResolvedValue({ org: "test-org" });
@@ -1667,20 +1770,47 @@ describe("sentry explore", () => {
       );
     });
 
-    test("requires --metric or --field for metrics dataset", async () => {
+    test("lists the metrics by name without --metric or --field", async () => {
       resolveTargetSpy.mockResolvedValue({ org: "test-org" });
-      const { context } = createContext();
+      const { context, getStdout } = createContext();
 
-      const promise = func.call(
+      await func.call(
         context,
-        { ...DEFAULT_FLAGS, dataset: "tracemetrics" },
+        { ...DEFAULT_FLAGS, dataset: "tracemetrics", json: true },
         "test-org/",
       );
 
-      await expect(promise).rejects.toThrow(ValidationError);
-      await expect(promise).rejects.toThrow(
-        /requires --metric or explicit --field/,
-      );
+      expect(queryMetricsMetaSpy).toHaveBeenCalledWith("test-org", {
+        statsPeriod: "24h",
+        project: undefined,
+      });
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+      expect(JSON.parse(getStdout()).data).toEqual([
+        {
+          "metric.name": "cache.hit_rate",
+          "metric.type": "distribution",
+          "metric.unit": "none",
+        },
+        {
+          "metric.name": "llm.token_usage",
+          "metric.type": "distribution",
+          "metric.unit": "none",
+        },
+      ]);
+    });
+
+    test("lists the metrics instead of a time series without --metric", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--time-series",
+        "auto",
+        "--dataset",
+        "metrics",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.getStdout()).toContain("llm.token_usage");
+      expect(queryEventsTimeSeriesSpy).not.toHaveBeenCalled();
     });
 
     test("allows non-aggregate fields without tracemetrics format", async () => {
@@ -1753,7 +1883,59 @@ describe("sentry explore", () => {
       );
     });
 
-    test("--metric with --agg uses specified aggregation", async () => {
+    test("--metric takes the aggregation as agg(name)", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org" });
+      const { context } = createContext();
+
+      await func.call(
+        context,
+        {
+          ...DEFAULT_FLAGS,
+          dataset: "tracemetrics",
+          metric: "p95(cache.hit_rate)",
+        },
+        "test-org/",
+      );
+
+      expect(queryEventsSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["p95(value,cache.hit_rate,distribution,none)"],
+        }),
+      );
+    });
+
+    test("rejects --agg with an aggregation in --metric", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org" });
+      const { context } = createContext();
+
+      await expect(
+        func.call(
+          context,
+          { ...DEFAULT_FLAGS, metric: "p95(cache.hit_rate)", agg: "avg" },
+          "test-org/",
+        ),
+      ).rejects.toThrow(ValidationError);
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
+
+    test("warns that --agg without --metric has nothing to aggregate", async () => {
+      const stderrSpy = vi.spyOn(process.stderr, "write");
+      const result = await runExploreArgs([
+        "test-org/",
+        "--dataset",
+        "metrics",
+        "--agg",
+        "p95",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(stderrSpy.mock.calls.join("")).toContain('-m "p95(<metric>)"');
+      expect(queryMetricsMetaSpy).toHaveBeenCalled();
+      stderrSpy.mockRestore();
+    });
+
+    test("the deprecated --metric with --agg uses specified aggregation", async () => {
       resolveTargetSpy.mockResolvedValue({ org: "test-org" });
       const { context } = createContext();
 
@@ -1836,7 +2018,6 @@ describe("sentry explore", () => {
             },
           },
         },
-        nextCursor: undefined,
       });
       const { context, getStdout } = createContext();
 
@@ -1907,7 +2088,6 @@ describe("sentry explore", () => {
       resolveTargetSpy.mockResolvedValue({ org: "test-org" });
       queryEventsSpy.mockResolvedValue({
         data: { data: [], meta: { fields: {} } },
-        nextCursor: undefined,
       });
       const { context, getStdout } = createContext();
 
@@ -2069,7 +2249,6 @@ describe("sentry explore", () => {
       resolveTargetSpy.mockResolvedValue({ org: "test-org" });
       queryEventsSpy.mockResolvedValue({
         data: MOCK_EVENTS_RESPONSE,
-        nextCursor: undefined,
       });
       const { context } = createContext();
 
@@ -2089,7 +2268,6 @@ describe("sentry explore", () => {
       resolveTargetSpy.mockResolvedValue({ org: "test-org" });
       queryEventsSpy.mockResolvedValue({
         data: MOCK_EVENTS_RESPONSE,
-        nextCursor: undefined,
       });
       const { context } = createContext();
 

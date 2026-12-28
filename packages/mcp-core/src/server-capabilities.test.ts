@@ -11,7 +11,7 @@ import { LIB_VERSION, setServerVersion } from "./version";
 const context: ServerContext = {
   accessToken: "test-token",
   sentryHost: "sentry.io",
-  grantedSkills: new Set(["inspect"]),
+  grantedAccess: new Set(["inspect"]),
   constraints: { organizationSlug: null, projectSlug: null },
 };
 
@@ -21,7 +21,7 @@ const tools: Record<string, ToolConfig> = {
     title: "Static Tool",
     description: "A tool fixed for the lifetime of the server",
     inputSchema: {},
-    skills: ["inspect"],
+    access: ["inspect"],
     requiredScopes: [],
     annotations: {
       readOnlyHint: true,
@@ -128,6 +128,7 @@ describe("static tool catalog capabilities", () => {
         let frame = "";
         const decoder = new TextDecoder();
         while (!frame.includes("\n\n")) {
+          // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
           const { done, value } = await reader.read();
           if (done) break;
           frame += decoder.decode(value, { stream: true });

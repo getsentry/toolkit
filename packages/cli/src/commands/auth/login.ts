@@ -1,6 +1,7 @@
 import { isatty } from "node:tty";
 import { isSaaSTrustOrigin } from "@sentry/toolkit-core/sentry-origin";
 import type { SentryContext } from "../../context.js";
+import { AuthLoginOutputSchema } from "../../generated/output-schemas/auth.js";
 import { pointDefaultUrlAtAccount } from "../../lib/account-selection.js";
 import { checkTokenAccess, getCurrentUser } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
@@ -349,8 +350,8 @@ export function applyLoginUrl(url: string | undefined): string {
   const env = getEnv();
 
   if (url) {
-    env.SENTRY_HOST = url;
-    env.SENTRY_URL = url;
+    env["SENTRY_HOST"] = url;
+    env["SENTRY_URL"] = url;
     registerLoginTrustAnchor(url);
     return url;
   }
@@ -600,7 +601,7 @@ export const loginCommand = buildCommand({
       ],
     },
   },
-  output: { human: formatLoginResult },
+  output: { human: formatLoginResult, schema: AuthLoginOutputSchema },
   async *func(this: SentryContext, rawFlags: LoginFlags, target?: string) {
     // `<email>:<server>` picks the server just like `--url <server>`.
     const { flags, email } = applyLoginTarget(rawFlags, target);
@@ -737,5 +738,6 @@ export const loginCommand = buildCommand({
     }
     // Error already displayed by runInteractiveLogin
     process.exitCode = 1;
+    return;
   },
 });

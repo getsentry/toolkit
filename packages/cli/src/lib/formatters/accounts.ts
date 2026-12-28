@@ -4,6 +4,8 @@
  */
 
 import { text } from "@sentry/toolkit-core/markdown";
+import type { InferOutput } from "valibot";
+import type { AuthSwitchOutputSchema } from "../../output-schemas/auth.js";
 import { sentry } from "../app-identity.js";
 import { type AccountSummary, hostnameOf } from "../db/accounts.js";
 import { colorTag, renderMarkdown } from "./markdown.js";
@@ -73,11 +75,7 @@ export function formatAccountList(data: AccountListResult): string {
 }
 
 /** Data yielded by `sentry auth switch`. */
-export type AccountSwitchResult = {
-  /** False when the selected account was already active. */
-  switched: boolean;
-  account: AccountSummary;
-};
+export type AccountSwitchResult = InferOutput<typeof AuthSwitchOutputSchema>;
 
 /** Human output for `sentry auth switch`. */
 export function formatAccountSwitch(data: AccountSwitchResult): string {

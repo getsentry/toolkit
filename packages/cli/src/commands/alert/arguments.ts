@@ -2,16 +2,15 @@
  * Alert rule positionals, parsed before `func` runs.
  *
  * {@link alertRuleParameter} takes a rule ID or name and where to find it:
- * `<org>/<project>/<rule>` for issue alerts, `<org>/<rule>` for metric
- * alerts. Rule names may hold spaces, so these keep their own syntax
- * (`parseIssueRuleArg()`, `parseMetricRuleArg()`) rather than the ID
- * grammar of `id-arguments.ts`.
+ * `[<org>/]<project>/<rule>` for issue alerts, `<org>/<rule>` for metric
+ * alerts, read by the ID grammar of `id-arguments.ts`. Everything after the
+ * project or org is the rule, so a name may hold spaces and slashes.
  *
- * The parse has no side effects; the server of a pasted Sentry URL is
- * applied when the value resolves, after the auth guard.
+ * The parse has no side effects.
  */
 
 import {
+  firstNonBlankLine,
   type ParsedOrgProject,
   parseOrgProjectInput,
 } from "../../lib/arg-parsing.js";
@@ -23,8 +22,8 @@ import {
   type BoundPositional,
   boundPositional,
 } from "../../lib/positional-parse.js";
-import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
 import type { LazyCommand } from "../../lib/app-identity.js";
+import { ID_KINDS, parseIdArguments } from "../../lib/id-arguments.js";
 
 /** A rule ID or name and the target to find it in. */
 export type AlertRuleRef = {
@@ -35,54 +34,42 @@ export type AlertRuleRef = {
 };
 
 /**
- * An alert rule positional. `await rule.resolved` applies a pasted URL's
- * server and yields the rule reference; the command then looks the rule up
- * in the target's projects or org.
+ * An alert rule positional. `await rule.resolved` yields the rule
+ * reference; the command then looks the rule up in the target's projects or
+ * org.
  */
 export type AlertRuleArgument = BoundPositional<AlertRuleRef, AlertRuleRef>;
-
-/** Splits a rule argument into the rule reference and the target argument. */
-type RuleArgSplitter = (
-  arg: string,
-  usageHint: string,
-) => { ref: string; targetArg: string | undefined };
 
 /**
  * The rule parameter of an alert command's tuple positional.
  *
- * @param options.split - The rule syntax: `parseIssueRuleArg` or
- *   `parseMetricRuleArg`; throws a `ValidationError` for an invalid rule
+ * @param options.rule - The rule's kind in `ID_KINDS`: issue rules live in a
+ *   project, metric rules in an org
  * @param options.kind - Shell completion for the target part
  */
 export function alertRuleParameter(options: {
   readonly placeholder: string;
   readonly brief: string;
   readonly kind: typeof ORG_TARGET | typeof ORG_PROJECT_TARGET;
-  readonly split: RuleArgSplitter;
+  readonly rule: "issueAlertRule" | "metricAlertRule";
   readonly usageHint: LazyCommand;
 }) {
-  const { placeholder, brief, kind, split, usageHint } = options;
-  const parse = (raw: string | undefined) => {
-    const { ref, targetArg } = split(raw ?? "", usageHint());
-    return { ref, ...parseOrgProjectInput(targetArg) };
+  const { placeholder, brief, kind, rule, usageHint } = options;
+  const parse = (raw: string | undefined): AlertRuleRef => {
+    // Agents can append lines to a value; the first non-blank one is the rule
+    const { target, ids, name } = parseIdArguments(
+      raw === undefined ? [] : [firstNonBlankLine(raw)],
+      ID_KINDS[rule],
+      { usageHint: usageHint(), needsProject: rule === "issueAlertRule" },
+    );
+    return {
+      ref: name ?? ids[0] ?? "",
+      target: parseOrgProjectInput(target).parsed,
+    };
   };
   return {
     placeholder,
     brief,
-    parse: boundPositional(
-      kind,
-      (raw): AlertRuleRef => {
-        const { ref, parsed } = parse(raw);
-        return { ref, target: parsed };
-      },
-      async (rule: AlertRuleRef, _context: unknown, raw) => {
-        // Parsing again is cheap and pure; it recovers the URL's server
-        const { baseUrl } = parse(raw);
-        if (baseUrl) {
-          applySentryUrlContext(baseUrl);
-        }
-        return rule;
-      },
-    ),
+    parse: boundPositional(kind, parse, async (rule: AlertRuleRef) => rule),
   } as const;
 }

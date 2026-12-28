@@ -40,6 +40,12 @@
     "context": {}
   },
   {
+    "key": "tags[custom.job_id,number]",
+    "name": "custom.job_id",
+    "attributeSource": { "source_type": "user" },
+    "context": {}
+  },
+  {
     "key": "worker.queue_wait",
     "name": "worker.queue_wait",
     "context": {

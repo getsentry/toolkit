@@ -7,14 +7,14 @@
  * reaches, and posts the result (plain objects and Maps) back.
  */
 
+import { globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { parentPort } from "node:worker_threads";
-import { glob } from "tinyglobby";
 import type { ApiEndpoint } from "../../src/lib/api-schema.js";
 import { analyzeSourceApiUsage } from "./source-api-usage.js";
 
-const files = await glob(["src/**/*.{ts,tsx}"], {
-  ignore: ["src/generated/**"],
+const files = globSync("src/**/*.{ts,tsx}", {
+  exclude: ["src/generated/**"],
 });
 const sources = new Map(
   await Promise.all(

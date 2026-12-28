@@ -376,6 +376,19 @@ describe("parseSentryUrl", () => {
       `);
     });
 
+    it("parses the cron monitor URL that tools return", () => {
+      expect(
+        parseSentryUrl(
+          "https://my-org.sentry.io/alerts/rules/crons/my-project/my-monitor/details/",
+        ),
+      ).toEqual({
+        type: "monitor",
+        organizationSlug: "my-org",
+        projectSlugOrId: "my-project",
+        monitorSlug: "my-monitor",
+      });
+    });
+
     it("parses monitors URL", () => {
       expect(
         parseSentryUrl("https://my-org.sentry.io/monitors/heartbeat-check/"),
@@ -533,6 +546,68 @@ describe("parseSentryUrl", () => {
       );
       expect(result.type).toBe("unknown");
     });
+  });
+
+  describe("metric alert URLs", () => {
+    it("parses a metric alert notification URL", () => {
+      expect(
+        parseSentryUrl(
+          "https://my-org.sentry.io/alerts/rules/details/281012/?alert=10606471897&detection_type=static&referrer=metric-alert-slack",
+        ),
+      ).toEqual({
+        type: "metric_alert",
+        organizationSlug: "my-org",
+        alertRuleId: "281012",
+      });
+    });
+
+    it("parses a metric alert URL with organizations path", () => {
+      expect(
+        parseSentryUrl(
+          "https://sentry.io/organizations/my-org/alerts/rules/details/123/",
+        ),
+      ).toEqual({
+        type: "metric_alert",
+        organizationSlug: "my-org",
+        alertRuleId: "123",
+      });
+    });
+
+    it("parses a metric alert URL under /issues/", () => {
+      expect(
+        parseSentryUrl(
+          "https://my-org.sentry.io/issues/alerts/rules/details/42/",
+        ),
+      ).toEqual({
+        type: "metric_alert",
+        organizationSlug: "my-org",
+        alertRuleId: "42",
+      });
+    });
+
+    it.each([
+      "https://my-org.sentry.io/alerts/rules/",
+      "https://my-org.sentry.io/alerts/rules/backend/123/details/",
+    ])("returns unknown for non-metric alert URL %s", (url) => {
+      expect(parseSentryUrl(url).type).toBe("unknown");
+    });
+  });
+
+  describe("alert URLs", () => {
+    it.each([
+      "https://my-org.sentry.io/monitors/alerts/852660/",
+      "https://my-org.sentry.io/monitors/alerts/852660/edit/",
+      "https://sentry.io/organizations/my-org/monitors/alerts/852660/",
+    ])(
+      "parses an alert notification URL %s as an Alert, not a monitor",
+      (url) => {
+        expect(parseSentryUrl(url)).toEqual({
+          type: "alert",
+          organizationSlug: "my-org",
+          alertRuleId: "852660",
+        });
+      },
+    );
   });
 
   describe("dashboard URLs", () => {

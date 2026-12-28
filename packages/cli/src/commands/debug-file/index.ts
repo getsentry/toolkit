@@ -1,0 +1,37 @@
+/**
+ * sentry debug-file
+ *
+ * Route map for debug file commands.
+ */
+
+import { buildRouteMap } from "../../lib/route-map.js";
+import { topLevelBrief } from "../../top-level-briefs.js";
+import { bundleJvmCommand } from "./bundle-jvm.js";
+import { bundleSourcesCommand } from "./bundle-sources.js";
+import { checkCommand } from "./check.js";
+import { dartSymbolMapRoute } from "./dart-symbol-map/index.js";
+import { findCommand } from "./find.js";
+import { printSourcesCommand } from "./print-sources.js";
+import { proguardRoute } from "./proguard/index.js";
+import { uploadCommand } from "./upload.js";
+import { wasmRoute } from "./wasm/index.js";
+
+export const debugFileRoute = buildRouteMap({
+  routes: {
+    check: checkCommand,
+    find: findCommand,
+    upload: uploadCommand,
+    "print-sources": printSourcesCommand,
+    "bundle-sources": bundleSourcesCommand,
+    "bundle-jvm": bundleJvmCommand,
+    proguard: proguardRoute,
+    "dart-symbol-map": dartSymbolMapRoute,
+    wasm: wasmRoute,
+  },
+  docs: {
+    brief: topLevelBrief("debug-file"),
+    fullDescription:
+      "Create and manage debug information files (DIFs) for source context " +
+      "in Sentry stack traces.",
+  },
+});

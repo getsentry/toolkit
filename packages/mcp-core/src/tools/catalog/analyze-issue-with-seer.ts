@@ -35,8 +35,8 @@ import type { ServerContext } from "../../types";
 export default defineTool({
   name: "analyze_issue_with_seer",
   title: "Analyze Issue with Seer",
-  skills: ["seer"], // Only available in seer skill
-  requiredScopes: [], // No Sentry API scopes required - authorization via 'seer' skill
+  access: ["seer"], // Only available in seer access
+  requiredScopes: [], // No Sentry API scopes required - authorization via 'seer' access
   description:
     "Run Seer AI root cause analysis on a Sentry issue and return the root cause, affected code locations, and a suggested code fix. Returns an existing analysis at once; a new one takes minutes, so call it only when the user asks for Seer or a fix, or the issue details do not show the cause. Does not support metric alert issues.",
   inputSchema: {
@@ -49,6 +49,7 @@ export default defineTool({
       .describe("Extra guidance for the analysis.")
       .optional(),
   },
+  undo: { irreversible: "Starts a Seer analysis, which no tool cancels." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,
@@ -118,7 +119,7 @@ export default defineTool({
         // Sentry answers 402 before starting a run when the org is out of
         // Seer credits or quota.
         if (error instanceof ApiError && error.status === 402) {
-          output += `## Analysis Not Started\n\n${getSeerPaymentRequiredMessage(error.responseBody)}\n`;
+          output += `## Analysis Not Started\n\n${getSeerPaymentRequiredMessage(error.responseBody, apiService.getSeerAutoReloadUrl(orgSlug))}\n`;
           // The failed run may already hold paid-for analysis, e.g. a root
           // cause found before the org ran out of credits.
           const previousOutput = previousRun
@@ -213,6 +214,8 @@ export default defineTool({
           output += `\n**Status**: ${status}\n`;
           output += getFailureReasonGuidance(
             autofixState.autofix.failure_reason,
+            autofixState.autofix.credit_denial_reason,
+            apiService.getSeerAutoReloadUrl(orgSlug),
           );
           output += getHumanInterventionGuidance(status);
         }
@@ -230,10 +233,12 @@ export default defineTool({
       }
 
       // Wait before next poll
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       await sleep(SEER_POLLING_INTERVAL, context.signal);
 
       // Refresh state with error handling
       try {
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
         autofixState = await retryWithBackoff(
           () =>
             apiService.getAutofixState({

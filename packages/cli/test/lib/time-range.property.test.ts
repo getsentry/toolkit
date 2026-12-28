@@ -16,11 +16,13 @@ import {
 import { describe, expect, test } from "vitest";
 import {
   parsePeriod,
+  parseTimestamp,
   serializeTimeRange,
   timeRangeToApiParams,
   timeRangeToSeconds,
 } from "../../src/lib/time-range.js";
 import { DEFAULT_NUM_RUNS } from "../model-based/helpers.js";
+import { at } from "../helpers.js";
 
 // ---------------------------------------------------------------------------
 // Arbitraries
@@ -44,7 +46,7 @@ const sortedDatePairArb = array(isoDateArb, { minLength: 2, maxLength: 2 }).map(
     const sorted = [...dates].sort();
     // Ensure they're different (no zero-length range issues)
     if (sorted[0] === sorted[1]) {
-      const d = new Date(sorted[1]);
+      const d = new Date(at(sorted, 1));
       d.setDate(d.getDate() + 1);
       sorted[1] = d.toISOString().slice(0, 10);
     }
@@ -316,6 +318,25 @@ describe("property: timeRangeToSeconds", () => {
       property(isoDateArb, (d) => {
         expect(timeRangeToSeconds(parsePeriod(`${d}..`))).toBeUndefined();
         expect(timeRangeToSeconds(parsePeriod(`..${d}`))).toBeUndefined();
+      }),
+      { numRuns: DEFAULT_NUM_RUNS },
+    );
+  });
+});
+
+describe("property: parseTimestamp", () => {
+  /** Whole seconds from 1970 up to the millisecond threshold (year 5138). */
+  const secondsArb = integer({ min: 0, max: 99_999_999_999 });
+
+  test("reads Unix seconds, milliseconds, and ISO 8601 as the same instant", () => {
+    fcAssert(
+      property(secondsArb, (seconds) => {
+        const iso = new Date(seconds * 1000).toISOString();
+        expect(parseTimestamp(String(seconds))).toBe(iso);
+        expect(parseTimestamp(iso)).toBe(iso);
+        if (seconds * 1000 >= 1e11) {
+          expect(parseTimestamp(String(seconds * 1000))).toBe(iso);
+        }
       }),
       { numRuns: DEFAULT_NUM_RUNS },
     );

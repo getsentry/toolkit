@@ -1,0 +1,148 @@
+/** `sentry local serve`: OTLP/HTTP on port 4318 into its session. */
+
+import type { Server } from "node:http";
+import { Hono } from "hono";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { listenOtlpPort } from "../../../src/commands/local/otlp-port.js";
+import { tryListen } from "../../../src/commands/local/server.js";
+import { originalFetch } from "../../helpers.js";
+import { startSession, type TestSession } from "./session-server.js";
+
+const span = (spanId: string, attributes: Record<string, string> = {}) => ({
+  traceId: "89143b0763095bd9c9955e8175d1fb24",
+  spanId,
+  name: "job",
+  kind: 3,
+  startTimeUnixNano: "1700000000000000000",
+  endTimeUnixNano: "1700000001000000000",
+  attributes: Object.entries(attributes).map(([key, stringValue]) => ({
+    key,
+    value: { stringValue },
+  })),
+});
+const TRACES = {
+  resourceSpans: [{ scopeSpans: [{ spans: [span("0000000000000001")] }] }],
+};
+const LOGS = {
+  resourceLogs: [
+    { scopeLogs: [{ logRecords: [{ body: { stringValue: "hello" } }] }] },
+  ],
+};
+
+const post = (body: unknown, headers: Record<string, string> = {}) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json", ...headers },
+  body: JSON.stringify(body),
+});
+
+const mockedFetch = globalThis.fetch;
+const servers: Server[] = [];
+let session: TestSession;
+const close = (server: Server) =>
+  new Promise<void>((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections();
+  });
+// Probes and exports here only reach this process's own loopback servers.
+beforeEach(async () => {
+  globalThis.fetch = originalFetch();
+  session = await startSession();
+});
+afterEach(async () => {
+  globalThis.fetch = mockedFetch;
+  await Promise.all(servers.splice(0).map(close));
+  await session.close();
+});
+
+async function listen(app: Hono): Promise<{ server: Server; port: number }> {
+  const listening = await tryListen(app, 0, "127.0.0.1");
+  servers.push(listening.server);
+  return listening;
+}
+
+/** A port that was free a moment ago. */
+async function freePort(): Promise<number> {
+  const { server, port } = await tryListen(new Hono(), 0, "127.0.0.1");
+  await close(server);
+  return port;
+}
+
+describe("the OTLP port", () => {
+  const setup = () => {
+    const app = session.listener({ reads: false });
+    return {
+      request: (path: string, init?: RequestInit, host = "localhost") =>
+        app.request(`http://${host}:4318${path}`, init),
+      types: () =>
+        session.buffer
+          .read({ all: true })
+          .map((container) => container.getEventTypes()),
+    };
+  };
+
+  test("feeds traces and logs into the session", async () => {
+    const { request, types } = setup();
+    expect((await request("/v1/traces", post(TRACES))).status).toBe(200);
+    expect((await request("/v1/logs/", post(LOGS))).status).toBe(200);
+    expect(types()).toEqual(expect.arrayContaining([["span"], ["log"]]));
+  });
+
+  test("applies the session's Origin and Host rules", async () => {
+    const { request, types } = setup();
+    const from = (origin: string) => post(TRACES, { Origin: origin });
+    const hosted = await request(
+      "/v1/traces",
+      from("https://local.sentry.dev"),
+    );
+    expect(hosted.status).toBe(403);
+    const other = await request("/v1/traces", from("https://evil.example"));
+    expect(other.status).toBe(403);
+    expect(types()).toEqual([]);
+    const page = await request("/v1/traces", from("http://localhost:3000"));
+    expect(page.headers.get("access-control-allow-origin")).toBe(
+      "http://localhost:3000",
+    );
+    const container = await request(
+      "/v1/traces",
+      post(TRACES),
+      "host.docker.internal",
+    );
+    expect(container.status).toBe(200);
+  });
+
+  test("drops spans of the exporter's own requests to it", async () => {
+    const { request, types } = setup();
+    const own = span("0000000000000002", {
+      "http.request.method": "POST",
+      "url.full": "http://localhost:4318/v1/traces",
+    });
+    const body = { resourceSpans: [{ scopeSpans: [{ spans: [own] }] }] };
+    expect((await request("/v1/traces", post(body))).status).toBe(200);
+    expect(types()).toEqual([]);
+  });
+});
+
+describe("listenOtlpPort", () => {
+  test("listens until its signal aborts", async () => {
+    const app = session.listener({ reads: false });
+    const controller = new AbortController();
+    const port = await freePort();
+    const url = await listenOtlpPort(app, controller.signal, "127.0.0.1", port);
+    expect(url).toBe(`http://127.0.0.1:${port}`);
+    const response = await fetch(`${url}/v1/traces`, post(TRACES));
+    expect(response.status).toBe(200);
+    expect(session.buffer.read({ all: true })).toHaveLength(1);
+
+    controller.abort();
+    await expect(fetch(`${url}/v1/traces`, post(TRACES))).rejects.toThrow();
+  });
+
+  test("leaves the port to another process that holds it", async () => {
+    const app = session.listener({ reads: false });
+    const { port } = await listen(new Hono());
+    const { signal } = new AbortController();
+    expect(await listenOtlpPort(app, signal, "127.0.0.1", port)).toBe(
+      undefined,
+    );
+  });
+});

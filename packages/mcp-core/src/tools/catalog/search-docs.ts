@@ -39,7 +39,7 @@ export const searchDocsOutputSchema = z.object({
 export default defineTool({
   name: "search_docs",
   title: "Search Sentry Docs",
-  skills: ["inspect", "docs"], // Docs is retained for legacy docs-only grants.
+  access: ["inspect", "docs"], // Docs is retained for legacy docs-only grants.
   requiredScopes: [],
   description: ({ experimentalMode, availableToolNames, directToolNames }) => {
     const getDocInstruction = formatAvailableToolCallInstruction({
@@ -103,7 +103,7 @@ export default defineTool({
           maxResults: params.maxResults,
           guide: params.guide,
         }),
-        signal: context.signal,
+        ...(context.signal ? { signal: context.signal } : {}),
       },
       15000, // 15 second timeout
     );

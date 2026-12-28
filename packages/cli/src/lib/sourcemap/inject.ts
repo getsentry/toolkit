@@ -11,16 +11,22 @@ import ignore from "ignore";
 import picomatch from "picomatch";
 import { NODE_MODULES_DIRNAME } from "../constants.js";
 import { ValidationError } from "../errors.js";
+import { mapBounded } from "../fan-out.js";
+import { isRegularFile } from "../fs-utils.js";
 import { logger } from "../logger.js";
 import { isLikelyBinary } from "../scan/binary.js";
+import { CONCURRENCY_LIMIT } from "../scan/constants.js";
 import { walkFiles } from "../scan/index.js";
 import {
   hasDebugIdRegistration,
+  type InjectSkipReason,
   injectDebugId,
   injectInlineDebugId,
   readJsDebugId,
+  readRegisteredDebugId,
   readSourcemapDebugId,
 } from "./debug-id.js";
+import { isHermesBytecode } from "./hermes.js";
 import {
   type DecodedInlineMap,
   isInlineSourcemapUrl,
@@ -53,32 +59,34 @@ export type InjectResult = {
    * Path to the companion sourcemap on disk. Set only for external maps;
    * `undefined` for inline maps (which have no standalone file).
    */
-  mapPath?: string;
+  mapPath?: string | undefined;
   /** Whether injection changed the files (or would change them in dry-run mode). */
   injected: boolean;
-  /** The debug ID (injected or pre-existing). */
+  /** The debug ID (injected or pre-existing), or `""` when there is none. */
   debugId: string;
+  /** Set when the file was left without a debug ID, and why. */
+  skipReason?: InjectSkipReason | undefined;
   /**
    * The debug-ID-injected sourcemap content, as a Buffer. Populated only for
    * inline maps (which have no `.map` file on disk) so the upload path can
    * ship it as a standalone artifact. `undefined` for external maps — read
    * those from `mapPath` instead.
    */
-  injectedMapContent?: Buffer;
+  injectedMapContent?: Buffer | undefined;
 };
 
 /** Options for directory-level injection. */
 export type InjectDirectoryOptions = {
   /** File extensions to process (default: .js, .cjs, .mjs). */
-  extensions?: string[];
+  extensions?: string[] | undefined;
   /** If true, report what would be modified without writing. */
-  dryRun?: boolean;
+  dryRun?: boolean | undefined;
   /** Glob patterns (gitignore-style) to exclude from processing. */
   ignorePatterns?: string[];
   /** Pre-built ignore matcher (takes precedence over ignorePatterns). */
-  ignoreMatcher?: ReturnType<typeof ignore>;
+  ignoreMatcher?: ReturnType<typeof ignore> | undefined;
   /** Keep only pairs this filter accepts. See {@link UploadTarget.include}. */
-  include?: PathFilter;
+  include?: PathFilter | undefined;
 };
 
 /**
@@ -141,7 +149,7 @@ async function isDirectory(path: string): Promise<boolean> {
 }
 
 /** POSIX path of `path` relative to `absDir`, for glob and ignore matching. */
-function relativePosix(absDir: string, path: string): string {
+export function relativePosix(absDir: string, path: string): string {
   return relative(absDir, path).replaceAll("\\", "/");
 }
 
@@ -172,27 +180,44 @@ export async function injectDirectory(
     options.include,
   );
 
+  if (options.dryRun) {
+    return await mapBounded(
+      filePairs,
+      async ({ jsPath, map }): Promise<InjectResult> => {
+        // Match the real run's ID precedence and runtime registration check.
+        const jsBytes = await readFile(jsPath);
+        const js = jsBytes.toString("utf-8");
+        const hermes = isHermesBytecode(jsBytes);
+        const binary = hermes || isLikelyBinary(jsBytes);
+        const existing = await readPairDebugId(js, map);
+        const mapPath = map.kind === "external" ? map.mapPath : undefined;
+        if (hermes && !existing) {
+          return { jsPath, map, mapPath, ...hermesSkip() };
+        }
+        // An ID the bundle only registers at runtime is reused; the file still
+        // changes, since the comment and the map ID are written.
+        const registered =
+          existing || binary ? undefined : readRegisteredDebugId(js);
+        return {
+          jsPath,
+          map,
+          mapPath,
+          injected: !(
+            existing &&
+            (binary || hasDebugIdRegistration(js, existing))
+          ),
+          debugId: existing ?? registered ?? "(pending)",
+        };
+      },
+      CONCURRENCY_LIMIT,
+    );
+  }
+
   const results: InjectResult[] = [];
   for (const { jsPath, map } of filePairs) {
     const mapPath = map.kind === "external" ? map.mapPath : undefined;
-    if (options.dryRun) {
-      // Match the real run's ID precedence and runtime registration check.
-      const jsBytes = await readFile(jsPath);
-      const js = jsBytes.toString("utf-8");
-      const existing = readJsDebugId(js) ?? (await readMapDebugId(map));
-      results.push({
-        jsPath,
-        map,
-        mapPath,
-        injected: !(
-          existing &&
-          (isLikelyBinary(jsBytes) || hasDebugIdRegistration(js, existing))
-        ),
-        debugId: existing ?? "(pending)",
-      });
-      continue;
-    }
     if (map.kind === "external") {
+      // oxlint-disable-next-line no-await-in-loop -- two bundles can reference one map file, so writes run one pair at a time
       const r = await injectDebugId(jsPath, map.mapPath);
       results.push({
         jsPath,
@@ -200,8 +225,10 @@ export async function injectDirectory(
         mapPath,
         injected: r.wasInjected,
         debugId: r.debugId,
+        skipReason: r.skipReason,
       });
     } else {
+      // oxlint-disable-next-line no-await-in-loop -- two bundles can reference one map file, so writes run one pair at a time
       const r = await injectInlineDebugId(jsPath, map.decoded);
       results.push({
         jsPath,
@@ -210,10 +237,76 @@ export async function injectDirectory(
         injected: r.wasInjected,
         debugId: r.debugId,
         injectedMapContent: r.injectedMapContent,
+        skipReason: r.skipReason,
       });
     }
   }
   return results;
+}
+
+/**
+ * Read the debug IDs that discovered pairs already carry, without changing
+ * any file. Used by `sourcemap upload --no-rewrite`, which uploads the files
+ * as-is but must still send the IDs a bundler or an earlier `inject` wrote.
+ * A file with no comment and no map ID may still register one at runtime;
+ * that ID is sent, as `inject` would reuse it.
+ *
+ * @param pairs - Pairs from {@link discoverFilePairs}
+ * @returns One result per pair, with `injected: false` and `debugId` set to
+ *   the existing ID, or `""` when the pair carries none
+ */
+export async function readExistingDebugIds(
+  pairs: FilePair[],
+): Promise<InjectResult[]> {
+  return await mapBounded(
+    pairs,
+    async ({ jsPath, map }): Promise<InjectResult> => {
+      const jsBytes = await readFile(jsPath);
+      const js = jsBytes.toString("utf-8");
+      const hermes = isHermesBytecode(jsBytes);
+      const existing = await readPairDebugId(js, map);
+      const mapPath = map.kind === "external" ? map.mapPath : undefined;
+      if (hermes && !existing) {
+        return { jsPath, map, mapPath, ...hermesSkip() };
+      }
+      const registered =
+        existing || hermes || isLikelyBinary(jsBytes)
+          ? undefined
+          : readRegisteredDebugId(js);
+      return {
+        jsPath,
+        map,
+        mapPath,
+        injected: false,
+        debugId: existing ?? registered ?? "",
+      };
+    },
+    CONCURRENCY_LIMIT,
+  );
+}
+
+/**
+ * Result fields for a Hermes bundle with no debug ID, which is never written
+ * (see {@link injectDebugId}).
+ */
+function hermesSkip(): Pick<
+  InjectResult,
+  "injected" | "debugId" | "skipReason"
+> {
+  return { injected: false, debugId: "", skipReason: "hermes_bytecode" };
+}
+
+/**
+ * Read the debug ID a pair already carries: the JS `//# debugId=` comment,
+ * else the sourcemap's `debug_id` / `debugId`. The same precedence
+ * {@link injectDebugId} uses, so a dry run and `--no-rewrite` report the ID
+ * a real injection would keep.
+ */
+async function readPairDebugId(
+  js: string,
+  map: MapSource,
+): Promise<string | undefined> {
+  return readJsDebugId(js) ?? (await readMapDebugId(map));
 }
 
 /**
@@ -333,6 +426,7 @@ async function readDirectiveTail(filePath: string): Promise<Buffer> {
       const readSize = Math.min(DIRECTIVE_CHUNK_BYTES, end);
       const offset = end - readSize;
       const buf = Buffer.alloc(readSize);
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       await fh.read(buf, 0, readSize, offset);
       chunks.unshift(buf);
       collected += readSize;
@@ -594,40 +688,54 @@ async function findCompanionMap(
  *   dropping large JS files would skip debug-ID injection on the
  *   exact bundles users care about most.
  */
-const SOURCEMAP_SKIP_DIRS: readonly string[] = [NODE_MODULES_DIRNAME];
+export const SOURCEMAP_SKIP_DIRS: readonly string[] = [NODE_MODULES_DIRNAME];
 
 /**
- * Build an `ignore` matcher from user-provided patterns and/or an
- * ignore-file path. Returns `undefined` when no patterns are active.
+ * Build an `ignore` matcher from user-provided patterns and/or
+ * ignore-file paths. Returns `undefined` when no patterns are active.
+ *
+ * @throws {ValidationError} If an ignore file does not exist.
  */
 export async function buildIgnoreMatcher(
-  patterns?: string[],
-  ignoreFilePath?: string,
+  patterns?: readonly string[],
+  ignoreFilePaths?: string | readonly string[],
 ): Promise<ReturnType<typeof ignore> | undefined> {
-  const hasPatterns = patterns && patterns.length > 0;
-  if (!(hasPatterns || ignoreFilePath)) {
+  const hasPatterns = patterns !== undefined && patterns.length > 0;
+  const files =
+    typeof ignoreFilePaths === "string"
+      ? [ignoreFilePaths]
+      : (ignoreFilePaths ?? []);
+  if (!hasPatterns && files.length === 0) {
     return;
   }
   const ig = ignore();
   if (hasPatterns) {
-    ig.add(patterns);
+    ig.add([...patterns]);
   }
-  if (ignoreFilePath) {
-    try {
-      const content = await readFile(ignoreFilePath, "utf-8");
-      ig.add(content);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code === "ENOENT") {
-        throw new ValidationError(
-          `Ignore file '${ignoreFilePath}' does not exist.`,
-          "ignore-file",
-        );
-      }
-      throw err;
-    }
+  for (const content of await Promise.all(files.map(readIgnoreFile))) {
+    ig.add(content);
   }
   return ig;
+}
+
+/**
+ * Read one `--ignore-file`.
+ *
+ * @throws {ValidationError} If the file does not exist.
+ */
+async function readIgnoreFile(ignoreFilePath: string): Promise<string> {
+  try {
+    return await readFile(ignoreFilePath, "utf-8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") {
+      throw new ValidationError(
+        `Ignore file '${ignoreFilePath}' does not exist.`,
+        "ignore-file",
+      );
+    }
+    throw err;
+  }
 }
 
 /**
@@ -739,16 +847,18 @@ export async function assertDirectoryReadable(dir: string): Promise<void> {
 }
 
 /**
- * Counts of JS and `.map` files in a directory, used by
+ * Counts of JS, `.map` and `.wasm` files in a directory, used by
  * {@link buildEmptyDiscoveryError} to tailor the zero-pairs error.
  */
 export type DiscoveryDiagnostic = {
   jsFiles: number;
   mapFiles: number;
+  /** WebAssembly modules with no `.wasm.map` next to them. */
+  wasmFiles: number;
 };
 
 /**
- * Count JS and `.map` files in a single walker pass. Only called on
+ * Count JS, `.map` and `.wasm` files in a single walker pass. Only called on
  * the zero-pairs error path.
  */
 export async function diagnoseEmptyDiscovery(
@@ -761,10 +871,12 @@ export async function diagnoseEmptyDiscovery(
     ? new Set(options.extensions.map((e) => (e.startsWith(".") ? e : `.${e}`)))
     : new Set(DEFAULT_EXTENSIONS);
   extensions.add(".map");
+  extensions.add(".wasm");
 
   const absDir = resolvePath(dir);
   let jsFiles = 0;
   let mapFiles = 0;
+  let wasmFiles = 0;
   for await (const entry of walkFiles({
     cwd: absDir,
     extensions,
@@ -785,11 +897,21 @@ export async function diagnoseEmptyDiscovery(
     }
     if (isMap) {
       mapFiles += 1;
+    } else if (entry.absolutePath.endsWith(".wasm")) {
+      // A module with its map was ignored, not forgotten: don't blame it.
+      if (
+        !(await isRegularFile(
+          `${entry.absolutePath}.map`,
+          "diagnoseEmptyDiscovery",
+        ))
+      ) {
+        wasmFiles += 1;
+      }
     } else {
       jsFiles += 1;
     }
   }
-  return { jsFiles, mapFiles };
+  return { jsFiles, mapFiles, wasmFiles };
 }
 
 /**
@@ -804,12 +926,12 @@ export type SourcemapResolution = {
    * Absolute path to the resolved companion sourcemap, or `undefined`
    * when no external `.map` file could be located on disk.
    */
-  mapPath?: string;
+  mapPath?: string | undefined;
   /**
    * Raw value of the last `//# sourceMappingURL=` directive in the file,
    * or `undefined` when no directive is present.
    */
-  sourceMappingUrl?: string;
+  sourceMappingUrl?: string | undefined;
   /**
    * True when the `sourceMappingURL` is an inline `data:` URL (embedded
    * base64 sourcemap) rather than an external file reference.
@@ -823,7 +945,7 @@ export type SourcemapResolution = {
    * The embedded `//# debugId=<uuid>` value, or `undefined` when the
    * file has not been injected yet.
    */
-  debugId?: string;
+  debugId?: string | undefined;
 };
 
 /**
@@ -966,7 +1088,18 @@ export function buildEmptyDiscoveryError(
   dir: string,
   diag: DiscoveryDiagnostic,
 ): ValidationError {
-  const { jsFiles, mapFiles } = diag;
+  const { jsFiles, mapFiles, wasmFiles } = diag;
+  const wasmMissingMaps =
+    `Found ${wasmFiles} .wasm file(s) in '${dir}' but no ` +
+    "`<name>.wasm.map` next to them. Build them with a source map " +
+    "(Emscripten: `-gsource-map`).";
+  if (jsFiles === 0 && wasmFiles > 0) {
+    return new ValidationError(
+      `${wasmMissingMaps} Pass --allow-empty to suppress.`,
+      "directory",
+    );
+  }
+  const wasmHint = wasmFiles > 0 ? ` ${wasmMissingMaps}` : "";
   if (jsFiles === 0 && mapFiles === 0) {
     return new ValidationError(
       `Directory '${dir}' contains no JS or sourcemap files. ` +
@@ -979,7 +1112,7 @@ export function buildEmptyDiscoveryError(
     return new ValidationError(
       `Found ${jsFiles} JS file(s) in '${dir}' but no companion .map ` +
         "files. Your bundler is not emitting sourcemaps. " +
-        `${sourcemapSettingHint(dir)} Pass --allow-empty to suppress.`,
+        `${sourcemapSettingHint(dir)}${wasmHint} Pass --allow-empty to suppress.`,
       "directory",
     );
   }
@@ -995,8 +1128,8 @@ export function buildEmptyDiscoveryError(
     `Found ${jsFiles} JS and ${mapFiles} .map file(s) in '${dir}' but ` +
       "no JS file has a sourcemap: none has a sibling `<name>.map` or a " +
       "`//# sourceMappingURL=` comment pointing at a map in this " +
-      `directory. ${sourcemapSettingHint(dir)} Pass --allow-empty to ` +
-      "suppress.",
+      `directory. ${sourcemapSettingHint(dir)}${wasmHint} Pass ` +
+      "--allow-empty to suppress.",
     "directory",
   );
 }

@@ -26,6 +26,8 @@ token = sntrys_...
 | `[defaults]` | `url` | Sentry base URL (for self-hosted) |
 | `[auth]` | `token` | Auth token (mapped to `SENTRY_AUTH_TOKEN`) |
 
+A self-hosted `url` is used only when it matches the server your credentials are scoped to, such as the server named inside an organization auth token (`sntrys_...`) in `[auth] token`, or a server you logged in to with `sentry auth login --url`. Otherwise the CLI refuses to run, so changing the `url` alone can't send your token to another host.
+
 ### Monorepo Setup
 
 In monorepos, place a `.sentryclirc` at the repo root with your org, then add per-package configs with just the project:
@@ -49,12 +51,13 @@ When the CLI needs to determine your org and project, it checks these sources in
 1. **Explicit CLI arguments** — `sentry issue list my-org/my-project`
 2. **Environment variables** — `SENTRY_ORG` / `SENTRY_PROJECT`
 3. **`.sentryclirc` config file** — walked up from CWD, merged with `~/.sentryclirc`
-4. **Persistent defaults** — set via `sentry cli defaults`
-5. **DSN auto-detection** — scans source code and `.env` files
-6. **Directory name inference** — matches your directory name against project slugs
-7. **Your account** — when you can reach exactly one organization, it is used. Commands that need a project also need that organization to have exactly one project
+4. **DSN auto-detection** — scans source code and `.env` files. On sentry.io, the CLI then links the project it found to the repository of your git remote (as a `cli` link), so the next lookup by repository and other Sentry features, such as Seer, can use it. It prints a line when it adds a link, with the `sentry project unlink` command that removes it. After you unlink a project, the CLI on that machine does not link it to the repository again. The CLI adds no link with `--dry-run`, for a DSN from the `SENTRY_DSN` environment variable, when the DSNs name several projects, or when you or the CLI already linked the project to another repository. Linking needs the `project:write` scope and is skipped quietly without it. To turn it off, run `sentry cli defaults auto-link off`
+5. **Persistent defaults** — set via `sentry cli defaults`. They apply in every directory, so a DSN in the current project wins over a default saved elsewhere
+6. **Linked repository** — finds the repository of your `upstream` or `origin` git remote in Sentry and uses the projects linked to it, such as by SCM-first project creation or code mappings. In a monorepo, it picks the projects whose code mappings cover the current directory. The lookup is cached for a day; `--fresh` refreshes it
+7. **Directory name inference** — matches your directory name against project slugs
+8. **Your account** — when you can reach exactly one organization, it is used. Commands that need a project also need that organization to have exactly one project
 
-The first source that provides both org and project wins. For org-only commands, only the org is needed.
+The first source that provides both org and project wins. For org-only commands, only the org is needed. A default organization is still checked before DSN detection.
 
 Full issue short IDs, such as `sentry issue view FRONT-ABC`, only need the org:
 `SENTRY_ORG`, `.sentryclirc`, and persistent defaults scope the lookup in that order.
@@ -67,7 +70,7 @@ If you previously used the legacy `sentry-cli` and have a `~/.sentryclirc` file,
 
 ## Persistent Defaults
 
-Use `sentry cli defaults` to set persistent defaults for organization, project, URL, custom headers, CA certificate, telemetry, agent skills, inline graphics, and tips. These are stored in the CLI's local database and apply to all commands.
+Use `sentry cli defaults` to set persistent defaults for organization, project, URL, custom headers, CA certificate, telemetry, agent skills, inline graphics, tips, and automatic repository links. These are stored in the CLI's local database and apply to all commands.
 
 ```bash
 sentry cli defaults org my-org           # Set default organization
@@ -75,6 +78,7 @@ sentry cli defaults project my-project   # Set default project
 sentry cli defaults url https://...      # Set Sentry URL (self-hosted)
 sentry cli defaults telemetry off        # Disable telemetry
 sentry cli defaults tips off             # Hide Tip: hints in command output
+sentry cli defaults auto-link off        # Never link projects to repositories automatically
 sentry cli defaults                      # Show all current defaults
 sentry cli defaults org --clear          # Clear a specific default
 ```
@@ -92,9 +96,11 @@ export SENTRY_DISABLE_TIPS=1   # per-session, overrides the stored preference
 
 Only the tips are removed. Pagination hints, dry-run and cancellation notices, and the cache-age footer (`cached · 3m ago · use -f to refresh`) are still shown.
 
+Hints print below the output only on a terminal. When stdout is piped or redirected, they go to stderr, so `$(sentry release propose-version)` captures just the version.
+
 ## Telemetry
 
-The CLI sends usage data and error reports about itself to Sentry. To opt out, set `SENTRY_CLI_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`, or run `sentry cli defaults telemetry off`.
+The CLI sends usage data and error reports about itself to Sentry. To opt out, set `SENTRY_CLI_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`, or run `sentry cli defaults telemetry off`. Either variable opts out with any value except an empty or false-like one (`0`, `false`, `no`, `off`), so `DO_NOT_TRACK=true` works too.
 
 When telemetry can't be sent, for example while offline or when a firewall blocks Sentry, the CLI keeps it in its local database and sends up to 10 stored envelopes on each later run. The cache holds at most 100 envelopes and 4 MiB, compressed. When it's full, the oldest usage data goes first, then the oldest error reports. It discards error reports after 30 days and everything else after 4 days. Metrics, such as timings, aren't cached: when they can't be sent, they're dropped.
 

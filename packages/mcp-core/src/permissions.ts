@@ -27,7 +27,11 @@ export type Scope =
   | "event:admin" // Delete issues (includes write and read)
   | "alerts:read" // Read alert rules
   | "alerts:write" // Create/update/delete alert rules (includes read)
-  | "project:releases"; // Access release endpoints
+  | "inbox:read" // Read the user's personal inbox
+  | "inbox:write" // Mark and archive inbox items (does not include read)
+  | "project:releases" // Access release endpoints
+  | "saved_query:read"
+  | "saved_query:write";
 
 /**
  * Scope hierarchy - higher scopes include lower ones
@@ -62,8 +66,14 @@ const SCOPE_HIERARCHY: Record<Scope, Set<Scope>> = {
   "alerts:read": new Set(["alerts:read"]),
   "alerts:write": new Set(["alerts:read", "alerts:write"]),
 
+  // Inbox scopes: Sentry doesn't make inbox:write include inbox:read
+  "inbox:read": new Set(["inbox:read"]),
+  "inbox:write": new Set(["inbox:write"]),
+
   // Special scopes
   "project:releases": new Set(["project:releases"]),
+  "saved_query:read": new Set(["saved_query:read"]),
+  "saved_query:write": new Set(["saved_query:write"]),
 };
 
 /**
@@ -120,7 +130,11 @@ export const SCOPE_DESCRIPTIONS: Record<Scope, string> = {
   "event:admin": "Delete issues",
   "alerts:read": "View alert rules",
   "alerts:write": "Create, modify, and delete alert rules",
+  "inbox:read": "View your personal inbox",
+  "inbox:write": "Mark and archive items in your personal inbox",
   "project:releases": "Access release information",
+  "saved_query:read": "View saved queries",
+  "saved_query:write": "Create and update saved queries",
 };
 
 /**

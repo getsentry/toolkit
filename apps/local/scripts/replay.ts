@@ -21,17 +21,20 @@ async function envelopeFiles(path: string): Promise<string[]> {
   const info = await stat(path);
   if (info.isFile()) return [path];
   const entries = await readdir(path, { withFileTypes: true });
-  const files: string[] = [];
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    const child = join(path, entry.name);
-    if (entry.isDirectory()) files.push(...(await envelopeFiles(child)));
-    else if (
-      entry.isFile() &&
-      [".txt", ".bin", ".envelope"].includes(extname(entry.name))
-    )
-      files.push(child);
-  }
-  return files;
+  // Sorted, and flattened in that order, so envelopes replay in a stable order.
+  const nested = await Promise.all(
+    entries
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(async (entry) => {
+        const child = join(path, entry.name);
+        if (entry.isDirectory()) return await envelopeFiles(child);
+        return entry.isFile() &&
+          [".txt", ".bin", ".envelope"].includes(extname(entry.name))
+          ? [child]
+          : [];
+      }),
+  );
+  return nested.flat();
 }
 /** Replay raw bytes through the public receiver endpoint; never bypass ingestion. */
 export async function replayEnvelopes({
@@ -69,7 +72,9 @@ export async function replayEnvelopes({
   let sent = 0;
   for (let cycle = 0; cycle < repeat; cycle++)
     for (const file of files) {
+      // oxlint-disable-next-line no-await-in-loop -- replays envelopes one at a time, spaced by --interval
       if (sent && interval) await delay(interval);
+      // oxlint-disable-next-line no-await-in-loop -- replays envelopes one at a time, spaced by --interval
       const raw = await readFile(file);
       const body =
         compression === "gzip"
@@ -77,6 +82,7 @@ export async function replayEnvelopes({
           : compression === "br"
             ? brotliCompressSync(raw)
             : raw;
+      // oxlint-disable-next-line no-await-in-loop -- replays envelopes one at a time, spaced by --interval
       const response = await fetch(target, {
         method: "POST",
         headers: {
@@ -89,6 +95,7 @@ export async function replayEnvelopes({
         redirect: "error",
         signal: AbortSignal.timeout(10_000),
       });
+      // oxlint-disable-next-line no-await-in-loop -- replays envelopes one at a time, spaced by --interval
       await response.body?.cancel();
       if (!response.ok)
         throw new Error(`Receiver rejected ${file}: HTTP ${response.status}`);
@@ -120,7 +127,7 @@ async function main() {
     throw new Error("Compression must be none, gzip, or br.");
   if (positionals.length > 1)
     throw new Error("Supply at most one fixture directory or file.");
-  const spotlight = process.env.SENTRY_SPOTLIGHT;
+  const spotlight = process.env["SENTRY_SPOTLIGHT"];
   const endpoint =
     values.endpoint ??
     (spotlight && !/^(1|true|yes|on|enabled)$/i.test(spotlight)
@@ -128,9 +135,10 @@ async function main() {
       : "http://localhost:8969/stream");
   const target = new URL(endpoint);
   console.log(`Replaying envelopes to ${target.origin}${target.pathname}`);
+  const fixtures = values.fixtures ?? positionals[0];
   const count = await replayEnvelopes({
     endpoint,
-    fixtures: values.fixtures ?? positionals[0],
+    ...(fixtures !== undefined && { fixtures }),
     compression,
     interval: Number(values.interval),
     repeat: Number(values.repeat),

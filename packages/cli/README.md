@@ -43,7 +43,7 @@ yarn global add sentry
 bun add -g sentry
 ```
 
-> The npm/pnpm/yarn packages require Node.js 20+. On Node.js 22.15+ the CLI uses the built-in `node:sqlite`; on Node.js 20–22.14 it transparently falls back to a bundled WASM SQLite driver.
+> The npm/pnpm/yarn packages require Node.js 20+. On Node.js 22.15+ the CLI uses the built-in `node:sqlite`; on Node.js 20–22.14 it falls back to a WASM SQLite driver from the optional `@sentry/cli-sqlite-wasm` dependency, which npm and pnpm install only on those versions.
 
 Homebrew and package manager installs don't add agent skills (package managers also skip shell completions). Run `sentry cli setup` once afterwards; see the [installation guide](https://cli.sentry.dev/getting-started/).
 
@@ -123,7 +123,7 @@ Options (all optional):
 - `text` — Return human-readable string instead of parsed JSON (affects `run()` only).
 - `cwd` — Working directory for DSN auto-detection. Defaults to `process.cwd()`.
 - `headers` — Extra HTTP headers for self-hosted instances behind a reverse proxy (same as `SENTRY_CUSTOM_HEADERS`). Ignored for sentry.io.
-- `signal` — `AbortSignal` to cancel streaming commands (`--follow`, `--refresh`).
+- `signal` — `AbortSignal` to cancel streaming commands (`log tail`, `dashboard view --refresh`).
 
 Streaming commands return `AsyncIterable` — use `for await...of` and `break` to stop.
 
@@ -136,7 +136,7 @@ Errors are thrown as `SentryError` with `.exitCode` and `.stderr`.
 ### Prerequisites
 
 <!-- GENERATED:START dev-prereq -->
-- [Node.js](https://nodejs.org) v22.15+ and [pnpm](https://pnpm.io) v11.8+
+- [Node.js](https://nodejs.org) v22.15+ and [pnpm](https://pnpm.io) v12.18+
 <!-- GENERATED:END dev-prereq -->
 
 ### Setup

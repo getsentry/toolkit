@@ -15,18 +15,22 @@ import {
 } from "fast-check";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
-  buildBillingUrl,
   buildDashboardsListUrl,
   buildDashboardUrl,
   buildEventSearchUrl,
+  buildProjectIssuesUrl,
   buildLogsUrl,
+  buildProjectUrl,
+  buildReleaseUrl,
+  buildTraceUrl,
+} from "../../src/lib/sentry-page-urls.js";
+import {
+  buildBillingUrl,
   buildOrgSettingsUrl,
   buildOrgUrl,
-  buildProjectUrl,
   buildRepositorySettingsUrl,
   buildSourceCodeIntegrationsUrl,
   buildSeerSettingsUrl,
-  buildTraceUrl,
   getOrgBaseUrl,
   isSentrySaasUrl,
 } from "../../src/lib/sentry-urls.js";
@@ -37,23 +41,23 @@ let originalSentryUrl: string | undefined;
 let originalSentryHost: string | undefined;
 
 beforeEach(() => {
-  originalSentryUrl = process.env.SENTRY_URL;
-  originalSentryHost = process.env.SENTRY_HOST;
+  originalSentryUrl = process.env["SENTRY_URL"];
+  originalSentryHost = process.env["SENTRY_HOST"];
   // Clear SENTRY_HOST/SENTRY_URL for consistent base URL in tests
-  delete process.env.SENTRY_HOST;
-  delete process.env.SENTRY_URL;
+  delete process.env["SENTRY_HOST"];
+  delete process.env["SENTRY_URL"];
 });
 
 afterEach(() => {
   if (originalSentryUrl !== undefined) {
-    process.env.SENTRY_URL = originalSentryUrl;
+    process.env["SENTRY_URL"] = originalSentryUrl;
   } else {
-    delete process.env.SENTRY_URL;
+    delete process.env["SENTRY_URL"];
   }
   if (originalSentryHost !== undefined) {
-    process.env.SENTRY_HOST = originalSentryHost;
+    process.env["SENTRY_HOST"] = originalSentryHost;
   } else {
-    delete process.env.SENTRY_HOST;
+    delete process.env["SENTRY_HOST"];
   }
 });
 
@@ -297,6 +301,21 @@ describe("buildEventSearchUrl properties", () => {
         expect(url.searchParams.get("query")).toContain(eventId);
       }),
       { numRuns: DEFAULT_NUM_RUNS },
+    );
+  });
+});
+
+describe("buildProjectIssuesUrl", () => {
+  test("filters the org-subdomain issue stream to the project on SaaS", () => {
+    expect(buildProjectIssuesUrl("my-org", "1234567")).toBe(
+      "https://my-org.sentry.io/issues/?project=1234567",
+    );
+  });
+
+  test("uses the organizations path on self-hosted", () => {
+    process.env["SENTRY_URL"] = "https://sentry.example.com";
+    expect(buildProjectIssuesUrl("my-org", "42")).toBe(
+      "https://sentry.example.com/organizations/my-org/issues/?project=42",
     );
   });
 });
@@ -566,14 +585,14 @@ describe("buildDashboardUrl properties", () => {
 
 describe("SENTRY_HOST precedence", () => {
   test("SENTRY_HOST takes precedence over SENTRY_URL for URL builders", () => {
-    process.env.SENTRY_HOST = "https://host.company.com";
-    process.env.SENTRY_URL = "https://url.company.com";
+    process.env["SENTRY_HOST"] = "https://host.company.com";
+    process.env["SENTRY_URL"] = "https://url.company.com";
     expect(buildOrgUrl("my-org")).toContain("host.company.com");
     expect(buildOrgUrl("my-org")).not.toContain("url.company.com");
   });
 
   test("SENTRY_HOST alone configures self-hosted URL builders", () => {
-    process.env.SENTRY_HOST = "https://sentry.company.com";
+    process.env["SENTRY_HOST"] = "https://sentry.company.com";
     expect(getOrgBaseUrl("my-org")).toBe("https://sentry.company.com");
     expect(buildOrgUrl("my-org")).toBe(
       "https://sentry.company.com/organizations/my-org/",
@@ -585,7 +604,7 @@ describe("self-hosted URLs", () => {
   const SELF_HOSTED_URL = "https://sentry.company.com";
 
   beforeEach(() => {
-    process.env.SENTRY_URL = SELF_HOSTED_URL;
+    process.env["SENTRY_URL"] = SELF_HOSTED_URL;
   });
 
   test("getOrgBaseUrl returns base URL without subdomain", () => {
@@ -627,6 +646,12 @@ describe("self-hosted URLs", () => {
   test("buildDashboardUrl uses path-based pattern", () => {
     expect(buildDashboardUrl("my-org", "42")).toBe(
       `${SELF_HOSTED_URL}/organizations/my-org/dashboard/42/`,
+    );
+  });
+
+  test("buildReleaseUrl encodes the version, but not its @", () => {
+    expect(buildReleaseUrl("my-org", "app@1.0.0+1/2")).toBe(
+      `${SELF_HOSTED_URL}/organizations/my-org/explore/releases/app@1.0.0%2B1%2F2/`,
     );
   });
 

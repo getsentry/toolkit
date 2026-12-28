@@ -4,20 +4,13 @@
  * Successful API responses are not passed through this redactor.
  */
 
-// Session URLs are credentials too. SDK HTTP instrumentation records both full
-// URLs and relative request targets, including query-based viewer/UI routes.
-const LOCAL_INGEST_CAPABILITY =
-  /(\/_local\/v1\/sessions\/[^/?#\s"'\\]+\/ingest\/)[A-Za-z0-9_-]+/g;
-const LOCAL_SCOPED_QUERY =
-  /\/_local\/v1\/sessions\/[^/?#\s"'\\]+\/(?:stream|ui\/(?:reset|close|retention))\?[^#\s"'\\]*/g;
-
 const INVALID_BEARER_HEADER_START =
   /(\bHeaders\.(?:set|append):[ \t]*)(\\*["'])Bearer[ \t]+/gi;
 const INVALID_HEADER_END = /(?<!\\)(\\*["']) is an invalid header value/gi;
 // Header validation errors quote the entire value, including invalid newlines.
 // The end-of-string alternative also covers messages truncated by the SDK.
 const QUOTED_CREDENTIAL =
-  /(?<!\\)(\\*["'])(Bearer[ \t]+|sntry[suc]_)[\s\S]*?(?:\1|$)/gi;
+  /(?<!\\)(\\*["'])(Bearer[ \t]+|sntry[hsuc]_)[\s\S]*?(?:\1|$)/gi;
 /** Control characters can also appear escaped in serialized diagnostics. */
 const ESCAPED_CONTROL = /\\+(?:[nrtbfv]|u00[01][\da-f]|u007f|u202[89])/.source;
 const BEARER_PART = String.raw`(?:${ESCAPED_CONTROL}[ \t]*|\\+[^"'\s\\]|[^\s"'\\])`;
@@ -28,7 +21,7 @@ const BEARER_CREDENTIAL = new RegExp(
   "gi",
 );
 const SENTRY_CREDENTIAL = new RegExp(
-  String.raw`\bsntry[suc]_[A-Za-z0-9._~+/=-]+(?:(?:\r\n|(?! )[\s\x00-\x1f\x7f-\x9f]|${ESCAPED_CONTROL})[ \t]*[A-Za-z0-9._~+/=-]+)*`,
+  String.raw`\bsntry[hsuc]_[A-Za-z0-9._~+/=-]+(?:(?:\r\n|(?! )[\s\x00-\x1f\x7f-\x9f]|${ESCAPED_CONTROL})[ \t]*[A-Za-z0-9._~+/=-]+)*`,
   "gi",
 );
 // Onboarding run tokens grant write access to a run's progress. They have no
@@ -80,10 +73,6 @@ function redactInvalidBearerHeaders(text: string): string {
 /** Remove recognizable credentials from diagnostics without retaining secrets. */
 export function redactCredentialText(text: string): string {
   return redactInvalidBearerHeaders(text)
-    .replace(LOCAL_INGEST_CAPABILITY, "$1[REDACTED]")
-    .replace(LOCAL_SCOPED_QUERY, (url) =>
-      url.replace(/([?&]cap=)[^&#\s"'\\]+/g, "$1[REDACTED]"),
-    )
     .replace(QUOTED_CREDENTIAL, (_match, quote: string, prefix: string) =>
       prefix.toLowerCase().startsWith("bearer")
         ? `${quote}Bearer [REDACTED]${quote}`

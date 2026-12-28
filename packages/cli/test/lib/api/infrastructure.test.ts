@@ -8,6 +8,7 @@ import {
   MAX_PAGINATION_PAGES,
   paginate,
   rawApiRequest,
+  rawForbiddenHint,
   throwApiError,
   unwrapPaginatedResult,
   unwrapResult,
@@ -26,8 +27,8 @@ describe("SDK error compatibility", () => {
   ]);
 
   beforeEach(() => {
-    process.env.SENTRY_AUTH_TOKEN = "example-token";
-    process.env.SENTRY_FORCE_ENV_TOKEN = "1";
+    process.env["SENTRY_AUTH_TOKEN"] = "example-token";
+    process.env["SENTRY_FORCE_ENV_TOKEN"] = "1";
   });
 
   test.each([
@@ -81,6 +82,29 @@ describe("SDK error compatibility", () => {
     );
   });
 
+  test("names the failed endpoint from the response URL (CLI-5W8)", async () => {
+    const response = Response.json(
+      { detail: "Unsupported method" },
+      { status: 501 },
+    );
+    // `fetch` sets `url` on real responses; a constructed one has "".
+    Object.defineProperty(response, "url", {
+      value: "https://sentry.example/api/0/organizations/example-org/teams/",
+    });
+    const result = await listOrganizationTeams({
+      baseUrl: "https://sentry.example",
+      path: { organization_id_or_slug: "example-org" },
+      fetch: async () => response,
+    });
+
+    expect(() => unwrapResult(result, "Failed to list teams")).toThrow(
+      expect.objectContaining({
+        status: 501,
+        endpoint: "/api/0/organizations/example-org/teams/",
+      }),
+    );
+  });
+
   test("keeps network failures readable when no HTTP response exists", async () => {
     const cause = new TypeError("fetch failed");
     const result = await listOrganizationTeams({
@@ -109,6 +133,7 @@ describe("SDK error compatibility", () => {
         baseUrl: "https://sentry.example",
         path: { organization_id_or_slug: "example-org" },
         fetch: async () => {
+          // oxlint-disable-next-line typescript/only-throw-error -- the test checks that a non-Error fetch failure is preserved
           throw cause;
         },
       });
@@ -199,11 +224,10 @@ describe("throwApiError", () => {
       } catch (thrown) {
         return (thrown as ApiError).detail ?? "";
       }
-      throw new Error("expected throwApiError to throw");
     }
 
     test("self-hosted ECONNREFUSED names the URL, errno, and next step", () => {
-      process.env.SENTRY_URL = "https://sentry.example.com";
+      process.env["SENTRY_URL"] = "https://sentry.example.com";
       const detail = detailFor(
         fetchFailed("ECONNREFUSED", "connect ECONNREFUSED 10.0.0.1:443"),
       );
@@ -217,8 +241,8 @@ describe("throwApiError", () => {
     });
 
     test("names SENTRY_HOST as the override when it is the one set", () => {
-      process.env.SENTRY_HOST = "https://sentry.example.com";
-      process.env.SENTRY_URL = "https://other.example.com";
+      process.env["SENTRY_HOST"] = "https://sentry.example.com";
+      process.env["SENTRY_URL"] = "https://other.example.com";
       const detail = detailFor(
         fetchFailed("ECONNREFUSED", "connect ECONNREFUSED 10.0.0.1:443"),
       );
@@ -244,8 +268,8 @@ describe("throwApiError", () => {
     });
 
     test("a proxy variable does not replace the errno hint (fetch ignores it)", () => {
-      process.env.SENTRY_URL = "https://sentry.example.com";
-      process.env.HTTPS_PROXY = "http://user:secret@proxy.internal:3128";
+      process.env["SENTRY_URL"] = "https://sentry.example.com";
+      process.env["HTTPS_PROXY"] = "http://user:secret@proxy.internal:3128";
       const detail = detailFor(
         fetchFailed("ECONNREFUSED", "connect ECONNREFUSED 10.0.0.1:443"),
       );
@@ -255,7 +279,7 @@ describe("throwApiError", () => {
     });
 
     test("a cause without an errno still replaces 'fetch failed'", () => {
-      process.env.SENTRY_URL = "https://sentry.example.com:9";
+      process.env["SENTRY_URL"] = "https://sentry.example.com:9";
       const detail = detailFor(
         new TypeError("fetch failed", { cause: new Error("bad port") }),
       );
@@ -447,6 +471,9 @@ describe("throwApiError", () => {
         const apiError = error as ApiError;
         expect(apiError.enriched403).toBe(true);
         expect(apiError.status).toBe(403);
+        expect(apiError.reason).toBe(
+          "You do not have permission to perform this action.",
+        );
         expect(apiError.detail).toContain(
           "You do not have permission to perform this action.",
         );
@@ -551,22 +578,22 @@ describe("throwApiError", () => {
       let savedToken: string | undefined;
 
       beforeEach(() => {
-        savedAuthToken = process.env.SENTRY_AUTH_TOKEN;
-        savedToken = process.env.SENTRY_TOKEN;
-        delete process.env.SENTRY_AUTH_TOKEN;
-        delete process.env.SENTRY_TOKEN;
+        savedAuthToken = process.env["SENTRY_AUTH_TOKEN"];
+        savedToken = process.env["SENTRY_TOKEN"];
+        delete process.env["SENTRY_AUTH_TOKEN"];
+        delete process.env["SENTRY_TOKEN"];
       });
 
       afterEach(() => {
         if (savedAuthToken !== undefined) {
-          process.env.SENTRY_AUTH_TOKEN = savedAuthToken;
+          process.env["SENTRY_AUTH_TOKEN"] = savedAuthToken;
         } else {
-          delete process.env.SENTRY_AUTH_TOKEN;
+          delete process.env["SENTRY_AUTH_TOKEN"];
         }
         if (savedToken !== undefined) {
-          process.env.SENTRY_TOKEN = savedToken;
+          process.env["SENTRY_TOKEN"] = savedToken;
         } else {
-          delete process.env.SENTRY_TOKEN;
+          delete process.env["SENTRY_TOKEN"];
         }
       });
 
@@ -657,7 +684,7 @@ describe("throwApiError", () => {
     // A personal env token: the preload's `sntrys_` token gets org advice.
     useEnvSandbox(["SENTRY_AUTH_TOKEN"]);
     beforeEach(() => {
-      process.env.SENTRY_AUTH_TOKEN = "sntryu_test-token-for-unit-tests";
+      process.env["SENTRY_AUTH_TOKEN"] = "sntryu_test-token-for-unit-tests";
     });
 
     test("uses 'not recognized or has been revoked' for invalid token", () => {
@@ -772,22 +799,22 @@ describe("throwApiError", () => {
       let savedToken: string | undefined;
 
       beforeEach(() => {
-        savedAuthToken = process.env.SENTRY_AUTH_TOKEN;
-        savedToken = process.env.SENTRY_TOKEN;
-        delete process.env.SENTRY_AUTH_TOKEN;
-        delete process.env.SENTRY_TOKEN;
+        savedAuthToken = process.env["SENTRY_AUTH_TOKEN"];
+        savedToken = process.env["SENTRY_TOKEN"];
+        delete process.env["SENTRY_AUTH_TOKEN"];
+        delete process.env["SENTRY_TOKEN"];
       });
 
       afterEach(() => {
         if (savedAuthToken !== undefined) {
-          process.env.SENTRY_AUTH_TOKEN = savedAuthToken;
+          process.env["SENTRY_AUTH_TOKEN"] = savedAuthToken;
         } else {
-          delete process.env.SENTRY_AUTH_TOKEN;
+          delete process.env["SENTRY_AUTH_TOKEN"];
         }
         if (savedToken !== undefined) {
-          process.env.SENTRY_TOKEN = savedToken;
+          process.env["SENTRY_TOKEN"] = savedToken;
         } else {
-          delete process.env.SENTRY_TOKEN;
+          delete process.env["SENTRY_TOKEN"];
         }
       });
 
@@ -838,8 +865,8 @@ describe("org auth token org mismatch", () => {
     const claim = Buffer.from(
       JSON.stringify({ iat: 1, url: "https://sentry.io", org: tokenOrg }),
     ).toString("base64");
-    process.env.SENTRY_AUTH_TOKEN = `sntrys_${claim}_secret`;
-    process.env.SENTRY_FORCE_ENV_TOKEN = "1";
+    process.env["SENTRY_AUTH_TOKEN"] = `sntrys_${claim}_secret`;
+    process.env["SENTRY_FORCE_ENV_TOKEN"] = "1";
     resetAuthTokenCache();
     const body = { detail };
     const response = Response.json(body, { status });
@@ -852,7 +879,6 @@ describe("org auth token org mismatch", () => {
     } catch (error) {
       return (error as ApiError).detail;
     }
-    throw new Error("expected throwApiError to throw");
   }
 
   test.each([
@@ -892,9 +918,9 @@ describe("403 scope challenge guidance", () => {
     if (credential === "login") {
       setAuthToken("oauth-access-token", 3600, "oauth-refresh-token");
     } else {
-      process.env.SENTRY_AUTH_TOKEN =
+      process.env["SENTRY_AUTH_TOKEN"] =
         credential === "org" ? ORG_TOKEN : "sntryu_example";
-      process.env.SENTRY_FORCE_ENV_TOKEN = "1";
+      process.env["SENTRY_FORCE_ENV_TOKEN"] = "1";
     }
     resetAuthTokenCache();
     const body = { detail: "Denied" };
@@ -909,7 +935,6 @@ describe("403 scope challenge guidance", () => {
     } catch (error) {
       return (error as ApiError).detail;
     }
-    throw new Error("expected throwApiError to throw");
   }
 
   test.each([
@@ -926,12 +951,57 @@ describe("403 scope challenge guidance", () => {
       "org:admin org:billing org:write",
       `auth refresh --scope ${[...OAUTH_SCOPES, "org:write"].join(",")}`,
     ],
+    [
+      "login",
+      "user_preference:read user_preference:write",
+      `auth refresh --scope ${[...OAUTH_SCOPES, "user_preference:read"].join(",")}`,
+    ],
+    ["login", "org:read saved_query:read", "auth login --force"],
+    [
+      "login",
+      "saved_query:read saved_query:write",
+      `auth refresh --scope ${[...OAUTH_SCOPES, "saved_query:read"].join(",")}`,
+    ],
+    [
+      "login",
+      "dashboard:read dashboard:write",
+      `auth refresh --scope ${[...OAUTH_SCOPES, "dashboard:read"].join(",")}`,
+    ],
   ] as const)("%s token, accepted %s: %s", (credential, scopes, expected) => {
     expect(detailFor(credential, scopes)).toContain(expected);
   });
 
   test("keeps the generic hint for a 403 with no challenge", () => {
     expect(detailFor("personal")).toContain("may lack the required scope");
+  });
+});
+
+describe("rawForbiddenHint", () => {
+  useTestConfigDir("api-raw-403-");
+  useEnvSandbox(["SENTRY_AUTH_TOKEN", "SENTRY_FORCE_ENV_TOKEN"]);
+
+  beforeEach(() => {
+    process.env["SENTRY_AUTH_TOKEN"] = "sntryu_example";
+    process.env["SENTRY_FORCE_ENV_TOKEN"] = "1";
+    resetAuthTokenCache();
+  });
+
+  test("names the scopes from an insufficient_scope challenge", () => {
+    const headers = new Headers({
+      "WWW-Authenticate":
+        'Bearer error="insufficient_scope", scope="org:admin org:write"',
+    });
+    expect(rawForbiddenHint(403, headers)).toContain(
+      "Any one of these works: org:admin, org:write.",
+    );
+  });
+
+  test("points at auth status for a 403 with no challenge", () => {
+    expect(rawForbiddenHint(403, new Headers())).toContain("auth status");
+  });
+
+  test("ignores other statuses", () => {
+    expect(rawForbiddenHint(404, new Headers())).toBeUndefined();
   });
 });
 
@@ -950,7 +1020,7 @@ describe("401 guidance", () => {
   ])(
     "%s, stored login %s: %s gets %j",
     (envToken, storedLogin, detail, advice) => {
-      process.env.SENTRY_AUTH_TOKEN = envToken;
+      process.env["SENTRY_AUTH_TOKEN"] = envToken;
       if (storedLogin) {
         setAuthToken("oauth-access-token", 3600, "oauth-refresh-token");
       }

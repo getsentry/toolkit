@@ -1,6 +1,7 @@
 import { logIssue } from "@sentry/mcp-core/telem/logging";
 import { type Context, Hono } from "hono";
 import { csrf } from "hono/csrf";
+import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { generateHomepageMarkdown } from "../homepage-content";
 import { createScopedAuthorizationServerMetadataResponse } from "./authorization-server-metadata";
@@ -87,7 +88,7 @@ const app = new Hono<{
     });
   })
   .get("/_health/version", (c) => {
-    return c.json({ id: c.env?.CF_VERSION_METADATA?.id ?? null });
+    return c.json({ id: c.env.CF_VERSION_METADATA?.id ?? null });
   })
   .get("/mcp.json", (c) => {
     const baseUrl = getBaseUrl(c);
@@ -136,6 +137,14 @@ const app = new Hono<{
 
 // TODO: propagate the error as sentry isnt injecting into hono
 app.onError((err, c) => {
+  // Middleware such as csrf throws HTTPException with the response it wants
+  // sent (a 403). Send that response; only server errors are issues.
+  if (err instanceof HTTPException) {
+    if (err.status >= 500) {
+      logIssue(err);
+    }
+    return err.getResponse();
+  }
   logIssue(err);
   return c.text("Internal Server Error", 500);
 });

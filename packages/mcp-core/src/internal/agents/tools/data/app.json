@@ -92,16 +92,16 @@
       "note": "Resolved from the MCP client's User-Agent on direct MCP requests, or from the registered client name on browser-mediated OAuth endpoints.",
       "examples": ["claude-code", "cursor", "codex", "unknown"]
     },
-    "app.consent.skill": {
-      "description": "Sentry MCP skill granted during OAuth approval.",
+    "app.consent.access": {
+      "description": "Sentry MCP access granted during OAuth approval.",
       "type": "string",
       "examples": ["inspect", "docs", "project-management"]
     },
-    "app.consent.skill.<skill>.granted": {
-      "description": "Whether a normalized Sentry MCP skill was granted for a specific MCP request.",
+    "app.consent.access.<access>.granted": {
+      "description": "Whether a normalized Sentry MCP access was granted for a specific MCP request.",
       "type": "boolean",
-      "note": "The dynamic <skill> segment uses the skill id with hyphens replaced by underscores.",
-      "examples": ["app.consent.skill.project_management.granted"]
+      "note": "The dynamic <access> segment uses the access id with hyphens replaced by underscores.",
+      "examples": ["app.consent.access.project_management.granted"]
     },
     "app.constraint.organization_slug": {
       "description": "Sentry MCP organization slug constraint applied to the MCP session.",

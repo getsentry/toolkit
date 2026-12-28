@@ -18,7 +18,7 @@ export const getMetricMonitorDetailsOutputSchema = z.object({
 export default defineTool({
   name: "get_metric_monitor_details",
   title: "Get Metric Monitor Details",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["org:read", "project:read"],
   description: [
     "Get a Sentry Metric Monitor: its query, dataset, detection mode, thresholds, resolution conditions, and connected Alerts.",

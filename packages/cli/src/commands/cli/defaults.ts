@@ -7,12 +7,14 @@
  * - `org` / `organization` — default organization slug
  * - `project` — default project slug
  * - `telemetry` — telemetry preference (on/off)
+ * - `auto-link` — link detected projects to the git repository (on/off)
  * - `url` — Sentry instance URL (for self-hosted)
  * - `ca-cert` — path to PEM file with custom CA certificates
  */
 
 import { resolve } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { CliDefaultsOutputSchema } from "../../generated/output-schemas/cli.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { choiceParser } from "../../lib/completion-target.js";
@@ -143,9 +145,7 @@ const DEFAULTS_REGISTRY: Record<DefaultKey, DefaultHandler> = {
       if (!normalized) {
         throw new ValidationError("URL cannot be empty.", "url");
       }
-      try {
-        new URL(normalized);
-      } catch {
+      if (!URL.canParse(normalized)) {
         throw new ValidationError(
           `Invalid URL: '${value}'. Provide a valid URL (e.g., https://sentry.example.com).`,
           "url",
@@ -225,10 +225,12 @@ export type DefaultsResult = {
   /** Current state of all defaults after the operation */
   defaults: DefaultsState;
   /** Effective telemetry state considering env var overrides (display-only) */
-  telemetryEffective?: {
-    enabled: boolean;
-    source: string;
-  };
+  telemetryEffective?:
+    | {
+        enabled: boolean;
+        source: string;
+      }
+    | undefined;
   /** What was changed (for set/clear actions) */
   changed?: {
     key: string;
@@ -251,7 +253,7 @@ export const defaultsCommand = buildCommand({
       "View and manage persistent CLI default settings.\n\n" +
       "With no arguments, shows all current defaults. Pass a key and value\n" +
       "to set a default, or use `--clear` to remove defaults.\n\n" +
-      "## Recognized keys\n\n" +
+      "Keys:\n\n" +
       "| Key | Description |\n" +
       "|-----|------------|\n" +
       "| `org` | Default organization slug |\n" +
@@ -260,6 +262,7 @@ export const defaultsCommand = buildCommand({
       "| `agent-skills` | Install agent skills on setup/upgrade (on/off, yes/no, true/false, 1/0) |\n" +
       "| `graphics` | Render images inline on capable terminals (on/off, yes/no, true/false, 1/0) |\n" +
       "| `tips` | Show `Tip:` hints in command output (on/off, yes/no, true/false, 1/0). `SENTRY_DISABLE_TIPS` overrides it at runtime |\n" +
+      "| `auto-link` | Link projects found from a DSN to the git repository in Sentry (on/off, yes/no, true/false, 1/0) |\n" +
       "| `url` | Sentry instance URL (for self-hosted installations) |\n" +
       "| `headers` | Custom HTTP headers for self-hosted proxies (semicolon-separated `Name: Value`) |\n" +
       "| `ca-cert` | Path to PEM file with custom CA certificates (for corporate proxies) |",
@@ -311,6 +314,10 @@ export const defaultsCommand = buildCommand({
         run: "cli defaults tips off",
       },
       {
+        description: "Stop linking projects to repositories automatically",
+        run: "cli defaults auto-link off",
+      },
+      {
         description: "Clear a single default",
         run: "cli defaults org --clear",
       },
@@ -322,6 +329,7 @@ export const defaultsCommand = buildCommand({
   },
   output: {
     human: formatDefaultsResult,
+    schema: CliDefaultsOutputSchema,
     jsonExclude: ["telemetryEffective"],
   },
   parameters: {
@@ -467,7 +475,7 @@ export const defaultsCommand = buildCommand({
     if (canonical === "telemetry") {
       const effective = computeTelemetryEffective();
       if (
-        effective?.source.startsWith("env:") &&
+        effective.source.startsWith("env:") &&
         effective.enabled !== (newValue === "on")
       ) {
         log.warn(

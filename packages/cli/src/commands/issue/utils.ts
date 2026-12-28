@@ -23,6 +23,7 @@ import {
 } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import type { IssueSelector } from "../../lib/arg-parsing.js";
+import { parseText } from "../../lib/completion-target.js";
 import {
   clearCachedIssueOrg,
   getCachedIssueOrg,
@@ -47,6 +48,7 @@ import {
 } from "../../lib/issue-arguments.js";
 import { expandToFullShortId, isShortSuffix } from "../../lib/issue-id.js";
 import { logger } from "../../lib/logger.js";
+import { serverOf } from "../../lib/org-server.js";
 import { poll } from "../../lib/polling.js";
 import { resolveEffectiveOrg } from "../../lib/region.js";
 import {
@@ -54,14 +56,21 @@ import {
   resolveFromDsn,
   resolveOrg,
   resolveOrgAndProject,
-  resolveProjectIdsInOrg,
+  resolveProjectScope,
+  resolveTargetSlugs,
 } from "../../lib/resolve-target.js";
 import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
 import { buildIssueUrl } from "../../lib/sentry-web-urls.js";
+import { getTargetScope } from "../../lib/target-scope.js";
 import { setOrgProjectContext } from "../../lib/telemetry.js";
 import { isAllDigits, shellQuote } from "../../lib/utils.js";
 import type { SentryIssue } from "../../types/index.js";
-import { type AutofixState, isTerminalStatus } from "../../types/seer.js";
+import {
+  type AutofixState,
+  extractRootCauses,
+  isSingleRun,
+  isTerminalStatus,
+} from "../../types/seer.js";
 
 const log = logger.withTag("issue.utils");
 
@@ -89,7 +98,7 @@ export async function mapIssueArgsConcurrently<T>(
 
   const values: T[] = [];
   for (const result of settled) {
-    if (result?.status === "fulfilled") {
+    if (result.status === "fulfilled") {
       values.push(result.value);
     }
   }
@@ -308,8 +317,8 @@ async function resolveProjectSearchFallback(
   // due to a transient error (5xx, timeout); retrying here either succeeds
   // or propagates the real error to the user.
   const matchedProject = projects[0];
-  const matchedOrg = matchedProject?.orgSlug;
-  if (matchedOrg && matchedProject) {
+  if (matchedProject?.orgSlug) {
+    const matchedOrg = matchedProject.orgSlug;
     const retryShortId = expandToFullShortId(suffix, matchedProject.slug);
     const issue = await getIssueByShortId(matchedOrg, retryShortId, {
       collapse: ISSUE_DETAIL_COLLAPSE,
@@ -348,9 +357,7 @@ async function findIssuesByShortId(
   // Only throw when ALL results are errors — if some orgs returned clean
   // 404s ({ok: true, value: null}), fall through to the fallback for a
   // precise error message.
-  const realErrors = results.filter(
-    (r): r is AuthGuardFailure => r !== undefined && !r.ok,
-  );
+  const realErrors = results.filter((r): r is AuthGuardFailure => !r.ok);
   if (realErrors.length === results.length && realErrors.length > 0) {
     const firstError = realErrors[0]?.error;
     if (firstError instanceof Error) {
@@ -477,7 +484,9 @@ async function resolveProjectSearch(
 }
 
 /**
- * Resolve suffix-only type using DSN detection for project context.
+ * Resolve suffix-only type using DSN detection for project context. A short
+ * ID starts with the project slug, so a target detected by numeric IDs (a
+ * SaaS DSN not in the cache) is resolved to its slugs first.
  *
  * @param suffix - The issue suffix (uppercase)
  * @param cwd - Current working directory for DSN detection
@@ -496,11 +505,12 @@ async function resolveSuffixOnly(
       commandHint,
     );
   }
-  const fullShortId = expandToFullShortId(suffix, target.project);
-  const issue = await getIssueByShortId(target.org, fullShortId, {
+  const { org, project } = await resolveTargetSlugs(target);
+  const fullShortId = expandToFullShortId(suffix, project);
+  const issue = await getIssueByShortId(org, fullShortId, {
     collapse: ISSUE_DETAIL_COLLAPSE,
   });
-  return { org: target.org, issue };
+  return { org, issue };
 }
 
 /**
@@ -605,22 +615,28 @@ export async function findSelectorIssue(
   org: string,
   project?: string,
 ): Promise<SentryIssue> {
-  const projects = project
-    ? await resolveProjectIdsInOrg(org, [project])
-    : undefined;
+  const scope = project ? await resolveProjectScope(org, [project]) : {};
 
   // Fetch just the top issue with the appropriate sort.
   // Collapse all non-essential fields since we only need the issue identity.
   const { data: issues } = await listIssuesPaginated(org, "", {
     sort: SELECTOR_SORT_MAP[selector],
     perPage: 1,
-    query: "is:unresolved",
-    projects,
+    query: ["is:unresolved", scope.projectQuery].filter(Boolean).join(" "),
+    projects: scope.projectIds,
     collapse: ISSUE_DETAIL_COLLAPSE,
   });
 
   const issue = issues[0];
   if (!issue) {
+    const missing = serverOf(org).missing?.(org, {
+      kind: "selector",
+      selector,
+      project,
+    });
+    if (missing) {
+      throw missing;
+    }
     throw new ResolutionError(
       `Selector '${selector}'`,
       "no unresolved issues found",
@@ -669,11 +685,14 @@ async function resolveIssueSearch(
     return { org, issue };
   }
 
-  const listCommand = sentry`issue list ${org}/ --query ${shellQuote(query)}`;
+  // In a project scope, the transport filters the search to that project.
+  const scopeProject = getTargetScope()?.project;
+  const searched = scopeProject ? `${org}/${scopeProject}` : org;
+  const listCommand = sentry`issue list ${org}/${scopeProject ?? ""} --query ${shellQuote(query)}`;
   if (!issue) {
     throw new ResolutionError(
       `Search ${shellQuote(query)}`,
-      `matched no issues in '${org}'`,
+      `matched no issues in '${searched}'`,
       listCommand,
       ["Pass an issue ID or short ID instead, e.g. CLI-G or 123456789"],
     );
@@ -681,7 +700,7 @@ async function resolveIssueSearch(
   const count = nextCursor ? `${issues.length}+` : String(issues.length);
   throw new ResolutionError(
     `Search ${shellQuote(query)}`,
-    `matched ${count} issues in '${org}'`,
+    `matched ${count} issues in '${searched}'`,
     listCommand,
     issues.map(
       (candidate) =>
@@ -924,6 +943,20 @@ export async function resolveIssue(
     trailingArgs,
   };
 
+  const missing =
+    "org" in parsed && parsed.org
+      ? serverOf(parsed.org).missing?.(parsed.org, {
+          kind: "issue",
+          argument: text,
+        })
+      : undefined;
+  if (
+    missing &&
+    (parsed.type === "explicit" || parsed.type === "explicit-org-suffix")
+  ) {
+    throw missing;
+  }
+
   let result: ResolvedIssueResult;
 
   switch (parsed.type) {
@@ -952,6 +985,9 @@ export async function resolveIssue(
         result = { org, issue };
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) {
+          if (missing) {
+            throw missing;
+          }
           throw new ResolutionError(
             `Issue ${parsed.numericId}`,
             "not found",
@@ -1038,7 +1074,7 @@ export async function resolveIssue(
  */
 export async function resolveOrgAndIssueId(
   options: ResolveIssueOptions,
-): Promise<{ org: string; issueId: string; projectId?: string }> {
+): Promise<{ org: string; issueId: string; projectId?: string | undefined }> {
   const result = await resolveIssue(options);
   return {
     org: result.org,
@@ -1067,6 +1103,17 @@ type PollAutofixOptions = {
   stopOnWaitingForUser?: boolean;
 };
 
+/**
+ * `--instruction` for the Seer commands: extra guidance Seer appends to the
+ * prompt of the step the command starts.
+ */
+export const SEER_INSTRUCTION_FLAG = {
+  kind: "parsed",
+  parse: parseText,
+  brief: "Extra guidance for Seer, sent with the step this command starts",
+  optional: true,
+} as const;
+
 type EnsureRootCauseOptions = {
   /** Organization slug */
   org: string;
@@ -1076,12 +1123,16 @@ type EnsureRootCauseOptions = {
   json: boolean;
   /** Force new analysis even if one exists */
   force?: boolean;
+  /** Extra guidance for a new analysis; an existing one is kept as it is */
+  instruction?: string | undefined;
 };
 
 /**
  * Ensure root cause analysis exists for an issue.
  *
- * If no analysis exists (or force is true), triggers a new analysis.
+ * If no analysis exists (or force is true), triggers a new analysis, with
+ * the instruction when one is given. An instruction cannot change an
+ * existing analysis, so keeping one logs a warning.
  * If analysis is in progress, waits for it to complete.
  * If analysis failed (ERROR status), retries automatically.
  *
@@ -1092,7 +1143,7 @@ type EnsureRootCauseOptions = {
 export async function ensureRootCauseAnalysis(
   options: EnsureRootCauseOptions,
 ): Promise<AutofixState> {
-  const { org, issueId, json, force = false } = options;
+  const { org, issueId, json, force = false, instruction } = options;
 
   // 1. Check for existing analysis (skip if --force)
   let state = force ? null : await getAutofixState(org, issueId);
@@ -1111,7 +1162,11 @@ export async function ensureRootCauseAnalysis(
       const prefix = force ? "Forcing fresh" : "Starting";
       log.info(`${prefix} root cause analysis, it can take several minutes...`);
     }
-    await triggerRootCauseAnalysis(org, issueId);
+    await triggerRootCauseAnalysis(org, issueId, instruction);
+  } else if (instruction) {
+    log.warn(
+      "Kept the existing root cause analysis, so --instruction was not sent. Pass --force to start a new analysis with it.",
+    );
   }
 
   // 3. Poll until complete (if not already completed)
@@ -1152,6 +1207,13 @@ function shouldStopPolling(
   stopOnWaitingForUser: boolean,
 ): boolean {
   if (isTerminalStatus(state.status)) {
+    return true;
+  }
+  if (
+    stopOnWaitingForUser &&
+    isSingleRun(state) &&
+    extractRootCauses(state).length > 0
+  ) {
     return true;
   }
   if (

@@ -6,19 +6,20 @@
  * `ID_KINDS.issue` (`id-arguments.ts`): an issue identifier is one whole
  * token, which `issue-identifier.ts` takes apart, and anything that cannot
  * be one (text with spaces) is a name, which the command searches issues
- * for. Commands that take several issues (`parseIssueArguments`) take no
- * names: each word is an issue.
+ * for. Commands that take several issues (`parseIssueArguments`) take
+ * search text too, as long as it cannot be a list of IDs.
  */
 
 import { sentry } from "./app-identity.js";
 import { firstNonBlankLine, splitNewlineArg } from "./arg-parsing.js";
-import { ValidationError } from "./errors.js";
+import { ContextError, ValidationError } from "./errors.js";
 import { ID_KINDS, parseIdArguments } from "./id-arguments.js";
 import {
   type ParsedIssueArg,
   parseIssueIdentifier,
 } from "./issue-identifier.js";
 import { applySentryUrlContext } from "./sentry-url-parser.js";
+import { shellQuote } from "./utils.js";
 
 export type { ParsedIssueArg } from "./issue-identifier.js";
 
@@ -72,6 +73,14 @@ export function parseIssueArgument(arg: string): IssueArgument {
   return { text: arg, parsed, ...(baseUrl && { baseUrl }) };
 }
 
+/**
+ * An issue argument as typed, for a command in a hint: search text is
+ * quoted, so the shell passes it as one argument.
+ */
+export function issueArgumentInHint({ text, parsed }: IssueArgument): string {
+  return parsed.type === "search" ? shellQuote(text) : text;
+}
+
 /** How a command takes several issues. */
 type IssueArgumentsOptions = {
   /** Usage shown when no issue is given */
@@ -84,13 +93,45 @@ type IssueArgumentsOptions = {
 };
 
 /**
+ * Whether `word` can only be the suffix of a short ID (`G`, `timeout`): a
+ * plain word, with none of the marks of another issue identifier.
+ */
+function isBareSuffix(word: string): boolean {
+  try {
+    return parseIssueIdentifier(word).parsed.type === "suffix-only";
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+const LINE_BREAK_RE = /\r?\n/;
+
+/**
+ * The issues in one argument of a command that takes several, as typed.
+ *
+ * Each line holds whitespace-separated issues, such as IDs pasted or piped
+ * into one argument (`"CLI-1 CLI-2"`). A line with a plain word among
+ * several (`Network request failed`) is search text instead: a list of IDs
+ * would not be suffixes alone, which only resolve with a detected project.
+ */
+function issueTokens(arg: string): string[] {
+  return arg.split(LINE_BREAK_RE).flatMap((line) => {
+    const words = splitNewlineArg(line);
+    return words.length > 1 && words.some(isBareSuffix) ? [line.trim()] : words;
+  });
+}
+
+/**
  * Parse the arguments of a command that takes several issues, without side
  * effects, like {@link parseIssueArgument} for each issue.
  *
  * Every whitespace-separated word of every argument is an issue, so IDs
  * pasted or piped as one argument (`"CLI-1 CLI-2"`, one per line) still
- * name each issue. That leaves no search text: these commands take a list
- * of issues, and searching is `sentry issue list --query`.
+ * name each issue, unless the line is search text (see `issueTokens`):
+ * `sentry issue view "login timeout" CLI-2` takes two issues.
  *
  * @throws {ContextError} When there is no issue, unless optional
  * @throws {ValidationError} When an issue is a malformed identifier, or a
@@ -99,27 +140,18 @@ type IssueArgumentsOptions = {
  * @example
  * parseIssueArguments(["CLI-1", "my-org/CLI-2\n100"], { usageHint })
  * // CLI-1, my-org/CLI-2, and 100, each parsed
+ * parseIssueArguments(["login timeout"], { usageHint })
+ * // one search: { type: "search", query: "login timeout" }
  */
 export function parseIssueArguments(
   args: readonly string[],
   options: IssueArgumentsOptions,
 ): IssueArgument[] {
-  // Each word is a whole issue identifier, so the grammar reads them all
-  // as IDs
-  const { ids } = parseIdArguments(
-    args.flatMap(splitNewlineArg),
-    ID_KINDS.issue,
-    {
-      usageHint: options.usageHint,
-      multiple: true,
-      optional: options.optional,
-      validate: false,
-    },
-  );
-  return ids.map((id) => {
-    const { parsed, baseUrl } = parseIssueIdentifier(id);
-    return { text: id, parsed, ...(baseUrl && { baseUrl }) };
-  });
+  const tokens = args.flatMap(issueTokens);
+  if (tokens.length === 0 && !options.optional) {
+    throw new ContextError(ID_KINDS.issue.label, options.usageHint, []);
+  }
+  return tokens.map(parseIssueArgument);
 }
 
 /**

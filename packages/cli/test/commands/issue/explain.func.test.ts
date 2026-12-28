@@ -9,25 +9,24 @@ vi.mock("../../../src/commands/issue/utils.js", async (importOriginal) => {
     await importOriginal<
       typeof import("../../../src/commands/issue/utils.js")
     >();
-  return Object.fromEntries(
-    Object.entries(actual).map(([key, value]) => [
-      key,
-      typeof value === "function" ? vi.fn(value) : value,
-    ]),
-  );
+  const { mockFunctionExports } = await import("../../mock-exports.js");
+  return mockFunctionExports(actual);
 });
 
 import { explainCommand } from "../../../src/commands/issue/explain.js";
+import { planCommand } from "../../../src/commands/issue/plan.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as issueUtils from "../../../src/commands/issue/utils.js";
 import { ApiError, ContextError, EXIT } from "../../../src/lib/errors.js";
+import { buildCommandInfo } from "../../../src/lib/introspect.js";
 import type { IssueArgument } from "../../../src/lib/issue-arguments.js";
 import type { AutofixState, RootCause } from "../../../src/types/seer.js";
+import { loadCommand } from "../../helpers.js";
+import type { Writer } from "../../../src/types/index.js";
 
 const EXPLAIN_FLAGS = {
   json: true,
   force: false,
-  fresh: false,
 } as const;
 
 function sampleCause(description: string): RootCause {
@@ -53,13 +52,26 @@ function createMockContext() {
   const stdoutWrite = vi.fn((_chunk: string) => true);
   return {
     context: {
-      stdout: { write: stdoutWrite },
-      stderr: { write: vi.fn(() => true) },
+      stdout: { write: stdoutWrite, isTTY: true },
+      stderr: { write: vi.fn<Writer["write"]>(() => true) },
       cwd: "/tmp",
     },
     stdoutWrite,
   };
 }
+
+describe("Seer command flags", () => {
+  test("-f is --force, and there is no --fresh", () => {
+    for (const [cmd, path] of [
+      [explainCommand, "sentry issue explain"],
+      [planCommand, "sentry issue plan"],
+    ] as const) {
+      const info = buildCommandInfo(cmd as never, path);
+      expect(info.aliases["f"]).toBe("force");
+      expect(info.flags.map((flag) => flag.name)).not.toContain("fresh");
+    }
+  });
+});
 
 describe("issue explain multiple IDs", () => {
   let resolveSpy: ReturnType<typeof vi.spyOn>;
@@ -75,16 +87,21 @@ describe("issue explain multiple IDs", () => {
     vi.restoreAllMocks();
   });
 
-  test("preserves the JSON root-cause array for one issue", async () => {
+  test("returns the labeled JSON list for one issue", async () => {
     resolveSpy.mockResolvedValue({ org: "test-org", issueId: "1" });
     analyzeSpy.mockResolvedValue(sampleState(sampleCause("Single cause")));
 
     const { context, stdoutWrite } = createMockContext();
-    const func = await explainCommand.loader();
+    const func = await loadCommand(explainCommand);
     await func.call(context, EXPLAIN_FLAGS, "IOS-1");
 
     expect(JSON.parse(stdoutWrite.mock.calls[0]?.[0] ?? "")).toEqual([
-      expect.objectContaining({ description: "Single cause" }),
+      {
+        issue: "IOS-1",
+        org: "test-org",
+        issueId: "1",
+        rootCauses: [expect.objectContaining({ description: "Single cause" })],
+      },
     ]);
   });
 
@@ -100,7 +117,7 @@ describe("issue explain multiple IDs", () => {
     );
 
     const { context, stdoutWrite } = createMockContext();
-    const func = await explainCommand.loader();
+    const func = await loadCommand(explainCommand);
     await func.call(context, EXPLAIN_FLAGS, "IOS-1", "IOS-2");
 
     expect(JSON.parse(stdoutWrite.mock.calls[0]?.[0] ?? "")).toEqual([
@@ -128,10 +145,10 @@ describe("issue explain multiple IDs", () => {
     );
     analyzeSpy.mockResolvedValue(sampleState(sampleCause("Cause")));
 
-    const func = await explainCommand.loader();
+    const func = await loadCommand(explainCommand);
     await func.call(
       createMockContext().context,
-      { json: false, force: false, fresh: false },
+      { json: false, force: false },
       "IOS-1",
       "IOS-2",
     );
@@ -154,7 +171,7 @@ describe("issue explain multiple IDs", () => {
     analyzeSpy.mockResolvedValue(sampleState(sampleCause("Cause")));
 
     const { context, stdoutWrite } = createMockContext();
-    const func = await explainCommand.loader();
+    const func = await loadCommand(explainCommand);
     await func.call(context, EXPLAIN_FLAGS, "IOS-1", "MISSING");
 
     const output = JSON.parse(stdoutWrite.mock.calls[0]?.[0] ?? "");
@@ -166,7 +183,7 @@ describe("issue explain multiple IDs", () => {
     const error = new Error("analysis failed");
     resolveSpy.mockRejectedValue(error);
 
-    const func = await explainCommand.loader();
+    const func = await loadCommand(explainCommand);
     await expect(
       func.call(createMockContext().context, EXPLAIN_FLAGS, "IOS-1", "IOS-2"),
     ).rejects.toBe(error);
@@ -184,7 +201,7 @@ describe("issue explain multiple IDs", () => {
       ),
     );
 
-    const func = await explainCommand.loader();
+    const func = await loadCommand(explainCommand);
     await expect(
       func.call(createMockContext().context, EXPLAIN_FLAGS, "IOS-1"),
     ).rejects.toMatchObject({ reason: "out_of_credits", orgSlug: "test-org" });
@@ -202,7 +219,7 @@ describe("issue explain multiple IDs", () => {
       ),
     );
 
-    const func = await explainCommand.loader();
+    const func = await loadCommand(explainCommand);
     await expect(
       func.call(createMockContext().context, EXPLAIN_FLAGS, "IOS-1"),
     ).rejects.toMatchObject({
@@ -223,7 +240,7 @@ describe("issue explain multiple IDs", () => {
       ),
     );
 
-    const func = await explainCommand.loader();
+    const func = await loadCommand(explainCommand);
     await expect(
       func.call(createMockContext().context, EXPLAIN_FLAGS, "IOS-1"),
     ).rejects.toMatchObject({
@@ -233,8 +250,23 @@ describe("issue explain multiple IDs", () => {
     });
   });
 
+  test("points single runs at the fix in the closing hint", async () => {
+    resolveSpy.mockResolvedValue({ org: "test-org", issueId: "1" });
+    analyzeSpy.mockResolvedValue({
+      ...sampleState(sampleCause("Single cause")),
+      feature_id: "autofix_single_run",
+    });
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(explainCommand);
+    await func.call(context, { ...EXPLAIN_FLAGS, json: false }, "IOS-1");
+
+    const output = stdoutWrite.mock.calls.map((call) => call[0]).join("");
+    expect(output).toContain("To see the fix, run: sentry issue plan IOS-1");
+  });
+
   test("fails to parse when no issue ID is provided", async () => {
-    const func = await explainCommand.loader();
+    const func = await loadCommand(explainCommand);
     await expect(
       func.call(createMockContext().context, EXPLAIN_FLAGS),
     ).rejects.toMatchObject({ exception: expect.any(ContextError) });

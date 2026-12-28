@@ -11,6 +11,7 @@ import { describe, expect, test, vi } from "vitest";
 import {
   parseDate,
   parsePeriod,
+  parseTimestamp,
   serializeTimeRange,
   timeRangeToApiParams,
   timeRangeToSeconds,
@@ -411,5 +412,50 @@ describe("timeRangeToSeconds", () => {
         end: "2024-02-01T00:00:00Z",
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("parseTimestamp", () => {
+  test.each([
+    ["Unix seconds", "1700000000", "2023-11-14T22:13:20.000Z"],
+    ["decimal Unix seconds", "1700000000.5", "2023-11-14T22:13:20.500Z"],
+    ["Unix milliseconds", "1700000000123", "2023-11-14T22:13:20.123Z"],
+    ["ISO 8601 with Z", "2023-11-14T22:13:20Z", "2023-11-14T22:13:20.000Z"],
+    [
+      "ISO 8601 with an offset",
+      "2023-11-14T23:13:20+01:00",
+      "2023-11-14T22:13:20.000Z",
+    ],
+    ["RFC 2822", "Tue, 14 Nov 2023 22:13:20 +0000", "2023-11-14T22:13:20.000Z"],
+    ["surrounding whitespace", " 1700000000 ", "2023-11-14T22:13:20.000Z"],
+  ])("parses %s", (_format, raw, iso) => {
+    expect(parseTimestamp(raw)).toBe(iso);
+  });
+
+  test.each([
+    ["empty", ""],
+    ["whitespace", "  "],
+    ["loose text Date.parse accepts", "hello 2020"],
+    ["a relative word", "yesterday"],
+    ["hex", "0x10"],
+    ["exponent", "1e9"],
+    ["an invalid ISO date", "2023-13-45T00:00:00Z"],
+    ["beyond the Date range", "9".repeat(20)],
+  ])("rejects %s", (_case, raw) => {
+    expect(() => parseTimestamp(raw)).toThrow(`Invalid timestamp '${raw}'`);
+  });
+});
+
+describe("parsePeriod: timestamp bounds", () => {
+  test("takes Unix timestamps and RFC 2822 dates as exact bounds", () => {
+    expect(parsePeriod("1700000000..1700000060")).toEqual({
+      type: "absolute",
+      start: "2023-11-14T22:13:20.000Z",
+      end: "2023-11-14T22:14:20.000Z",
+    });
+    expect(parsePeriod(">=Tue, 14 Nov 2023 22:13:20 +0000")).toEqual({
+      type: "absolute",
+      start: "2023-11-14T22:13:20.000Z",
+    });
   });
 });

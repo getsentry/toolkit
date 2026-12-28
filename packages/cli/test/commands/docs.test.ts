@@ -18,12 +18,14 @@ vi.mock("../../src/lib/polling.js", () => ({ withProgress }));
 
 import { listCommand } from "../../src/commands/docs/list.js";
 import { queryCommand } from "../../src/commands/docs/query.js";
+import { loadCommand } from "../helpers.js";
+import type { Writer } from "../../src/types/index.js";
 
 function createContext(): {
   context: SentryContext;
   stdoutWrite: ReturnType<typeof vi.fn>;
 } {
-  const stdoutWrite = vi.fn(() => true);
+  const stdoutWrite = vi.fn<Writer["write"]>(() => true);
   return {
     context: {
       configDir: "/tmp",
@@ -31,7 +33,7 @@ function createContext(): {
       env: process.env,
       homeDir: "/tmp",
       process,
-      stderr: { write: vi.fn(() => true) },
+      stderr: { write: vi.fn<Writer["write"]>(() => true) },
       stdin: process.stdin,
       stdout: { write: stdoutWrite },
     },
@@ -78,7 +80,7 @@ beforeEach(() => {
 describe("docs commands", () => {
   test("queries docs with automatic safe context and returns it in JSON", async () => {
     const { context, stdoutWrite } = createContext();
-    const func = await queryCommand.loader();
+    const func = await loadCommand(queryCommand);
 
     await func.call(context, { json: true }, "How", "do", "I", "trace?");
 
@@ -134,14 +136,22 @@ describe("docs commands", () => {
 
   test("lists deterministic keyword matches with a bounded limit", async () => {
     const { context, stdoutWrite } = createContext();
-    const func = await listCommand.loader();
+    const func = await loadCommand(listCommand);
 
     await func.call(context, { json: false, limit: 5 }, "nextjs", "tracing");
 
-    expect(listDocs).toHaveBeenCalledWith("nextjs tracing", 5);
+    expect(listDocs).toHaveBeenCalledWith("nextjs tracing", 5, undefined);
     expect(stdoutWrite.mock.calls.map((call) => call[0]).join("")).toContain(
       "Tracing",
     );
     expect(withProgress).not.toHaveBeenCalled();
+  });
+
+  test("lists pages by pattern without keywords", async () => {
+    const { context } = createContext();
+
+    await runDocsRoute(context, ["list", "-e", "/django$", "-e", "/flask$"]);
+
+    expect(listDocs).toHaveBeenLastCalledWith("", 8, ["/django$", "/flask$"]);
   });
 });

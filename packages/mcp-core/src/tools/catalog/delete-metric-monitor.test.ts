@@ -62,15 +62,17 @@ describe("delete_metric_monitor", () => {
     "rejects type/project mismatches in both write tools: %j",
     async (overrides, message) => {
       const writes = useMonitor(overrides);
-      for (const tool of [updateMetricMonitor, deleteMetricMonitor]) {
-        await expect(
-          executeToolHandler({
-            tool,
-            params: { ...params, name: "Renamed" },
-            context,
-          }),
-        ).rejects.toThrow(message);
-      }
+      await Promise.all(
+        [updateMetricMonitor, deleteMetricMonitor].map(async (tool) => {
+          await expect(
+            executeToolHandler({
+              tool,
+              params: { ...params, name: "Renamed" },
+              context,
+            }),
+          ).rejects.toThrow(message);
+        }),
+      );
       expect(writes).toEqual([]);
     },
   );

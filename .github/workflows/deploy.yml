@@ -74,8 +74,8 @@ jobs:
         with:
           node-version: "22"
 
-      # pnpm/action-setup@v4
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda
+      # pnpm/action-setup@v6.1.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         name: Install pnpm
         with:
           run_install: false
@@ -157,7 +157,7 @@ jobs:
         run: node scripts/cloudflare-deployment.mjs stage
 
       - name: Wait for staged candidate to propagate
-        run: sleep 30
+        run: node scripts/cloudflare-deployment.mjs wait-staged
 
       - name: Smoke test exact production Worker version
         id: candidate_smoke_tests
@@ -210,9 +210,7 @@ jobs:
 
       - name: Wait for Production to Propagate
         if: steps.verify_production.outcome == 'success'
-        run: |
-          echo "Waiting 30 seconds for production deployment to propagate..."
-          sleep 30
+        run: node scripts/cloudflare-deployment.mjs wait-promoted
 
       # === SMOKE TEST PRODUCTION ===
       - name: Run Smoke Tests on Production

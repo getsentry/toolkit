@@ -11,6 +11,7 @@ import {
   listDashboardRevisionsPaginated,
   periodToSeconds,
   queryAllWidgets,
+  queryDashboardDroppedData,
   restoreDashboardRevision,
 } from "../../../src/lib/api/dashboards.js";
 import { ApiError } from "../../../src/lib/errors.js";
@@ -21,12 +22,14 @@ import type {
 
 const {
   listOrganizationDashboardRevisionsMock,
+  listOrganizationEventsDroppedMock,
   listOrganizationEventsMock,
   listOrganizationEventsTimeseriesMock,
   reportCliErrorMock,
   restoreOrganizationDashboardRevisionMock,
 } = vi.hoisted(() => ({
   listOrganizationDashboardRevisionsMock: vi.fn(),
+  listOrganizationEventsDroppedMock: vi.fn(),
   listOrganizationEventsMock: vi.fn(),
   listOrganizationEventsTimeseriesMock: vi.fn(),
   reportCliErrorMock: vi.fn(),
@@ -39,6 +42,7 @@ vi.mock("@sentry/api", async (importOriginal) => {
     ...actual,
     listOrganizationDashboardRevisions: listOrganizationDashboardRevisionsMock,
     listOrganizationEvents: listOrganizationEventsMock,
+    listOrganizationEventsDropped: listOrganizationEventsDroppedMock,
     listOrganizationEventsTimeseries: listOrganizationEventsTimeseriesMock,
     restoreOrganizationDashboardRevision:
       restoreOrganizationDashboardRevisionMock,
@@ -444,6 +448,107 @@ describe("widget sort resolution", () => {
   });
 });
 
+describe("saved dashboard filters", () => {
+  const REGION = "https://us.sentry.io";
+  const FILTERS = {
+    release: ["web@1.0", "web@1.1"],
+    globalFilter: [
+      {
+        dataset: "spans",
+        tag: { key: "browser.name", name: "browser.name" },
+        value: "browser.name:[Chrome]",
+      },
+      {
+        dataset: "error-events",
+        tag: { key: "level", name: "level" },
+        value: "level:error",
+      },
+    ],
+  };
+  const RELEASE = 'release:["web@1.0","web@1.1"]';
+
+  beforeEach(() => {
+    listOrganizationEventsMock.mockReset();
+    listOrganizationEventsMock.mockResolvedValue({
+      data: { data: [], meta: {} },
+      response: new Response(),
+    });
+    listOrganizationEventsTimeseriesMock.mockReset();
+    listOrganizationEventsTimeseriesMock.mockResolvedValue({
+      data: { timeSeries: [] },
+      response: new Response(),
+    });
+  });
+
+  /** The searches sent for one widget with the given query conditions. */
+  async function searches(
+    displayType: string,
+    widgetType: string,
+    conditions: string[],
+    filters?: Record<string, unknown>,
+  ) {
+    await queryAllWidgets(REGION, "test-org", {
+      ...makeDashboard([
+        {
+          title: "Widget",
+          displayType,
+          widgetType,
+          queries: conditions.map((condition) => ({
+            aggregates: ["count()"],
+            columns: [],
+            conditions: condition,
+          })),
+        },
+      ]),
+      ...(filters ? { filters } : {}),
+    });
+    return [
+      ...listOrganizationEventsMock.mock.calls,
+      ...listOrganizationEventsTimeseriesMock.mock.calls,
+    ].map((call) => call[0]?.query?.query);
+  }
+
+  test.each(["table", "top_n", "big_number", "line", "area", "bar"])(
+    "filters %s widgets",
+    async (displayType) => {
+      expect(
+        await searches(displayType, "spans", ["a:1 OR b:2"], FILTERS),
+      ).toEqual([`(a:1 OR b:2) ${RELEASE} browser.name:[Chrome]`]);
+    },
+  );
+
+  test.each(["table", "top_n", "big_number", "line", "area", "bar"])(
+    "keeps the query of %s widgets without filters",
+    async (displayType) => {
+      expect(await searches(displayType, "spans", ["a:1 OR b:2"], {})).toEqual([
+        "a:1 OR b:2",
+      ]);
+    },
+  );
+
+  test.each([
+    ["spans", `${RELEASE} browser.name:[Chrome]`],
+    ["error-events", `${RELEASE} level:error`],
+    ["logs", RELEASE],
+    ["tracemetrics", RELEASE],
+  ])("applies only the global filters of %s", async (widgetType, expected) => {
+    expect(await searches("table", widgetType, [""], FILTERS)).toEqual([
+      expected,
+    ]);
+  });
+
+  test("filters every query of a chart", async () => {
+    expect(await searches("line", "logs", ["a:1", ""], FILTERS)).toEqual([
+      `(a:1) ${RELEASE}`,
+      RELEASE,
+    ]);
+  });
+
+  test("sends no search when a widget has none and no filter applies", async () => {
+    expect(await searches("line", "spans", [""])).toEqual([undefined]);
+  });
+});
+
 describe("big_number widgets", () => {
   const REGION = "https://us.sentry.io";
   const AGGREGATE = "p95(span.duration)";
@@ -656,11 +761,11 @@ describe("queryAllWidgets timeseries", () => {
 
     const { path, params } = lastRequest();
     expect(path).toEqual({ organization_id_or_slug: ORG });
-    expect(params.dataset).toBe("errors");
-    expect(params.yAxis).toEqual(["count()"]);
-    expect(params.statsPeriod).toBe("24h");
-    expect(params.groupBy).toBeUndefined();
-    expect(params.topEvents).toBeUndefined();
+    expect(params["dataset"]).toBe("errors");
+    expect(params["yAxis"]).toEqual(["count()"]);
+    expect(params["statsPeriod"]).toBe("24h");
+    expect(params["groupBy"]).toBeUndefined();
+    expect(params["topEvents"]).toBeUndefined();
     expect(results.get(0)).toEqual({
       type: "timeseries",
       series: [
@@ -786,15 +891,15 @@ describe("queryAllWidgets timeseries", () => {
     await queryAllWidgets(REGION, ORG, dashboard, { period: "1h" });
 
     const { params } = lastRequest();
-    expect(params.groupBy).toEqual([
+    expect(params["groupBy"]).toEqual([
       "severity",
       "count()",
       "count_unique(user)",
       "max(timestamp)",
     ]);
-    expect(params.sort).toBe("-max(timestamp)");
-    expect(params.topEvents).toBe(5);
-    expect(params.excludeOther).toBe("1");
+    expect(params["sort"]).toBe("-max(timestamp)");
+    expect(params["topEvents"]).toBe(5);
+    expect(params["excludeOther"]).toBe("1");
   });
 
   test("labels grouped series by group values and marks Other", async () => {
@@ -1015,5 +1120,106 @@ describe("queryAllWidgets timeseries", () => {
     });
 
     expect(results.get(0)).toMatchObject({ type: "error" });
+  });
+});
+
+describe("queryDashboardDroppedData", () => {
+  const ORG = "my-org";
+  const START = 1_700_000_000_000;
+
+  beforeEach(() => {
+    listOrganizationEventsDroppedMock.mockReset();
+  });
+
+  function dropped(dataset: string, droppedCount: number, accepted: number) {
+    const bucket = {
+      type: "system",
+      category: dataset,
+      start: START,
+      end: START + 3_600_000,
+    };
+    return {
+      data: {
+        meta: { dataset, start: START, end: START, interval: 3_600_000 },
+        droppedEvents: [
+          {
+            ...bucket,
+            outcome: "rate_limited",
+            reason: "key_quota",
+            count: droppedCount,
+            tags: ["unintentional"],
+          },
+        ],
+        acceptedEvents: [
+          {
+            ...bucket,
+            outcome: "accepted",
+            reason: "accepted",
+            count: accepted,
+          },
+        ],
+      },
+      response: new Response(),
+    };
+  }
+
+  function requests(): Map<unknown, Record<string, unknown>> {
+    return new Map(
+      listOrganizationEventsDroppedMock.mock.calls.map(([options]) => {
+        const { query } = options as { query: Record<string, unknown> };
+        return [query["dataset"], query];
+      }),
+    );
+  }
+
+  test("fetches each time-series dataset once over the dashboard's filters", async () => {
+    listOrganizationEventsDroppedMock.mockImplementation(
+      async ({ query }: { query: { dataset: string } }) =>
+        query.dataset === "spans"
+          ? dropped("spans", 400, 600)
+          : dropped(query.dataset, 1, 10_000),
+    );
+    const dashboard = {
+      ...makeDashboard([
+        { title: "Spans", displayType: "line", widgetType: "spans" },
+        { title: "Errors", displayType: "bar", widgetType: "error-events" },
+        { title: "More spans", displayType: "area", widgetType: "spans" },
+        { title: "Logs", displayType: "table", widgetType: "logs" },
+      ]),
+      projects: [1, 2],
+      environment: ["production"],
+    };
+
+    const results = await queryDashboardDroppedData(ORG, dashboard, {
+      period: "7d",
+    });
+
+    expect(results).toEqual([
+      {
+        dataset: "spans",
+        totalDropped: 400,
+        share: 0.4,
+        dominantReasons: ["key_quota"],
+      },
+    ]);
+    const byDataset = requests();
+    expect([...byDataset.keys()]).toEqual(["spans", "errors"]);
+    expect(byDataset.get("spans")).toEqual({
+      dataset: "spans",
+      project: ["1", "2"],
+      environment: ["production"],
+      statsPeriod: "7d",
+    });
+  });
+
+  test("leaves out a dataset whose fetch fails", async () => {
+    listOrganizationEventsDroppedMock.mockRejectedValue(new Error("boom"));
+    const dashboard = makeDashboard([
+      { title: "Spans", displayType: "line", widgetType: "spans" },
+    ]);
+
+    await expect(queryDashboardDroppedData(ORG, dashboard)).resolves.toEqual(
+      [],
+    );
   });
 });

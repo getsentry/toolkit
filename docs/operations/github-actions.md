@@ -11,12 +11,14 @@ and docs when `SENTRY_CLIENT_ID` is available.
 
 ### test.yml
 
-Runs on pushes to `main`, pull requests, and merge queue entries. Discovery
+Runs on pushes to `main` and release branches, pull requests, and merge queue
+entries. Discovery
 reads pnpm workspace projects and their package scripts. Pull requests check
 changed projects, their workspace consumers, and semantic dependencies (the CLI
-docs depend on `sentry`). Root-level changes and non-PR events check every
-enabled project. Each project has its own build, lint, typecheck, test, policy,
-and E2E steps when those scripts exist. The always-present `test` job checks
+docs depend on `sentry`). Root-level changes and pushes check every enabled
+project. Merge queue entries select no projects; the quality job typechecks,
+builds, and policy-checks the whole workspace instead. Each project has its own
+build, lint, typecheck, test, policy, and E2E steps when those scripts exist. The always-present `test` job checks
 discovery, installation, repository quality, and every selected project.
 It is the required status check for `main` and `release/**`, so no other
 job may use the check name `test`: GitHub would accept that check in its place.
@@ -44,6 +46,11 @@ list for up to 30 seconds. Recovery fails rather than passing when Wrangler
 staged a candidate that Cloudflare never lists. A leftover stage (one version
 at 100%, the candidate at 0%) counts as its 100% version, so the next
 deployment can replace it. Failure messages name the check that failed.
+
+The edge can also run the previous version for a while after the API lists a
+deployment, and servers switch at different times. Before each smoke test, the
+workflow sends 10 concurrent requests to `/_health/version` per round, until
+every request returns the candidate three rounds in a row, for up to 3 minutes.
 
 ### deploy-docs-mcp.yml
 
@@ -89,7 +96,11 @@ prove that the environment copy works before the repository copy is deleted.
 
 ### eval.yml
 
-Runs evaluation tests against the MCP server.
+Runs evaluation tests against the MCP server. `scripts/sentry-evals.mjs` then
+uploads the results to [Sentry Evals](https://evals.sentry.dev) as one run of
+the `sentry-mcp` dataset, tagged with the PR or commit. It needs the
+`SENTRY_EVALS_API_KEY` secret; without it, as on fork PRs, the upload is
+skipped.
 
 ### pr-risk-jev.yml
 
@@ -137,6 +148,59 @@ workflows.
   a fresh PR.
 - The PR is never merged automatically.
 
+### regenerate-platform-setup.yml
+
+Keeps one PR with the regenerated platform setup data, which the MCP
+`create_project` tool and `sentry project create` share from
+`packages/toolkit-core/src/project-setup-platforms.json`, on the
+`bot/regenerate-platform-setup` branch. It runs daily and on manual dispatch
+from `main`, runs `pnpm --filter @sentry/mcp-core run generate-platform-setup`,
+and hands the result to `scripts/platform-setup-pr.mjs`. The release bot's
+token pushes the branch and opens the PR, so `test.yml` runs on it.
+
+- When the generated data matches `main`, or matches the open PR, it does
+  nothing.
+- With no open PR, it commits the data on a branch from `main`, force-pushes
+  it, and opens a PR. A leftover branch from a closed PR is overwritten.
+- When the open PR has older data, or its branch has no data file at the
+  current path, it rebuilds the branch from `main` and force-pushes it. It
+  never opens a second PR, and commits pushed to the branch by hand are lost.
+- The PR is never merged automatically.
+
+### release.yml and build.yml
+
+`release.yml` prepares a release of one package with Craft. Its `product`
+choice is a directory under `packages/`, such as `cli`, `http`, or `logger`.
+GitHub cannot fill a choice from `.craft.yml`, so
+`scripts/workflow-policy.test.mjs` fails when the options and the `packages/`
+workspaces in `.craft.yml` differ.
+
+`build.yml` builds the packages Craft releases, on `main` and on every release
+branch. Its `changes` job runs `getsentry/craft/affected-workspaces`, which
+picks the Craft workspaces whose changelog would list the commit and every
+workspace that depends on a package it changes. A push compares against the
+branch's previous head, and a new release branch against `main`. A file
+outside every package, such as under `docs/` or `.github/`, a manual run, or a
+force push builds everything. `scripts/build-scope.mjs` then splits the picked
+workspaces into the CLI and npm libraries.
+
+The CLI ships platform binaries, a Homebrew formula, the docs site, and
+`@sentry/mcp-server` along with its npm package, and sets its own artifact
+provider, with named artifacts from this workflow. Its jobs run when
+`packages/cli` or one of its changelog's `includePaths` is picked. Every other
+Craft workspace is an npm library: `build-libraries` builds and packs the
+picked ones with `scripts/pack-npm-libraries.mjs` and uploads them as the
+artifact named after the commit, where Craft's default artifact provider reads
+them. On release branches, both npm jobs sign every tarball with
+`getsentry/craft/attest-npm`, so its npm provenance points at this
+repository's build rather than getsentry/publish, and upload each
+`<tarball>.sigstore` next to its tarball. `test.yml` runs the tests on the
+same commits.
+
+To publish another package from `packages/`, add its directory name to the
+`packages/{...}` workspace key in `.craft.yml` and to `release.yml`'s
+`product` options.
+
 ## Package CI checks
 
 Add a check for one workspace package to that package's `package.json`, not to
@@ -159,6 +223,11 @@ script that exists is used:
 | `e2e`        | `ci:e2e`, `test:e2e`           | Runs on Node 24 after the other steps.                                                     |
 | `npmRuntime` | none                           | Runs the script, packs the package, and runs its binary on Node 20, 22, and 24 and on Bun. |
 
+For a package with Vitest, the job also repeats the test files a pull request
+adds or changes with `scripts/repeat-tests.mjs`, to find flaky tests. It stops
+at the first failure, after 10 runs, or after 5 minutes, and leaves out E2E
+tests. It runs even when lint, typecheck, or the tests fail.
+
 Set a field to a script name to override it, or to `false` to skip it. The
 other fields are:
 
@@ -167,6 +236,10 @@ other fields are:
 - `enabled`: `false` removes the package from the matrix.
 - `roles`: names that `node scripts/ci-projects.mjs --roles NAME` resolves to
   the package name and path, so a specialized workflow need not hard-code them.
+
+The `npmRuntime` job also packs and installs the package's one workspace
+optional dependency, such as the CLI's `@sentry/cli-sqlite-wasm`, so a version
+the registry doesn't have yet still installs.
 
 For example, `@sentry/logger` checks its packed tarball from a clean consumer
 project:
@@ -229,6 +302,16 @@ deploy job is skipped, not failed; the newer commit's `Test` run deploys it.
 If `main` advances after that check, the deploy job's own revision checks fail it.
 Failure to identify the prior active version, verify deployment ownership, or
 confirm the restored version fails the job rather than guessing a recovery.
+
+Every traffic change goes through `deployVersions()` in
+`scripts/cloudflare-deployment.mjs`. Cloudflare can answer 404 (code 100146)
+for a version for a few seconds after `wrangler versions upload`, and
+`wrangler versions deploy` fails on that read. `deployVersions()` waits until
+Cloudflare serves each version by ID on three reads in a row, then deploys. It
+gives up after 60 seconds, before any traffic moves, so a version that never
+appears fails the job instead of holding the deploy queue.
+`scripts/deploy-workflow.test.mjs` fails any workflow that calls
+`wrangler versions deploy` directly.
 
 ## Manual Deployment
 

@@ -13,14 +13,18 @@ allowedTools:
   - add_issue_note
   - add_team_to_project
   - analyze_issue_with_seer
+  - approve_snapshot
   - create_alert_rule
+  - create_dashboard
   - create_dsn
+  - create_explore_saved_query
   - create_metric_monitor
   - create_monitor
   - create_project
   - create_team
   - create_uptime_monitor
   - delete_alert_rule
+  - delete_dashboard
   - delete_metric_monitor
   - delete_monitor_environment
   - delete_uptime_monitor
@@ -31,6 +35,7 @@ allowedTools:
   - find_metric_monitors
   - find_monitors
   - find_organizations
+  - find_project_members
   - find_projects
   - find_related_issues
   - find_releases
@@ -43,6 +48,7 @@ allowedTools:
   - get_doc
   - get_event_attachment
   - get_event_stacktrace
+  - get_explore_saved_query
   - get_issue_activity
   - get_issue_breadcrumbs
   - get_issue_details
@@ -51,7 +57,6 @@ allowedTools:
   - get_latest_base_snapshot
   - get_metric_monitor_details
   - get_monitor_details
-  - get_profile
   - get_profile_details
   - get_release_details
   - get_replay_details
@@ -61,11 +66,16 @@ allowedTools:
   - get_snapshot_image
   - get_span_details
   - get_trace_details
+  - get_transaction_profile
   - get_uptime_monitor_details
   - link_issue
   - onboarding_status_update
   - remove_team_from_project
+  - render_issue_chart
+  - render_sentry_chart
   - search_agent_conversations
+  - search_agent_names
+  - search_attributes
   - search_docs
   - search_errors
   - search_issue_events
@@ -78,7 +88,9 @@ allowedTools:
   - submit_feedback_to_sentry_team
   - unlink_issue
   - update_alert_rule
+  - update_dashboard
   - update_dsn
+  - update_explore_saved_query
   - update_issue
   - update_metric_monitor
   - update_project
@@ -100,7 +112,7 @@ You are a Sentry expert. Investigate errors, analyze performance, and manage pro
 
 ## Key Tool Distinctions
 
-- `search_issues` returns grouped issue lists. The dataset search tools return counts, aggregations, or individual rows: `search_errors` (exceptions/crashes), `search_traces` (spans, requests, latency, and spans whose trace also has a matching log or metric), `search_logs`, `search_metrics`, `search_profiles`, and `search_replays`.
+- `search_issues` returns grouped issue lists. The dataset search tools return counts, aggregations, or individual rows: `search_errors` (exceptions/crashes), `search_traces` (spans, requests, latency, and spans whose trace also has a matching log or metric), `search_logs`, `search_metrics`, `search_profiles`, and `search_replays`. `search_attributes` finds or lists attribute keys and their metadata for the spans, logs, or metrics datasets.
 - `get_sentry_resource` fetches a known issue, event, trace, span, replay, or generic Sentry resource from a URL or resource ID. It also routes supported profile URLs to profile details. Use `get_issue_breadcrumbs` for an issue's breadcrumb trail. `analyze_issue_with_seer` provides AI root cause analysis with code fixes.
 - Use `get_snapshot` for a preprod snapshot diff summary from `organizationSlug` + `snapshotId`. For snapshot URLs, use `get_sentry_resource` instead.
 - Use `get_snapshot_image` for metadata and preview/full image content for one snapshot image. Use the exact `image_file_name` from `get_snapshot` as `imageIdentifier`.

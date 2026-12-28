@@ -9,17 +9,22 @@ export type RouteHandler = (
 
 export type MockResponse = {
   status?: number;
+  /** JSON-encoded into the response body. */
   body?: unknown;
+  /** Bytes sent as-is instead of `body`, such as a stored upload. */
+  raw?: Uint8Array;
   headers?: Record<string, string>;
 };
+
+/** JSON body a route returns as-is. */
+export type StaticResponseBody = Record<string, unknown> | readonly unknown[];
 
 export type MockRoute = {
   method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
   /** Path pattern with optional :params (e.g., "/api/0/organizations/:orgSlug/") */
   path: string;
   /** Static response body, or handler function for dynamic responses */
-  // oxlint-disable-next-line typescript/no-redundant-type-constituents -- documents the accepted shapes
-  response: unknown | RouteHandler;
+  response: StaticResponseBody | RouteHandler;
   /** HTTP status code (default: 200) */
   status?: number;
 };
@@ -33,8 +38,7 @@ type CompiledRoute = {
   method: string;
   pattern: RegExp;
   paramNames: string[];
-  // oxlint-disable-next-line typescript/no-redundant-type-constituents -- documents the accepted shapes
-  response: unknown | RouteHandler;
+  response: StaticResponseBody | RouteHandler;
   status: number;
 };
 
@@ -66,9 +70,13 @@ function matchRoute(
 
     const match = pathname.match(route.pattern);
     if (match) {
+      const [, ...values] = match;
       const params: Record<string, string> = {};
-      for (let i = 0; i < route.paramNames.length; i += 1) {
-        params[route.paramNames[i]] = match[i + 1];
+      for (const [i, name] of route.paramNames.entries()) {
+        const value = values[i];
+        if (value !== undefined) {
+          params[name] = value;
+        }
       }
       return { route, params };
     }
@@ -87,11 +95,8 @@ function isAuthorized(req: Request, validTokens: string[]): boolean {
   if (!authHeader) {
     return false;
   }
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  if (!match) {
-    return false;
-  }
-  return validTokens.includes(match[1]);
+  const [, token] = authHeader.match(/^Bearer\s+(.+)$/i) ?? [];
+  return token !== undefined && validTokens.includes(token);
 }
 
 /** Convert a Node.js IncomingMessage to a Web API Request. */
@@ -108,15 +113,20 @@ async function toWebRequest(
   }
   const method = req.method ?? "GET";
   const hasBody = method !== "GET" && method !== "HEAD";
-  let body: string | undefined;
+  let body: Uint8Array<ArrayBuffer> | undefined;
   if (hasBody) {
     const chunks: Buffer[] = [];
     for await (const chunk of req) {
       chunks.push(chunk as Buffer);
     }
-    body = Buffer.concat(chunks).toString("utf-8");
+    // Kept as bytes, so multipart uploads with binary parts arrive intact.
+    body = Uint8Array.from(Buffer.concat(chunks));
   }
-  return new Request(url, { method, headers, body });
+  return new Request(url, {
+    method,
+    headers,
+    ...(body === undefined ? {} : { body }),
+  });
 }
 
 export function createMockServer(
@@ -144,6 +154,7 @@ export function createMockServer(
 
     async start() {
       // test mock server requires branching for route matching
+      // oxlint-disable-next-line typescript/no-misused-promises -- node:http ignores the handler's promise; route handlers answer every request
       server = createServer(async (nodeReq, nodeRes) => {
         const serverUrl = `http://localhost:${port}`;
         const req = await toWebRequest(nodeReq, serverUrl);
@@ -151,7 +162,7 @@ export function createMockServer(
         const pathname = new URL(req.url).pathname;
 
         let status: number;
-        let body: string | undefined;
+        let body: string | Uint8Array | undefined;
         let headers: Record<string, string> = {
           "Content-Type": "application/json",
         };
@@ -165,17 +176,16 @@ export function createMockServer(
             const { route, params } = match;
             let responseData: MockResponse;
             if (typeof route.response === "function") {
-              responseData = await (route.response as RouteHandler)(
-                req,
-                params,
-                serverUrl,
-              );
+              responseData = await route.response(req, params, serverUrl);
             } else {
               responseData = { body: route.response, status: route.status };
             }
 
             status = responseData.status ?? route.status;
-            if (responseData.body !== undefined) {
+            if (responseData.raw !== undefined) {
+              body = responseData.raw;
+              headers = { "Content-Type": "application/octet-stream" };
+            } else if (responseData.body !== undefined) {
               body = JSON.stringify(responseData.body);
             }
             headers = { ...headers, ...responseData.headers };
@@ -203,4 +213,16 @@ export function createMockServer(
       server = null;
     },
   };
+}
+
+/** A `:name` path param of the matched route; throws if the route has none. */
+export function routeParam(
+  params: Record<string, string>,
+  name: string,
+): string {
+  const value = params[name];
+  if (value === undefined) {
+    throw new Error(`Route has no :${name} param`);
+  }
+  return value;
 }

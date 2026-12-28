@@ -18,7 +18,7 @@ import {
 } from "../../lib/db/pagination.js";
 import { filterFields } from "../../lib/formatters/json.js";
 import { colorTag } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import { type Column, writeTable } from "../../lib/formatters/table.js";
 import { formatRelativeTime } from "../../lib/formatters/time-utils.js";
 import {
@@ -49,8 +49,8 @@ type RevisionsResult = {
   orgSlug: string;
   dashboardId: string;
   hasMore: boolean;
-  hasPrev?: boolean;
-  nextCursor?: string;
+  hasPrev?: boolean | undefined;
+  nextCursor?: string | undefined;
 };
 
 function formatRevisionsHuman(result: RevisionsResult): string {
@@ -141,11 +141,10 @@ export const revisionsCommand = buildCommand({
   output: {
     human: formatRevisionsHuman,
     jsonTransform: jsonTransformRevisions,
-    schema: DashboardRevisionSchema,
+    schema: listOf(DashboardRevisionSchema),
   },
   parameters: {
     positional: dashboardArguments({
-      placeholder: "org/dashboard",
       usageHint: () => sentry`dashboard revisions <org>/ <id>`,
     }),
     flags: {
@@ -223,7 +222,7 @@ export const revisionsCommand = buildCommand({
     return {
       hint:
         `Showing ${revisions.length} revision(s) for dashboard ${dashboardId}.${navStr}\n` +
-        `Restore: ${sentry`dashboard restore ${orgSlug}/ ${dashboardId} --revision <revision-id>`}\n` +
+        `Restore: ${sentry`dashboard restore ${orgSlug}/ ${dashboardId} <revision-id>`}\n` +
         `Dashboard: ${url}`,
     };
   },

@@ -330,29 +330,28 @@ describe("issue explain batch formatting", () => {
     ]);
   });
 
-  test("preserves the root-cause array for single-issue JSON", () => {
+  test("returns the same labeled list for single-issue JSON", () => {
     expect(
       jsonTransformIssueExplain({
         results: data.results.slice(0, 1),
         requestedCount: 1,
       }),
-    ).toEqual([expect.objectContaining({ description: "First cause" })]);
-  });
-
-  test("filters root-cause fields without dropping issue labels", () => {
-    expect(jsonTransformIssueExplain(data, ["description"])).toEqual([
+    ).toEqual([
       {
         issue: "IOS-1",
         org: "test-org",
         issueId: "1",
-        rootCauses: [{ description: "First cause" }],
+        rootCauses: [{ id: 0, description: "First cause" }],
       },
-      {
-        issue: "IOS-2",
-        org: "test-org",
-        issueId: "2",
-        rootCauses: [{ description: "Second cause" }],
-      },
+    ]);
+  });
+
+  test("filters each entry by --fields paths", () => {
+    expect(
+      jsonTransformIssueExplain(data, ["issue", "rootCauses.description"]),
+    ).toEqual([
+      { issue: "IOS-1", rootCauses: [{ description: "First cause" }] },
+      { issue: "IOS-2", rootCauses: [{ description: "Second cause" }] },
     ]);
   });
 });

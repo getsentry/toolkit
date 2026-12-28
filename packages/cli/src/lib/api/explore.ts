@@ -6,10 +6,12 @@
  */
 
 import {
+  type ListOrganizationEventsTimeseriesData,
   listOrganizationEvents,
   listOrganizationEventsTimeseries,
   type OrganizationEventsTimeseriesResponse,
 } from "@sentry/api";
+import { resolveEventsSort } from "@sentry/toolkit-core/events-sort";
 
 import type { EventsTableResponse } from "../../types/dashboard.js";
 import { EventsTableResponseSchema } from "../../types/dashboard.js";
@@ -21,12 +23,14 @@ import {
   API_MAX_PER_PAGE,
   getOrgSdkConfig,
   MAX_PAGINATION_PAGES,
-  type PaginatedResponse,
   paginate,
+  type PaginatedResponse,
+  paginatedResponse,
   unwrapPaginatedResult,
   unwrapResult,
   validateResponse,
 } from "./infrastructure.js";
+import { omitUndefined } from "../omit-undefined.js";
 
 /** Options for querying the Explore/Events endpoint. */
 export type ExploreQueryOptions = {
@@ -35,13 +39,13 @@ export type ExploreQueryOptions = {
   /** Dataset to query. Defaults to `errors`. */
   dataset?: EventsDataset;
   /** Sentry search query filter */
-  query?: string;
+  query?: string | undefined;
   /**
    * Numeric project ID, sent as the `project` param. `project:<slug>` in
    * `query` only matches projects the requester is a member of, so a valid
    * slug can 400 with "not actively selected" (#1317).
    */
-  projectId?: number;
+  projectId?: number | undefined;
   /**
    * Sort field. Prefix with `-` for descending.
    * Every Events dataset accepts it as long as the sort column is in
@@ -49,27 +53,83 @@ export type ExploreQueryOptions = {
    * `@sentry/toolkit-core/events-sort`. A stable sort is required for correct
    * offset-based cursor pagination on grouped aggregate queries (#1519).
    */
-  sort?: string;
+  sort?: string | undefined;
   /** Maximum number of rows to return */
   limit?: number;
   /** Pagination cursor */
-  cursor?: string;
+  cursor?: string | undefined;
   /** Relative time period (e.g., "24h", "7d"). Mutually exclusive with start/end. */
-  statsPeriod?: string;
+  statsPeriod?: string | undefined;
   /** Absolute start datetime (ISO-8601). Mutually exclusive with statsPeriod. */
-  start?: string;
+  start?: string | undefined;
   /** Absolute end datetime (ISO-8601). Mutually exclusive with statsPeriod. */
-  end?: string;
+  end?: string | undefined;
 };
 
-/** Options for an ungrouped time series, with environment filters in `query`. */
+/**
+ * Options for a time series, with environment filters in `query`. `fields`
+ * holds the aggregates; `groupBy` splits each into its top groups.
+ */
 export type ExploreTimeSeriesQueryOptions = Pick<
   ExploreQueryOptions,
-  "fields" | "dataset" | "query" | "projectId" | "statsPeriod" | "start" | "end"
+  | "fields"
+  | "dataset"
+  | "query"
+  | "projectId"
+  | "sort"
+  | "statsPeriod"
+  | "start"
+  | "end"
 > & {
   /** Bucket width as a duration, such as `5m`. Must be valid for the requested range. */
   interval: string;
+  /** Columns to group by. Each aggregate gets one series per top group. */
+  groupBy?: string[] | undefined;
+  /** Number of top groups, 1 to {@link MAX_TOP_EVENTS}. Default {@link EXPLORE_TOP_EVENTS}. */
+  limit?: number | undefined;
 };
+
+type EventsTimeseriesQuery = ListOrganizationEventsTimeseriesData["query"];
+
+/** Groups a dashboard chart widget with group-by columns shows when it sets no limit. */
+const DEFAULT_TOP_EVENTS = 5;
+
+/** Groups the Explore page charts (`TOP_EVENTS_LIMIT` in Sentry's `topEventsConstants.ts`). */
+export const EXPLORE_TOP_EVENTS = 9;
+
+/** Most groups `events-timeseries` returns (`MAX_TOP_EVENTS` in Sentry). */
+export const MAX_TOP_EVENTS = 10;
+
+/**
+ * Build the topEvents params for a grouped timeseries query.
+ *
+ * Mirrors the Sentry UI: `groupBy` carries the group-by columns plus the
+ * aggregates (and the sort column, which Sentry requires to be selected).
+ * Sentry adds an "Other" series per aggregate for the events outside the top
+ * groups, unless `excludeOther` is set.
+ */
+export function buildTopEventsParams(options: {
+  columns: readonly string[];
+  aggregates: readonly string[];
+  sort?: string | null | undefined;
+  limit?: number | undefined;
+  excludeOther?: boolean | undefined;
+}): Pick<
+  EventsTimeseriesQuery,
+  "groupBy" | "sort" | "topEvents" | "excludeOther"
+> {
+  const { columns, aggregates } = options;
+  const { fields, sort } = resolveEventsSort({
+    fields: [...columns, ...aggregates],
+    sort: options.sort ?? null,
+  });
+  return omitUndefined({
+    groupBy: fields,
+    sort,
+    topEvents: options.limit ?? DEFAULT_TOP_EVENTS,
+    excludeOther: options.excludeOther ? ("1" as const) : undefined,
+  });
+}
 
 type SdkTimeSeries = OrganizationEventsTimeseriesResponse["timeSeries"][number];
 
@@ -93,7 +153,9 @@ export type EventsTimeSeriesResponse = Omit<
 };
 
 /**
- * Query aggregate values over time without grouping or pagination.
+ * Query aggregate values over time, without pagination. With `groupBy`, each
+ * aggregate returns one series per top group, each naming its group in
+ * `groupBy`, plus an "Other" series, as on the Explore page.
  *
  * Returns the complete API response, including sampling and ingestion metadata.
  */
@@ -104,7 +166,7 @@ export async function queryEventsTimeSeries(
   const result = await listOrganizationEventsTimeseries({
     ...getOrgSdkConfig(),
     path: { organization_id_or_slug: orgSlug },
-    query: {
+    query: omitUndefined({
       dataset: options.dataset ?? "errors",
       yAxis: options.fields,
       query: options.query || undefined,
@@ -117,7 +179,15 @@ export async function queryEventsTimeSeries(
           : (options.statsPeriod ?? "24h"),
       start: options.start,
       end: options.end,
-    },
+      ...(options.groupBy !== undefined &&
+        options.groupBy.length > 0 &&
+        buildTopEventsParams({
+          columns: options.groupBy,
+          aggregates: options.fields,
+          sort: options.sort,
+          limit: options.limit ?? EXPLORE_TOP_EVENTS,
+        })),
+    }),
   });
   return unwrapResult<EventsTimeSeriesResponse>(
     result,
@@ -146,7 +216,7 @@ async function fetchEventsPage(
   const result = await listOrganizationEvents({
     ...getSdkClientConfig(regionUrl),
     path: { organization_id_or_slug: orgSlug },
-    query: {
+    query: omitUndefined({
       dataset: options.dataset ?? "errors",
       field: options.fields,
       query: options.query || undefined,
@@ -161,7 +231,7 @@ async function fetchEventsPage(
       start: options.start,
       end: options.end,
       cursor: options.cursor,
-    },
+    }),
   });
   const page = unwrapPaginatedResult<unknown>(result, "Failed to query events");
   const data: EventsTableResponse = validateResponse(
@@ -170,7 +240,7 @@ async function fetchEventsPage(
     `/organizations/${orgSlug}/events/`,
     page.response?.status ?? 0,
   );
-  return { data, nextCursor: page.nextCursor };
+  return paginatedResponse(data, page.nextCursor);
 }
 
 /** Metric metadata returned by {@link queryMetricsMeta}. */
@@ -195,9 +265,9 @@ export async function queryMetricsMeta(
     statsPeriod?: string;
     start?: string;
     end?: string;
-    project?: string;
+    project?: string | undefined;
     /** Numeric ID for `project`; when set, replaces the `project:<slug>` filter. */
-    projectId?: number;
+    projectId?: number | undefined;
   },
 ): Promise<MetricMeta[]> {
   const regionUrl = await resolveOrgRegion(orgSlug);
@@ -223,6 +293,7 @@ export async function queryMetricsMeta(
   let cursor: string | undefined;
 
   for (let page = 0; page < MAX_PAGINATION_PAGES; page += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const result = await fetchEventsPage(
       regionUrl,
       orgSlug,
@@ -276,9 +347,12 @@ export async function queryEvents(
       );
       // Meta is identical across pages; keep the first page's.
       meta ??= page.data.meta;
-      return { data: page.data.data, nextCursor: page.nextCursor };
+      return paginatedResponse(page.data.data, page.nextCursor);
     },
     25,
   );
-  return { data: { data, meta }, nextCursor };
+  return paginatedResponse(
+    { data, ...(meta !== undefined && { meta }) },
+    nextCursor,
+  );
 }

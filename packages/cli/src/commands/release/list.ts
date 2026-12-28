@@ -12,6 +12,8 @@ import {
   listProjectEnvironments,
   listReleasesForProject,
   listReleasesPaginated,
+  RELEASE_HEALTH_PERIODS,
+  type ReleaseHealthPeriod,
   type ReleaseSortValue,
 } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
@@ -19,14 +21,16 @@ import type { ParsedOrgProject } from "../../lib/arg-parsing.js";
 import {
   choiceParser,
   parseEnvironmentList,
-  parseRelativePeriod,
+  textParser,
 } from "../../lib/completion-target.js";
+import { ApiError, ResolutionError, withAuthGuard } from "../../lib/errors.js";
 import { colorTag } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOrArrayOf } from "../../lib/formatters/output.js";
 import { sparkline } from "../../lib/formatters/sparkline.js";
 import { type Column, formatTable } from "../../lib/formatters/table.js";
 import { formatRelativeTime } from "../../lib/formatters/time-utils.js";
 import {
+  appendSortHint,
   buildListCommand,
   buildListLimitFlag,
   LIST_BASE_ALIASES,
@@ -43,10 +47,13 @@ import {
 import {
   type ResolvedTarget,
   resolveAllTargets,
+  resolveOrgsForListing,
   toNumericId,
 } from "../../lib/resolve-target.js";
+import { sanitizeQuery } from "../../lib/search-query.js";
 import { buildReleaseUrl } from "../../lib/sentry-web-urls.js";
 import type { ListCommandTarget } from "../../lib/target-positional.js";
+import { shellQuote } from "../../lib/utils.js";
 import type { SentryRelease, WithOutputFields } from "../../types/index.js";
 import { fmtCrashFree } from "./view.js";
 import { ReleaseListItemSchema } from "../../generated/output-schemas/release.js";
@@ -81,6 +88,8 @@ const SORT_ALIASES: Record<string, ReleaseSortValue> = {
 };
 
 const DEFAULT_SORT: ReleaseSortValue = "date";
+const DEFAULT_PERIOD: ReleaseHealthPeriod = "14d";
+const DEFAULT_STATUS = "open";
 
 /** Release statuses `--status` filters by. */
 const RELEASE_STATUSES = ["open", "archived"];
@@ -97,6 +106,16 @@ function parseSortFlag(value: string): ReleaseSortValue {
     ", ",
   );
   throw new Error(`Invalid sort value. Must be one of: ${allAccepted}`);
+}
+
+function parsePeriodFlag(value: string): ReleaseHealthPeriod {
+  const period = RELEASE_HEALTH_PERIODS.find((p) => p === value);
+  if (!period) {
+    throw new Error(
+      `Invalid period. Must be one of: ${RELEASE_HEALTH_PERIODS.join(", ")}`,
+    );
+  }
+  return period;
 }
 
 // ---------------------------------------------------------------------------
@@ -185,7 +204,7 @@ function formatSessionSparkline(r: SentryRelease): string {
 function formatCrashes(r: ReleaseWithOrg): string {
   const h = getHealthData(r);
   const v = h?.sessionsCrashed;
-  if (v === undefined || v === null) {
+  if (v === undefined) {
     return colorTag("muted", "—");
   }
   return v > 0 ? colorTag("red", String(v)) : colorTag("green", "0");
@@ -250,8 +269,27 @@ const MUTED_ANSI = "\x1b[38;2;137;130;148m";
 /** Extra API options shared across listForOrg, listPaginated, and listForProject. */
 type ExtraApiOptions = Pick<
   ListReleasesOptions,
-  "sort" | "environment" | "statsPeriod" | "status"
+  "query" | "sort" | "environment" | "summaryStatsPeriod" | "status"
 >;
+
+/** The search, filters, and sort to repeat in pagination hints. */
+function formatHintArgs(extra: ExtraApiOptions): string | undefined {
+  const parts: string[] = [];
+  if (extra.query) {
+    parts.push(shellQuote(extra.query));
+  }
+  appendSortHint(parts, extra.sort, DEFAULT_SORT);
+  if (extra.environment?.length) {
+    parts.push(`-e ${shellQuote(extra.environment.join(","))}`);
+  }
+  if (extra.summaryStatsPeriod !== DEFAULT_PERIOD) {
+    parts.push(`--period ${extra.summaryStatsPeriod}`);
+  }
+  if (extra.status !== DEFAULT_STATUS) {
+    parts.push(`--status ${extra.status}`);
+  }
+  return parts.join(" ") || undefined;
+}
 
 function buildReleaseListConfig(
   extra: ExtraApiOptions,
@@ -260,6 +298,7 @@ function buildReleaseListConfig(
     paginationKey: PAGINATION_KEY,
     entityPlural: "releases",
     commandPrefix: () => sentry`release list`,
+    hintArgs: formatHintArgs(extra),
     listForOrg: async (org) => {
       const { data } = await listReleasesPaginated(org, {
         perPage: 100,
@@ -270,8 +309,27 @@ function buildReleaseListConfig(
     },
     listPaginated: (org, opts) =>
       listReleasesPaginated(org, { ...opts, health: true, ...extra }),
-    listForProject: (org, project) =>
-      listReleasesForProject(org, project, { health: true, ...extra }),
+    listForProject: async (org, project) => {
+      try {
+        return await listReleasesForProject(org, project, {
+          health: true,
+          ...extra,
+        });
+      } catch (error) {
+        if (!extra.query && error instanceof ApiError && error.status === 404) {
+          // `<org>/1.2` is never a search, so point to the one that is
+          throw new ResolutionError(
+            `Project '${project}'`,
+            `not found in organization '${org}'`,
+            sentry`project list ${org}/`,
+            [
+              `To search versions: ${sentry`release list ${org}/ ${shellQuote(project)}`}`,
+            ],
+          );
+        }
+        throw error;
+      }
+    },
     withOrg: (release, orgSlug) => ({ ...release, orgSlug }),
     displayTable: (releases: ReleaseWithOrg[]) =>
       formatTable(releases, RELEASE_COLUMNS, { rowSeparator: MUTED_ANSI }),
@@ -406,8 +464,8 @@ async function fetchReleasesForTarget(
  * Build a comparator for client-side merge-sort of multi-project results.
  *
  * The API already returns per-project results in the requested sort order,
- * so this mirrors the same ordering for the cross-project merge. All
- * comparators sort descending (highest/newest first).
+ * so this mirrors the same ordering for the cross-project merge: newest or
+ * highest first, except crash-free rates, where the lowest come first.
  */
 function buildMergeSorter(
   sort: ReleaseSortValue,
@@ -424,20 +482,25 @@ function buildMergeSorter(
   };
 }
 
-/** Extract the numeric value used for sorting from a release. */
+/** Crash rate in percent, or -1 without health data so those sort last. */
+function crashRate(crashFree: number | null | undefined): number {
+  return crashFree === null || crashFree === undefined ? -1 : 100 - crashFree;
+}
+
+/** Extract the numeric value used for sorting from a release, highest first. */
 function getSortValue(r: ReleaseWithOrg, sort: ReleaseSortValue): number {
   const h = getHealthData(r);
   switch (sort) {
     case "date":
       return r.dateCreated ? new Date(r.dateCreated).getTime() : 0;
     case "sessions":
-      return h?.totalSessions24h ?? 0;
+      return h?.totalSessions ?? 0;
     case "users":
-      return h?.totalUsers24h ?? 0;
+      return h?.totalUsers ?? 0;
     case "crash_free_sessions":
-      return h?.crashFreeSessions ?? -1;
+      return crashRate(h?.crashFreeSessions);
     case "crash_free_users":
-      return h?.crashFreeUsers ?? -1;
+      return crashRate(h?.crashFreeUsers);
     default:
       return r.dateCreated ? new Date(r.dateCreated).getTime() : 0;
   }
@@ -488,8 +551,10 @@ function trimWithProjectGuarantee(
  * Follows the issue list pattern: fetch all, sort, trim with project
  * guarantee (at least 1 release per project in output).
  *
- * When no `--environment` is given, auto-defaults to `production` or
- * `prod` if the primary project has that environment.
+ * Without a search, auto-defaults to `production` or `prod` if the primary
+ * project has that environment.
+ *
+ * A search without a detected project covers the detected org.
  */
 async function handleAutoDetectWithProject(
   extra: ExtraApiOptions,
@@ -500,6 +565,17 @@ async function handleAutoDetectWithProject(
   const unique = deduplicateTargets(resolved.targets);
 
   if (unique.length === 0) {
+    const org = extra.query
+      ? (await resolveOrgsForListing(undefined, cwd)).orgs[0]
+      : undefined;
+    if (org) {
+      return await dispatchOrgScopedList({
+        config: buildReleaseListConfig(extra),
+        cwd,
+        flags,
+        parsed: { type: "org-all", org },
+      });
+    }
     return {
       items: [],
       hint: `No project detected. Specify a target: ${sentry`release list <org>/<project>`}`,
@@ -518,9 +594,7 @@ async function handleAutoDetectWithProject(
   const merged = results.flat();
 
   // Client-side sort matching the --sort flag, then trim with project guarantee
-  const comparator = buildMergeSorter(
-    (effectiveExtra.sort as ReleaseSortValue) ?? "date",
-  );
+  const comparator = buildMergeSorter(effectiveExtra.sort ?? "date");
   merged.sort(comparator);
   const limited = isMultiProject
     ? trimWithProjectGuarantee(merged, flags.limit, comparator)
@@ -534,11 +608,8 @@ async function handleAutoDetectWithProject(
   if (resolved.footer) {
     hintParts.push(resolved.footer);
   }
-  // Only show env hint when it was auto-applied (not when user passed -e)
   if (effectiveExtra.environment && !extra.environment) {
-    hintParts.push(
-      `Environment: ${effectiveExtra.environment.join(", ")} (use -e to change)`,
-    );
+    hintParts.push(formatDefaultEnvironmentHint(effectiveExtra.environment));
   }
 
   return {
@@ -547,12 +618,53 @@ async function handleAutoDetectWithProject(
   };
 }
 
-/** Apply smart production env default from a resolved target. */
+/**
+ * Search versions for `release list <word>` when no project has that name.
+ *
+ * @returns `undefined` when no release matches or the search fails, so the
+ *   missing project is reported instead
+ * @throws {ApiError} When Sentry rejects the search syntax
+ */
+async function searchReleases(
+  word: string,
+  extra: ExtraApiOptions,
+  ctx: Pick<HandlerContext, "cwd" | "flags">,
+): Promise<ListResult<ReleaseWithOrg> | undefined> {
+  const query = sanitizeQuery(word);
+  const found = await withAuthGuard(() =>
+    handleAutoDetectWithProject(
+      { ...extra, query },
+      { ...ctx, parsed: { type: "auto-detect" } },
+    ),
+  );
+  if (!found.ok) {
+    if (found.error instanceof ApiError && found.error.status === 400) {
+      throw found.error;
+    }
+    log.debug(`Failed to search releases for '${word}'`, found.error);
+    return;
+  }
+  const { value } = found;
+  if (value.items.length === 0) {
+    return;
+  }
+  const note = `No project '${word}'. Showing matching releases instead.`;
+  return {
+    ...value,
+    header: value.header ? `${note}\n${value.header}` : note,
+  };
+}
+
+/**
+ * Apply smart production env default from a resolved target.
+ *
+ * A search skips it: the release it names may never have reached production.
+ */
 async function applySmartEnvDefault(
   extra: ExtraApiOptions,
   primary?: ResolvedTarget,
 ): Promise<ExtraApiOptions> {
-  if (extra.environment || !primary) {
+  if (extra.environment || extra.query || !primary) {
     return extra;
   }
   const env = await resolveDefaultEnvironment(primary.org, primary.project);
@@ -564,13 +676,14 @@ async function applySmartEnvDefault(
  *
  * For explicit targets (`org/project`), resolves the environment immediately.
  * For auto-detect, the override handler applies its own default.
- * For org-all and project-search, skipped (no reliable project to check).
+ * For org-all and project-search, skipped (no reliable project to check), as
+ * for a search (see {@link applySmartEnvDefault}).
  */
 async function resolveEnvForParsedTarget(
   extra: ExtraApiOptions,
   parsed: ParsedOrgProject,
 ): Promise<ExtraApiOptions> {
-  if (extra.environment) {
+  if (extra.environment || extra.query) {
     return extra;
   }
   if (parsed.type === "explicit") {
@@ -587,12 +700,15 @@ async function resolveEnvForParsedTarget(
 /** Known production environment names to auto-detect as default. */
 const PRODUCTION_ENV_NAMES = ["production", "prod"];
 
+/** Say which environment was picked by default, and how to pick another. */
+function formatDefaultEnvironmentHint(environment: readonly string[]): string {
+  return `Environment: ${environment.join(", ")} (to change it, add a search such as 'environment:staging')`;
+}
+
 /**
- * Resolve environment filter for the API call.
+ * Resolve the default environment for a project.
  *
- * When the user passes `-e`, those values are used directly.
- * When no `-e` is given and we have a detected project, check if
- * `production` or `prod` exists and default to it — matching the
+ * Checks if `production` or `prod` exists and defaults to it — matching the
  * Sentry web UI's default behavior of showing production releases.
  *
  * Returns `undefined` (all environments) if no production env is found.
@@ -618,8 +734,9 @@ async function resolveDefaultEnvironment(
 type ListFlags = {
   readonly limit: number;
   readonly sort: ReleaseSortValue;
+  /** Deprecated: the filter now goes in the search, `environment:<name>`. */
   readonly environment?: readonly string[];
-  readonly period: string;
+  readonly period: ReleaseHealthPeriod;
   readonly status: string;
   readonly json: boolean;
   readonly cursor?: string;
@@ -642,8 +759,10 @@ export const listCommand = buildListCommand("release", {
       "  date                 # by creation date (default)\n" +
       "  sessions             # by total sessions\n" +
       "  users                # by total users\n" +
-      "  crash_free_sessions  # by crash-free session rate (aliases: stable_sessions, cfs)\n" +
-      "  crash_free_users     # by crash-free user rate (aliases: stable_users, cfu)\n\n" +
+      "  crash_free_sessions  # by crash-free session rate, worst first (aliases: stable_sessions, cfs)\n" +
+      "  crash_free_users     # by crash-free user rate, worst first (aliases: stable_users, cfu)\n\n" +
+      "--period sets the time range of the sessions, crash-free rate, and crashes.\n" +
+      "It doesn't filter releases by age. Adoption always covers the last 24 hours.\n\n" +
       "Alias: `sentry releases` → `sentry release list`",
     examples: [
       {
@@ -659,12 +778,28 @@ export const listCommand = buildListCommand("release", {
         run: "release list my-org/my-project",
       },
       {
-        description: "Sort by crash-free sessions",
+        description: "Find releases by part of their version",
+        run: "release list my-org/ 1.2",
+      },
+      {
+        description: "Find releases from a version up",
+        run: "release list my-org/my-project 'release.version:>=2.0.0'",
+      },
+      {
+        description: "Find releases created in the last 30 days",
+        run: "release list my-org/ 'release.created:-30d'",
+      },
+      {
+        description: "Search the detected project",
+        run: "release list 1.2",
+      },
+      {
+        description: "Show the worst crash-free session rates first",
         run: "release list --sort cfs",
       },
       {
         description: "Filter by environment",
-        run: "release list --environment production",
+        run: "release list my-org/ 'environment:production'",
       },
       {
         description: "Show the last 7 days of health data",
@@ -681,10 +816,26 @@ export const listCommand = buildListCommand("release", {
     human: formatListHuman,
     jsonTransform: (result: ListResult<ReleaseWithOrg>, fields?: string[]) =>
       jsonTransformListResult(result, fields),
-    schema: ReleaseListItemSchema,
+    schema: listOrArrayOf(ReleaseListItemSchema),
   },
   parameters: {
-    positional: LIST_ORG_TARGET_POSITIONAL,
+    positional: {
+      kind: "tuple" as const,
+      parameters: [
+        {
+          ...LIST_ORG_TARGET_POSITIONAL.parameters[0],
+          brief:
+            "<org>/ (all projects), <org>/<project>, or <name> (a project, else matching versions)",
+        },
+        {
+          placeholder: "query",
+          brief:
+            "Part of a version, or release search syntax; covers all environments unless it names one",
+          parse: textParser((value: string) => sanitizeQuery(value)),
+          optional: true as const,
+        },
+      ],
+    },
     flags: {
       limit: buildListLimitFlag("releases"),
       sort: {
@@ -694,32 +845,40 @@ export const listCommand = buildListCommand("release", {
           "Sort: date, sessions, users, crash_free_sessions (cfs), crash_free_users (cfu)",
         default: DEFAULT_SORT,
       },
+      // Deprecated: the search filters by environment too.
       environment: {
         kind: "parsed" as const,
         parse: parseEnvironmentList,
-        brief: "Filter by environment (repeatable, comma-separated)",
+        brief: "Filter by environment (same as searching 'environment:<name>')",
         variadic: true as const,
         optional: true as const,
+        hidden: true as const,
       },
       period: {
         kind: "parsed" as const,
-        parse: parseRelativePeriod,
-        brief: "Health stats period (e.g., 24h, 7d, 14d, 90d)",
-        default: "90d",
+        parse: choiceParser(RELEASE_HEALTH_PERIODS, parsePeriodFlag),
+        brief: "Health data period: 1h, 24h, 48h, 7d, 14d, 30d, or 90d",
+        default: DEFAULT_PERIOD,
       },
       status: {
         kind: "parsed" as const,
         parse: choiceParser(RELEASE_STATUSES),
         brief: "Filter by status: open (default) or archived",
-        default: "open",
+        default: DEFAULT_STATUS,
       },
     },
-    aliases: { ...LIST_BASE_ALIASES, s: "sort", e: "environment", t: "period" },
+    aliases: {
+      ...LIST_BASE_ALIASES,
+      s: "sort",
+      e: "environment",
+      t: "period",
+    },
   },
   async *func(
     this: SentryContext,
     flags: ListFlags,
     target: ListCommandTarget,
+    query?: string,
   ) {
     const { cwd } = this;
     const { parsed } = await target.resolved;
@@ -730,14 +889,20 @@ export const listCommand = buildListCommand("release", {
           .map((s) => s.trim())
           .filter(Boolean)
       : undefined;
+    if (envFilter) {
+      log.warn(
+        `--environment is deprecated: use a search, such as ${sentry`release list my-org/ 'environment:production'`}`,
+      );
+    }
     const extra: ExtraApiOptions = {
+      query,
       sort: flags.sort,
       environment: envFilter,
-      statsPeriod: flags.period,
+      summaryStatsPeriod: flags.period,
       status: flags.status,
     };
 
-    // Smart env default: when no -e given and we know the project, check
+    // Smart env default: without a search, when we know the project, check
     // if "production"/"prod" exists and auto-select it. Applies to explicit
     // (org/project) here; auto-detect handles its own default in the override.
     const resolvedExtra = await resolveEnvForParsedTarget(extra, parsed);
@@ -751,6 +916,10 @@ export const listCommand = buildListCommand("release", {
         "auto-detect": (ctx: HandlerContext<"auto-detect">) =>
           handleAutoDetectWithProject(resolvedExtra, ctx),
       },
+      // With a query, the first word can only be the project
+      searchMissingProject: query
+        ? undefined
+        : (word) => searchReleases(word, extra, { cwd, flags }),
     });
     yield new CommandOutput(result);
     // Only return the env hint here — result.hint is already rendered
@@ -758,7 +927,7 @@ export const listCommand = buildListCommand("release", {
     // Returning it again would duplicate the text.
     if (resolvedExtra.environment && !envFilter) {
       return {
-        hint: `Environment: ${resolvedExtra.environment.join(", ")} (use -e to change)`,
+        hint: formatDefaultEnvironmentHint(resolvedExtra.environment),
       };
     }
     return { hint: result.hint };

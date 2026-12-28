@@ -2,7 +2,7 @@
  * Version check state persistence.
  *
  * Stores the last time we checked for updates and the latest known version
- * in the metadata table for the "new version available" notification.
+ * in the cache_metadata table for the "new version available" notification.
  */
 
 import { getDatabase } from "./index.js";
@@ -34,7 +34,7 @@ export type VersionCheckInfo = {
  */
 export function getVersionCheckInfo(): VersionCheckInfo {
   const db = getDatabase();
-  const m = getMetadata(db, ALL_KEYS);
+  const m = getMetadata(db, ALL_KEYS, "cache_metadata");
 
   const lastChecked = m.get(KEY_LAST_CHECKED);
   const latestVersion = m.get(KEY_LATEST_VERSION);
@@ -55,7 +55,11 @@ export function getVersionCheckInfo(): VersionCheckInfo {
  */
 export function markUpdateNotified(): void {
   const db = getDatabase();
-  setMetadata(db, { [KEY_LAST_NOTIFIED]: String(Date.now()) });
+  setMetadata(
+    db,
+    { [KEY_LAST_NOTIFIED]: String(Date.now()) },
+    "cache_metadata",
+  );
 }
 
 /**
@@ -68,7 +72,7 @@ export function markUpdateNotified(): void {
  */
 export function clearVersionCheckCache(): void {
   const db = getDatabase();
-  clearMetadata(db, ALL_KEYS);
+  clearMetadata(db, ALL_KEYS, "cache_metadata");
 }
 
 /**
@@ -77,8 +81,12 @@ export function clearVersionCheckCache(): void {
  */
 export function setVersionCheckInfo(latestVersion: string): void {
   const db = getDatabase();
-  setMetadata(db, {
-    [KEY_LAST_CHECKED]: String(Date.now()),
-    [KEY_LATEST_VERSION]: latestVersion,
-  });
+  setMetadata(
+    db,
+    {
+      [KEY_LAST_CHECKED]: String(Date.now()),
+      [KEY_LATEST_VERSION]: latestVersion,
+    },
+    "cache_metadata",
+  );
 }

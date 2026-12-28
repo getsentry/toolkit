@@ -17,7 +17,6 @@ export default defineTool({
   outputSchema: searchReplaysOutputSchema,
   async handler(params, context: ServerContext) {
     return await runSearchEvents({ ...params, dataset: "replays" }, context, {
-      lockDataset: true,
       output: "structured",
     });
   },

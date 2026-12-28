@@ -145,7 +145,7 @@ function toHealth(release: ReleaseDetails): ReleaseHealth {
 export default defineTool({
   name: "get_release_details",
   title: "Get Release Details",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["project:read"],
   description:
     "Get one Sentry release by exact version: its projects, deploys, environments, recent commits, and optionally release health (adoption stages and session bounds). To find issues introduced in a release, use search_issues with `release:<version>`.",

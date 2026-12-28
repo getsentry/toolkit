@@ -18,7 +18,6 @@
  */
 
 import { getDatabase, maybeCleanupCaches } from "./index.js";
-import { runUpsert } from "./utils.js";
 
 /**
  * Entity types stored for shell completion, named after the completion
@@ -69,7 +68,7 @@ export type CompletionEntity = {
   /** Text the shell inserts (e.g. `CLI-1A2` or a dashboard ID). */
   value: string;
   /** Description shown next to the value (e.g. the issue title). */
-  label?: string;
+  label?: string | undefined;
 };
 
 /** A remembered entity together with the org it belongs to. */
@@ -114,20 +113,16 @@ export function cacheCompletionEntities(
       )
       .get(kind, orgSlug) as { latest: number | null } | undefined;
     const now = Math.max(Date.now(), (latest?.latest ?? 0) + valid.length);
-    valid.forEach((entity, index) => {
-      runUpsert(
-        db,
-        "completion_cache",
-        {
-          kind,
-          org_slug: orgSlug,
-          value: entity.value,
-          label: entity.label ?? null,
-          last_seen: now - index,
-        },
-        ["kind", "org_slug", "value"],
-      );
-    });
+    // One statement for the whole batch, because each statement is a
+    // telemetry span. `key` is the entity's index. SQLite needs the `WHERE`
+    // to tell `ON CONFLICT` from a join.
+    db.query(
+      `INSERT INTO completion_cache (kind, org_slug, value, label, last_seen)
+       SELECT ?, ?, json_extract(value, '$.value'), json_extract(value, '$.label'), ? - key
+       FROM json_each(?) WHERE true
+       ON CONFLICT(kind, org_slug, value)
+       DO UPDATE SET label = excluded.label, last_seen = excluded.last_seen`,
+    ).run(kind, orgSlug, now, JSON.stringify(valid));
     db.query(
       `DELETE FROM completion_cache
        WHERE kind = ? AND org_slug = ? AND rowid NOT IN (

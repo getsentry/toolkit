@@ -16,6 +16,7 @@ import {
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- terminal capability boundary for vi.spyOn
 import * as terminal from "../../../src/lib/sixel.js";
 import type { DecodedImage } from "../../../src/lib/sixel-image.js";
+import { at, must } from "../../helpers.js";
 
 /** Sanitized shape of a captured spans timeseries response, including ingestion metadata. */
 function makeData(): ExploreTimeSeriesData {
@@ -104,7 +105,7 @@ describe("formatExploreTimeSeriesHuman", () => {
 
   test("renders each measure with its own metadata and distinguishes missing values from zero", () => {
     const data = makeData();
-    data.timeSeries[0].values.pop();
+    at(data.timeSeries, 0).values.pop();
     data.timeSeries.push({
       yAxis: "p95(span.duration)",
       meta: {
@@ -138,7 +139,7 @@ describe("formatExploreTimeSeriesHuman", () => {
 
   test("preserves identifier-like and markdown-like strings without coercion", () => {
     const data = makeData();
-    const series = data.timeSeries[0];
+    const series = at(data.timeSeries, 0);
     series.yAxis = "latest_event()";
     series.meta.valueType = "string";
     series.values = [
@@ -165,7 +166,7 @@ describe("formatExploreTimeSeriesHuman", () => {
 
   test("distinguishes retention, unfinished windows, and unavailable scan coverage", () => {
     const data = makeData();
-    const series = data.timeSeries[0];
+    const series = at(data.timeSeries, 0);
     series.meta.dataScanned = "partial";
     series.values[0] = {
       timestamp: Date.UTC(2026, 0, 1),
@@ -176,7 +177,7 @@ describe("formatExploreTimeSeriesHuman", () => {
       sampleRate: 0.1,
       confidence: "low",
     };
-    series.values[2].incompleteReason = "NOT_ELAPSED";
+    at(series.values, 2).incompleteReason = "NOT_ELAPSED";
 
     const output = formatExploreTimeSeriesHuman(data);
 
@@ -189,9 +190,42 @@ describe("formatExploreTimeSeriesHuman", () => {
     expect(output).not.toContain("Reported ingestion delay");
   });
 
+  test("names each group and lists the groups by rank, with Other last", () => {
+    const data = makeData();
+    const base = at(data.timeSeries, 0);
+    const group = (
+      value: string | null,
+      order: number | undefined,
+      isOther = false,
+    ) => ({
+      ...base,
+      meta: {
+        ...base.meta,
+        ...(order === undefined ? {} : { order }),
+        ...(isOther ? { isOther } : {}),
+      },
+      ...(isOther ? {} : { groupBy: [{ key: "release", value }] }),
+    });
+    // Sentry returns the groups in no particular order.
+    data.timeSeries = [
+      group(null, 1),
+      group(null, undefined, true),
+      group("1.2.3", 0),
+    ];
+
+    const output = formatExploreTimeSeriesHuman(data);
+
+    const first = output.indexOf("release: 1.2.3 (count())");
+    const second = output.indexOf("release: (no value) (count())");
+    const other = output.indexOf("Other (count())");
+    expect(first).toBeGreaterThan(-1);
+    expect(second).toBeGreaterThan(first);
+    expect(other).toBeGreaterThan(second);
+  });
+
   test("does not mistake absent series or buckets for zero-valued results", () => {
     const data = makeData();
-    data.timeSeries[0].values = [];
+    at(data.timeSeries, 0).values = [];
     expect(formatExploreTimeSeriesHuman(data)).toContain(
       "No time buckets returned",
     );
@@ -280,10 +314,12 @@ describe("Explore time-series graphics", () => {
       cellHeight: 8,
     });
     vi.spyOn(terminal, "terminalPixelWidth").mockReturnValue(640);
+    vi.spyOn(terminal, "terminalBackground").mockReturnValue(undefined);
   });
 
   afterEach(() => {
-    process.stdout.columns = savedColumns;
+    // Non-TTY streams have no columns; restore that state as-is.
+    Reflect.set(process.stdout, "columns", savedColumns);
   });
 
   test.each(["kitty", "sixel"] as const)(
@@ -292,8 +328,8 @@ describe("Explore time-series graphics", () => {
       vi.mocked(terminal.selectGraphicsFormat).mockReturnValue(format);
       vi.stubEnv("TZ", "America/Los_Angeles");
       const data = makeData();
-      const count = data.timeSeries[0];
-      count.values[2].incomplete = false;
+      const count = at(data.timeSeries, 0);
+      at(count.values, 2).incomplete = false;
       data.timeSeries.push({
         yAxis: "p95(span.duration)",
         meta: {
@@ -334,7 +370,9 @@ describe("Explore time-series graphics", () => {
       expect(output).not.toContain("TIME (UTC)");
       expect(data).toEqual(original);
       if (format === "kitty") {
-        const [countImage, durationImage] = kittyImages(output);
+        const kitty = kittyImages(output);
+        const countImage = at(kitty, 0);
+        const durationImage = at(kitty, 1);
         expect(textPixels(countImage, 0, 0, 5)).toEqual(labelPixels("1,234"));
         expect(textPixels(durationImage, 0, 0, 4)).toEqual(labelPixels("25ms"));
         expect(textPixels(durationImage, 41, 48, 23)).toEqual(
@@ -354,6 +392,38 @@ describe("Explore time-series graphics", () => {
   );
 
   test.each([
+    { background: [255, 255, 255] as Rgb, legend: [32, 32, 32] as Rgb },
+    { background: [30, 30, 30] as Rgb, legend: [224, 224, 224] as Rgb },
+  ])(
+    "draws the legend in a color readable on a $background background",
+    ({ background, legend }) => {
+      vi.mocked(terminal.terminalBackground).mockReturnValue(background);
+      const data = makeData();
+      data.timeSeries = [
+        {
+          yAxis: "p95(span.duration)",
+          meta: {
+            valueType: "duration",
+            valueUnit: "millisecond",
+            interval: 15_000,
+          },
+          values: [12.5, 25].map((value, index) => ({
+            timestamp: Date.UTC(2026, 0, 1) + index * 15_000,
+            value,
+            incomplete: false,
+          })),
+        },
+      ];
+
+      const image = at(kittyImages(formatExploreTimeSeriesHuman(data)), 0);
+
+      expect(textPixels(image, 8, 56, 17)).toEqual(
+        labelPixels("p95 span.duration", legend),
+      );
+    },
+  );
+
+  test.each([
     "p95(custom.measurement.with.a.long.name)",
     "count_if(span.op,equals,http.client)",
     "equation|count()/2",
@@ -363,7 +433,7 @@ describe("Explore time-series graphics", () => {
     "retains the complete expression %s below an abbreviated legend",
     (yAxis) => {
       const data = makeData();
-      data.timeSeries[0].yAxis = yAxis;
+      at(data.timeSeries, 0).yAxis = yAxis;
 
       const output = formatExploreTimeSeriesHuman(data);
 
@@ -386,10 +456,10 @@ describe("Explore time-series graphics", () => {
     "keeps $valueType units in the caption on a narrow chart (maximum $maximum)",
     ({ valueType, maximum, label }) => {
       const data = makeData();
-      const series = data.timeSeries[0];
+      const series = at(data.timeSeries, 0);
       series.meta.valueType = valueType;
       series.meta.valueUnit = "1/second";
-      series.values[0].value = maximum;
+      at(series.values, 0).value = maximum;
       // A redundant axis unit would consume the space needed by the UTC labels.
       process.stdout.columns = 56;
       vi.mocked(terminal.terminalPixelWidth).mockReturnValue(448);
@@ -398,7 +468,7 @@ describe("Explore time-series graphics", () => {
       const images = kittyImages(output);
 
       expect(images).toHaveLength(1);
-      expect(textPixels(images[0], 0, 0, label.length)).toEqual(
+      expect(textPixels(at(images, 0), 0, 0, label.length)).toEqual(
         labelPixels(label),
       );
       expect(output).toContain("Interval: 5m · Unit: 1/second");
@@ -410,7 +480,7 @@ describe("Explore time-series graphics", () => {
 
   test("keeps gaps in place, distinguishes zero, and retains incomplete values and warnings", () => {
     const data = makeData();
-    const series = data.timeSeries[0];
+    const series = at(data.timeSeries, 0);
     series.meta.dataScanned = "partial";
     series.values = [10_000, null, 0, 90_000, 80_000, 70_000, 5000, 1].map(
       (value, index) => ({
@@ -419,21 +489,21 @@ describe("Explore time-series graphics", () => {
         incomplete: false,
       }),
     );
-    series.values[3].incomplete = true;
-    series.values[3].incompleteReason = "OUTSIDE_RETENTION";
-    series.values[4].incomplete = true;
-    series.values[4].incompleteReason = "INGESTION_PENDING";
-    series.values[5].incomplete = true;
-    series.values[5].incompleteReason = "NOT_ELAPSED";
-    series.values[6].sampleRate = 0.1;
-    series.values[6].confidence = "low";
+    at(series.values, 3).incomplete = true;
+    at(series.values, 3).incompleteReason = "OUTSIDE_RETENTION";
+    at(series.values, 4).incomplete = true;
+    at(series.values, 4).incompleteReason = "INGESTION_PENDING";
+    at(series.values, 5).incomplete = true;
+    at(series.values, 5).incompleteReason = "NOT_ELAPSED";
+    at(series.values, 6).sampleRate = 0.1;
+    at(series.values, 6).confidence = "low";
     const original = structuredClone(data);
 
     const output = formatExploreTimeSeriesHuman(data);
     const images = kittyImages(output);
 
     expect(images).toHaveLength(1);
-    const image = images[0];
+    const image = at(images, 0);
     expect(image.data).toHaveLength(image.width * image.height * 4);
     // Eight slots follow the value-axis gutter. Gaps keep their time positions
     // and the axis below the plot must not turn them into visible data ticks.
@@ -484,7 +554,7 @@ describe("Explore time-series graphics", () => {
 
   test("scales sub-centesimal measurements without labelling them zero", () => {
     const data = makeData();
-    const series = data.timeSeries[0];
+    const series = at(data.timeSeries, 0);
     series.meta.valueType = "duration";
     series.meta.valueUnit = "millisecond";
     series.values = [0.001, 0.002].map((value, index) => ({
@@ -494,9 +564,8 @@ describe("Explore time-series graphics", () => {
     }));
 
     const output = formatExploreTimeSeriesHuman(data);
-    const [image] = kittyImages(output);
+    const image = must(kittyImages(output)[0], "a kitty image");
 
-    expect(image).toBeDefined();
     expect(textPixels(image, 0, 0, 7)).toEqual(labelPixels("0.002ms"));
     expect(alphaAt(image, 100, 22)).toBe(0);
     expect(alphaAt(image, 100, 23)).toBe(255);
@@ -507,13 +576,13 @@ describe("Explore time-series graphics", () => {
     "uses the table for a %s series",
     (kind) => {
       const data = makeData();
-      const series = data.timeSeries[0];
+      const series = at(data.timeSeries, 0);
       if (kind === "negative") {
-        series.values[0].value = -5;
+        at(series.values, 0).value = -5;
       } else if (kind === "string") {
-        series.values[0].value = "00123";
+        at(series.values, 0).value = "00123";
       } else if (kind === "irregular") {
-        series.values[1].timestamp += 1000;
+        at(series.values, 1).timestamp += 1000;
       } else {
         series.values = series.values.map((bucket) => ({
           ...bucket,
@@ -536,7 +605,7 @@ describe("Explore time-series graphics", () => {
 
   test("uses the full table when axes leave too little plot width for percentile buckets", () => {
     const data = makeData();
-    const series = data.timeSeries[0];
+    const series = at(data.timeSeries, 0);
     series.yAxis = "p95(span.duration)";
     series.values = Array.from({ length: 300 }, (_, index) => ({
       timestamp: Date.UTC(2026, 0, 1) + index * series.meta.interval,
@@ -583,7 +652,7 @@ describe("Explore time-series graphics", () => {
     "preserves JSON with fields %j without probing the terminal",
     (fields) => {
       const data = makeData();
-      data.timeSeries[0].values[1].value = null;
+      at(at(data.timeSeries, 0).values, 1).value = null;
       const original = structuredClone(data);
       const chunks: (string | Uint8Array)[] = [];
       const config = {

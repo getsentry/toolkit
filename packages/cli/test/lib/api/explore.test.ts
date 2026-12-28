@@ -11,7 +11,7 @@ import {
   queryEventsTimeSeries,
 } from "../../../src/lib/api/explore.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
-import { mockFetch, useTestConfigDir } from "../../helpers.js";
+import { mockFetch, useTestConfigDir, at } from "../../helpers.js";
 
 describe("queryEvents", () => {
   useTestConfigDir("explore-test-");
@@ -252,7 +252,7 @@ describe("queryEvents", () => {
       const req = new Request(input, init);
       capturedUrls.push(req.url);
 
-      const resp = responses[callIndex];
+      const resp = at(responses, callIndex);
       callIndex += 1;
 
       return new Response(JSON.stringify(resp.body), {
@@ -445,7 +445,7 @@ describe("queryEventsTimeSeries", () => {
 
     expect(result).toEqual(response);
     expect(requests).toHaveLength(1);
-    const request = requests[0];
+    const request = at(requests, 0);
     const url = new URL(request.url);
     expect(request.method).toBe("GET");
     expect(url.origin).toBe("https://de.sentry.io");
@@ -509,7 +509,7 @@ describe("queryEventsTimeSeries", () => {
     });
 
     expect(result).toEqual(response);
-    const params = new URL(requests[0].url).searchParams;
+    const params = new URL(at(requests, 0).url).searchParams;
     expect(params.getAll("yAxis")).toEqual([
       "max(timestamp)",
       "latest_event()",
@@ -517,6 +517,47 @@ describe("queryEventsTimeSeries", () => {
     expect(params.get("dataset")).toBe("errors");
     expect(params.get("statsPeriod")).toBe("24h");
     expect(params.has("query")).toBe(false);
+  });
+
+  test("requests the Explore page's top 9 groups ranked by the first aggregate, with Other", async () => {
+    mockResponse({ timeSeries: [] });
+
+    await queryEventsTimeSeries("timeseries-org", {
+      fields: ["count()"],
+      groupBy: ["release"],
+      interval: "1h",
+    });
+
+    const params = new URL(at(requests, 0).url).searchParams;
+    expect(params.getAll("yAxis")).toEqual(["count()"]);
+    expect(params.getAll("groupBy")).toEqual(["release", "count()"]);
+    expect(params.get("sort")).toBe("-count()");
+    expect(params.get("topEvents")).toBe("9");
+    expect(params.has("excludeOther")).toBe(false);
+  });
+
+  test("ranks groups by an explicit sort and keeps Other for several aggregates", async () => {
+    mockResponse({ timeSeries: [] });
+
+    await queryEventsTimeSeries("timeseries-org", {
+      fields: ["count()", "p95(span.duration)"],
+      dataset: "spans",
+      groupBy: ["span.op"],
+      sort: "-p95(span.duration)",
+      limit: 3,
+      interval: "5m",
+    });
+
+    const params = new URL(at(requests, 0).url).searchParams;
+    expect(params.getAll("yAxis")).toEqual(["count()", "p95(span.duration)"]);
+    expect(params.getAll("groupBy")).toEqual([
+      "span.op",
+      "count()",
+      "p95(span.duration)",
+    ]);
+    expect(params.get("sort")).toBe("-p95(span.duration)");
+    expect(params.get("topEvents")).toBe("3");
+    expect(params.has("excludeOther")).toBe(false);
   });
 
   test("uses an absolute range without also sending statsPeriod", async () => {
@@ -532,7 +573,7 @@ describe("queryEventsTimeSeries", () => {
     });
 
     expect(result).toEqual({ timeSeries: [] });
-    const params = new URL(requests[0].url).searchParams;
+    const params = new URL(at(requests, 0).url).searchParams;
     expect(params.get("dataset")).toBe("tracemetrics");
     expect(params.get("start")).toBe("2024-10-20T12:00:00Z");
     expect(params.get("end")).toBe("2024-10-20T13:00:00Z");

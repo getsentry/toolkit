@@ -9,6 +9,7 @@ import {
   ContextError,
   DeviceFlowError,
   EXIT,
+  explainApiError,
   formatError,
   getExitCode,
   HostScopeError,
@@ -97,6 +98,66 @@ describe("ApiError", () => {
     const err = new ApiError("Request failed", 503);
     expect(err.format()).toBe("Request failed");
   });
+});
+
+describe("explainApiError", () => {
+  const explain = (error: ApiError) =>
+    explainApiError(error, "Not allowed to delete this", "Ask an owner.");
+
+  test("shows Sentry's reason before the advice", () => {
+    const error = explain(
+      new ApiError("API error: 403", 403, "SSO session required", "/api/0/x/"),
+    );
+    expect(error).toMatchObject({ status: 403, endpoint: "/api/0/x/" });
+    expect(error.format()).toBe(
+      "Not allowed to delete this\n  Endpoint: /api/0/x/\n  SSO session required\n  Ask an owner.",
+    );
+  });
+
+  test("replaces the generic 403 advice, not the reason", () => {
+    const error = explain(
+      new ApiError(
+        "API error: 403",
+        403,
+        "No access\n  Re-authenticate with: sentry auth login",
+        undefined,
+        {
+          enriched403: true,
+          denialReason: "access_denied",
+          reason: "No access",
+        },
+      ),
+    );
+    expect(error.detail).toBe("No access\n  Ask an owner.");
+  });
+
+  test("shows only the advice when Sentry gave no reason", () => {
+    const error = explain(
+      new ApiError(
+        "API error: 403",
+        403,
+        "You may not have access to this resource.",
+        undefined,
+        { enriched403: true, denialReason: "access_denied" },
+      ),
+    );
+    expect(error.detail).toBe("Ask an owner.");
+  });
+
+  test.each(["org_mismatch", "member_policy"] as const)(
+    "leaves out advice that can't help for %s",
+    (denialReason) => {
+      const detail = "Disabled for members\n  This is an org-level policy.";
+      const error = explain(
+        new ApiError("API error: 403", 403, detail, undefined, {
+          enriched403: true,
+          denialReason,
+          reason: "Disabled for members",
+        }),
+      );
+      expect(error.detail).toBe(detail);
+    },
+  );
 });
 
 describe("ConfigError", () => {
@@ -397,20 +458,22 @@ describe("SeerError", () => {
     expect(formatted).toContain("my-org");
   });
 
-  test("format() includes billing URL for out_of_credits with orgSlug", () => {
+  test("format() links auto-reload modal for out_of_credits with orgSlug", () => {
     const formatted = new SeerError("out_of_credits", "my-org").format();
-    expect(formatted).toContain("Your organization is out of Seer credits.");
     expect(formatted).toContain(
-      "https://my-org.sentry.io/settings/billing/overview/?product=seer",
+      "Your organization does not have enough Seer credits.",
+    );
+    expect(formatted).toContain(
+      "https://my-org.sentry.io/settings/billing/overview/#open-seer-auto-reload-modal",
     );
   });
 
-  test("format() includes billing URL for daily_cap_exceeded with orgSlug", () => {
+  test("format() links auto-reload modal with reason for daily_cap_exceeded with orgSlug", () => {
     const formatted = new SeerError("daily_cap_exceeded", "my-org").format();
     expect(formatted).toBe(
       "Your organization has reached its daily Seer spend limit.\n\n" +
         "Someone with billing access can raise the limit in Sentry, or you can try again tomorrow:\n" +
-        "  https://my-org.sentry.io/settings/billing/overview/?product=seer",
+        "  https://my-org.sentry.io/settings/billing/overview/#open-seer-auto-reload-modal:daily_cap_exceeded",
     );
   });
 
@@ -506,7 +569,7 @@ describe("stringifyUnknown", () => {
 
   test("falls back to String() for circular references", () => {
     const circular: Record<string, unknown> = { name: "loop" };
-    circular.self = circular;
+    circular["self"] = circular;
     // Should not throw — falls back to String() which returns [object Object]
     expect(() => stringifyUnknown(circular)).not.toThrow();
     expect(stringifyUnknown(circular)).toBe("[object Object]");
@@ -907,6 +970,7 @@ describe("withAuthGuard", () => {
   });
 
   test("handles non-Error thrown values", async () => {
+    // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the test covers non-Error rejection values
     const result = await withAuthGuard(() => Promise.reject("string error"));
     expect(result.ok).toBe(false);
     if (!result.ok) {

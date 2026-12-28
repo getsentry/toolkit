@@ -13,6 +13,7 @@
  *   6. Fragments don't contain Examples sections (examples belong in docs.examples)
  *   7. Fragment shell code blocks don't run `sentry` commands unless marked
  *      with `<!-- allow-commands: <reason> -->` (see fragment-commands.ts)
+ *   8. Fragments don't repeat a command's description, which the page shows
  *
  * Usage:
  *   pnpm ts script/check-fragments.ts            # Warnings for missing subcommands
@@ -27,11 +28,15 @@ import { writeRouteTreeStubs } from "./lib/route-tree-stubs.js";
 import { markdownHeadings } from "./markdown.js";
 import { DOCS_FRAGMENTS } from "./paths.js";
 import { logger } from "../src/lib/logger.js";
+import { mapBounded } from "../src/lib/fan-out.js";
+import { CONCURRENCY_LIMIT } from "../src/lib/scan/constants.js";
 
 await writeRouteTreeStubs();
 
 const { routes } = await import("../src/app.js");
 const { extractAllRoutes } = await import("../src/lib/introspect.js");
+const { commandDescriptions, findRepeatedText } =
+  await import("./command-descriptions.js");
 
 const FRAGMENTS_DIR = `${DOCS_FRAGMENTS}/commands`;
 const GENERATED_END_MARKER = "<!-- GENERATED:END -->";
@@ -47,6 +52,7 @@ const routeMap = routes as unknown as RouteMap;
 const allRoutes = extractAllRoutes(routeMap).filter(
   (r) => !SKIP_ROUTES.has(r.name),
 );
+const descriptions = commandDescriptions(routeMap);
 const routeNames = new Set(allRoutes.map((r) => r.name));
 
 // Expected fragment files: one per route + index
@@ -90,9 +96,14 @@ for (const name of actualFragments) {
 const EXAMPLES_HEADING_RE = /^examples?\b/i;
 
 // Check 3: Fragment content validation
-for (const file of fragmentFiles) {
-  const content = await readFile(`${FRAGMENTS_DIR}/${file}`, "utf-8");
-
+for (const { file, content } of await mapBounded(
+  fragmentFiles,
+  async (file) => ({
+    file,
+    content: await readFile(`${FRAGMENTS_DIR}/${file}`, "utf-8"),
+  }),
+  CONCURRENCY_LIMIT,
+)) {
   if (content.includes("---\ntitle:") || content.startsWith("---\n")) {
     errors.push(
       `Fragment contains frontmatter: ${FRAGMENTS_DIR}/${file} (fragments should only contain custom content, not YAML frontmatter)`,
@@ -118,6 +129,16 @@ for (const file of fragmentFiles) {
   for (const { line, message } of findFragmentCommandIssues(content)) {
     errors.push(`${FRAGMENTS_DIR}/${file}:${line}: ${message}`);
   }
+
+  const route = allRoutes.find(({ name }) => `${name}.md` === file);
+  for (const cmd of route?.commands ?? []) {
+    const description = descriptions.get(cmd.path) ?? "";
+    for (const repeated of findRepeatedText(content, description)) {
+      errors.push(
+        `${FRAGMENTS_DIR}/${file}: "${repeated}" repeats the fullDescription of \`${cmd.path}\`, which the page shows; keep it in one place`,
+      );
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -129,13 +150,17 @@ const TOP_LEVEL_FRAGMENTS_DIR = DOCS_FRAGMENTS;
 /** Top-level fragment files that must exist (for generated doc pages) */
 const REQUIRED_TOP_LEVEL_FRAGMENTS = ["configuration"];
 
-for (const name of REQUIRED_TOP_LEVEL_FRAGMENTS) {
+const requiredFragmentsExist = await Promise.all(
+  REQUIRED_TOP_LEVEL_FRAGMENTS.map((name) =>
+    access(`${TOP_LEVEL_FRAGMENTS_DIR}/${name}.md`).then(
+      () => true,
+      () => false,
+    ),
+  ),
+);
+for (const [index, name] of REQUIRED_TOP_LEVEL_FRAGMENTS.entries()) {
   const path = `${TOP_LEVEL_FRAGMENTS_DIR}/${name}.md`;
-  const exists = await access(path).then(
-    () => true,
-    () => false,
-  );
-  if (!exists) {
+  if (!requiredFragmentsExist[index]) {
     errors.push(
       `Missing top-level fragment: ${path} (required for generated ${name}.md page)`,
     );
@@ -253,13 +278,27 @@ function getDefaultCommandName(routeName: string): string | undefined {
 
 const multiCommandRoutes = getMultiCommandRoutes();
 
-for (const [routeName, route] of multiCommandRoutes) {
-  const fragmentPath = `${FRAGMENTS_DIR}/${routeName}.md`;
-  let content: string;
-  try {
-    content = await readFile(fragmentPath, "utf-8");
-  } catch {
-    // Fragment doesn't exist — already caught by Check 1
+const multiCommandFragments = await mapBounded(
+  multiCommandRoutes,
+  async ([routeName, route]) => ({
+    routeName,
+    route,
+    fragmentPath: `${FRAGMENTS_DIR}/${routeName}.md`,
+    // A missing fragment is already caught by Check 1.
+    content: await readFile(`${FRAGMENTS_DIR}/${routeName}.md`, "utf-8").catch(
+      () => undefined,
+    ),
+  }),
+  CONCURRENCY_LIMIT,
+);
+
+for (const {
+  routeName,
+  route,
+  fragmentPath,
+  content,
+} of multiCommandFragments) {
+  if (content === undefined) {
     continue;
   }
 

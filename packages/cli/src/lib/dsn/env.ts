@@ -39,6 +39,7 @@ const FRAMEWORK_DSN_VARS = FRAMEWORK_ENV_PREFIXES.map(
  * Checks `SENTRY_DSN` first (canonical), then common framework-prefixed
  * variants (NEXT_PUBLIC_SENTRY_DSN, REACT_APP_SENTRY_DSN, etc.).
  *
+ * @param env - The environment to read; the CLI's own by default
  * @returns Detected DSN or null if not set/invalid
  *
  * @example
@@ -46,9 +47,9 @@ const FRAMEWORK_DSN_VARS = FRAMEWORK_ENV_PREFIXES.map(
  * const dsn = detectFromEnv();
  * // { raw: "...", source: "env", projectId: "456", ... }
  */
-export function detectFromEnv(): DetectedDsn | null {
-  const env = getEnv();
-
+export function detectFromEnv(
+  env: Record<string, string | undefined> = getEnv(),
+): DetectedDsn | null {
   const allVars = [SENTRY_DSN_ENV, ...FRAMEWORK_DSN_VARS];
   for (const varName of allVars) {
     const value = env[varName];

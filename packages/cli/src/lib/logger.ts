@@ -117,16 +117,6 @@ export function printLine(line: string): void {
   process.stderr.write(`${line}\n`);
 }
 
-/**
- * Write a machine-readable event record to stdout as one NDJSON line.
- *
- * Local command lifecycle messages continue to use stderr, leaving stdout
- * safe for an agent or another process to consume as a record stream.
- */
-export function printJsonLine(line: string): void {
-  process.stdout.write(`${line}\n`);
-}
-
 /** Whether the Sentry reporter has already been attached */
 let sentryReporterAttached = false;
 

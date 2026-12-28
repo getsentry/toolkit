@@ -710,10 +710,11 @@ function unwrapParenGroups(nodes: SearchNode[]): {
   const result: SearchNode[] = [];
   let changed = false;
 
-  nodes.forEach((node, i) => {
+  // A loop rather than forEach, so the type checker sees `changed` update.
+  for (const [i, node] of nodes.entries()) {
     if (node.type !== "paren_group") {
       result.push(node);
-      return;
+      continue;
     }
 
     const inner = unwrapParenGroups(stripAndNodes(node.inner)).nodes;
@@ -726,12 +727,12 @@ function unwrapParenGroups(nodes: SearchNode[]): {
       (touchesOr && terms.length > 1)
     ) {
       result.push(node);
-      return;
+      continue;
     }
 
     result.push(...terms);
     changed = true;
-  });
+  }
 
   return { nodes: changed ? result : nodes, changed };
 }
@@ -996,7 +997,7 @@ export const SEARCH_SYNTAX_REFERENCE = {
     wildcard: "* in values (e.g., message:*timeout*)",
     inList: "key:[val1,val2] — matches any value in the list",
     regex:
-      "key://pattern// (logs only, string attributes) — RE2, unanchored, case-sensitive ((?i) to ignore case), max 64 chars, never quoted; ends at the first // followed by whitespace, ) or end of query; negate with !key://pattern//",
+      "key://pattern// (logs only, string attributes) — RE2, unanchored, case-sensitive ((?i) to ignore case), max 256 chars, never quoted; ends at the first // followed by whitespace, ) or end of query; negate with !key://pattern//",
   },
   filterTypes: [
     "text (key:value)",

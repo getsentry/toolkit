@@ -27,8 +27,14 @@ export type McpFlags = {
   readonly "anthropic-base-url"?: string;
   readonly "anthropic-model"?: string;
   readonly "agent-provider"?: string;
+  readonly access?: string;
+  readonly "all-access": boolean;
+  readonly "disable-access"?: string;
+  /** Deprecated: `--access`. */
   readonly skills?: string;
+  /** Deprecated: `--all-access`. */
   readonly "all-skills": boolean;
+  /** Deprecated: `--disable-access`. */
   readonly "disable-skills"?: string;
   readonly experimental: boolean;
   readonly org?: string;
@@ -106,6 +112,9 @@ const DEPRECATED_FLAGS = [
   ["host", "SENTRY_HOST"],
   ["url", "SENTRY_URL"],
   ["insecure-http", "an http:// SENTRY_URL"],
+  ["skills", "--access"],
+  ["all-skills", "--all-access"],
+  ["disable-skills", "--disable-access"],
 ] as const;
 
 /** The deprecated flags `flags` uses, with their replacements. */
@@ -172,29 +181,29 @@ export type McpEnvArgs = {
   openaiModel?: string;
   anthropicModel?: string;
   agentProvider?: string;
-  skills?: string;
-  disableSkills?: string;
+  access?: string;
+  disableAccess?: string;
 };
 
 /** Flags merged over environment values, before validation. */
 export type McpMergedArgs = {
-  host?: string;
+  host?: string | undefined;
   insecureHttp: boolean;
-  url?: string;
-  mcpUrl?: string;
-  openaiBaseUrl?: string;
-  openaiModel?: string;
-  anthropicBaseUrl?: string;
-  anthropicModel?: string;
-  agentProvider?: string;
+  url?: string | undefined;
+  mcpUrl?: string | undefined;
+  openaiBaseUrl?: string | undefined;
+  openaiModel?: string | undefined;
+  anthropicBaseUrl?: string | undefined;
+  anthropicModel?: string | undefined;
+  agentProvider?: string | undefined;
   /** Whether `--agent-provider` (not the environment) chose the provider. */
   agentProviderFromFlag: boolean;
-  skills?: string;
-  allSkills: boolean;
-  disableSkills?: string;
+  access?: string | undefined;
+  allAccess: boolean;
+  disableAccess?: string | undefined;
   experimental: boolean;
-  organizationSlug?: string;
-  projectSlug?: string;
+  organizationSlug?: string | undefined;
+  projectSlug?: string | undefined;
 };
 
 /**
@@ -205,25 +214,45 @@ export type McpMergedArgs = {
  */
 export function parseMcpEnv(env: NodeJS.ProcessEnv): McpEnvArgs {
   const fromEnv: McpEnvArgs = {};
-  if (env.MCP_URL) {
-    fromEnv.mcpUrl = env.MCP_URL;
+  if (env["MCP_URL"]) {
+    fromEnv.mcpUrl = env["MCP_URL"];
   }
-  if (env.OPENAI_MODEL) {
-    fromEnv.openaiModel = env.OPENAI_MODEL;
+  if (env["OPENAI_MODEL"]) {
+    fromEnv.openaiModel = env["OPENAI_MODEL"];
   }
-  if (env.ANTHROPIC_MODEL) {
-    fromEnv.anthropicModel = env.ANTHROPIC_MODEL;
+  if (env["ANTHROPIC_MODEL"]) {
+    fromEnv.anthropicModel = env["ANTHROPIC_MODEL"];
   }
-  if (env.EMBEDDED_AGENT_PROVIDER) {
-    fromEnv.agentProvider = env.EMBEDDED_AGENT_PROVIDER;
+  if (env["EMBEDDED_AGENT_PROVIDER"]) {
+    fromEnv.agentProvider = env["EMBEDDED_AGENT_PROVIDER"];
   }
-  if (env.MCP_SKILLS) {
-    fromEnv.skills = env.MCP_SKILLS;
+  // MCP_SKILLS and MCP_DISABLE_SKILLS are the names these had before the
+  // rename to access.
+  const access = env["MCP_ACCESS"] || env["MCP_SKILLS"];
+  if (access) {
+    fromEnv.access = access;
   }
-  if (env.MCP_DISABLE_SKILLS) {
-    fromEnv.disableSkills = env.MCP_DISABLE_SKILLS;
+  const disableAccess = env["MCP_DISABLE_ACCESS"] || env["MCP_DISABLE_SKILLS"];
+  if (disableAccess) {
+    fromEnv.disableAccess = disableAccess;
   }
   return fromEnv;
+}
+
+/** Access flags over environment values, with the pre-rename `--skills` flags as aliases. */
+function mergeAccessArgs(
+  flags: McpFlags,
+  env: McpEnvArgs,
+): Pick<McpMergedArgs, "access" | "allAccess" | "disableAccess"> {
+  const allAccess = flags["all-access"] || flags["all-skills"];
+  const access = flags.access ?? flags.skills;
+  return {
+    // --access and --all-access both override MCP_ACCESS.
+    access: access ?? (allAccess ? undefined : env.access),
+    allAccess,
+    disableAccess:
+      flags["disable-access"] ?? flags["disable-skills"] ?? env.disableAccess,
+  };
 }
 
 /** Merge flags and the target positional over environment values. */
@@ -243,10 +272,7 @@ export function mergeMcpArgs(
     anthropicModel: flags["anthropic-model"] ?? env.anthropicModel,
     agentProvider: flags["agent-provider"] ?? env.agentProvider,
     agentProviderFromFlag: flags["agent-provider"] !== undefined,
-    // --skills and --all-skills both override MCP_SKILLS.
-    skills: flags.skills ?? (flags["all-skills"] ? undefined : env.skills),
-    allSkills: flags["all-skills"],
-    disableSkills: flags["disable-skills"] ?? env.disableSkills,
+    ...mergeAccessArgs(flags, env),
     experimental: flags.experimental,
     organizationSlug: scopeFlag(flags, "org", "organization-slug", scope?.org),
     projectSlug: scopeFlag(flags, "project", "project-slug", scope?.project),

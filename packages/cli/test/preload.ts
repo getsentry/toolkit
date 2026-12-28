@@ -8,7 +8,7 @@
 // Polyfill `self` for Node.js — web worker code (e.g., grep-worker.js) references
 // `self.onmessage` which exists in Bun and browsers but not in Node.
 if (typeof globalThis.self === "undefined") {
-  (globalThis as Record<string, unknown>).self = globalThis;
+  (globalThis as Record<string, unknown>)["self"] = globalThis;
 }
 
 import {
@@ -57,13 +57,12 @@ if (existsSync(envLocalPath)) {
 
 import { TEST_TMP_DIR } from "./constants.js";
 
-// Wipe stale test temp leftovers from previous runs (or crashes).
-// This is the primary cleanup mechanism — individual test afterEach hooks
-// clean up on success, but crashes/SIGKILL leave dirs behind.
+// Wipe what an earlier test file left in this worker's directory. Test
+// afterEach hooks clean up on success, but crashes/SIGKILL leave dirs behind.
 try {
   rmSync(TEST_TMP_DIR, { recursive: true, force: true });
 } catch {
-  // Ignore — directory may not exist on first run
+  // Ignore — a leftover file may still be in use
 }
 mkdirSync(TEST_TMP_DIR, { recursive: true });
 
@@ -86,29 +85,42 @@ mkdirSync(testDir, { recursive: true });
 
 // Override config directory for all tests
 // Note: This must match CONFIG_DIR_ENV_VAR from src/lib/config.ts
-process.env.SENTRY_CONFIG_DIR = testDir;
+// Override config directory for all tests
+// Note: This must match CONFIG_DIR_ENV_VAR from src/lib/config.ts
+process.env["SENTRY_CONFIG_DIR"] = testDir;
 
 // Clear Sentry environment variables to ensure clean state
 // (but preserve SENTRY_TEST_* vars for E2E tests)
-delete process.env.SENTRY_DSN;
-delete process.env.SENTRY_AUTH_TOKEN;
-delete process.env.SENTRY_TOKEN;
-delete process.env.SENTRY_CLIENT_ID;
-delete process.env.SENTRY_URL;
-delete process.env.SENTRY_HOST;
-delete process.env.SENTRY_ORG;
-delete process.env.SENTRY_PROJECT;
+delete process.env["SENTRY_DSN"];
+delete process.env["SENTRY_AUTH_TOKEN"];
+delete process.env["SENTRY_TOKEN"];
+delete process.env["SENTRY_CLIENT_ID"];
+delete process.env["SENTRY_URL"];
+delete process.env["SENTRY_HOST"];
+delete process.env["SENTRY_ORG"];
+delete process.env["SENTRY_PROJECT"];
+
+// `npx` and `pnpm exec` both set npm_command=exec, which makes every hint
+// print `npx -y sentry` (`launchedThroughNpx` in src/lib/app-identity.ts).
+// Tests that cover it set it through useEnvSandbox(["npm_command"]).
+delete process.env["npm_command"];
 
 // Set a fake auth token so buildCommand's auth guard passes in tests.
 // Real API calls are blocked by the global fetch mock below.
 // Tests that specifically verify unauthenticated behavior (e.g., auth status)
 // mock getAuthConfig to return undefined.
-process.env.SENTRY_AUTH_TOKEN = "sntrys_test-token-for-unit-tests_000000";
+// Set a fake auth token so buildCommand's auth guard passes in tests.
+// Real API calls are blocked by the global fetch mock below.
+// Tests that specifically verify unauthenticated behavior (e.g., auth status)
+// mock getAuthConfig to return undefined.
+process.env["SENTRY_AUTH_TOKEN"] = "sntrys_test-token-for-unit-tests_000000";
 
 // Disable telemetry and background update checks in tests
 // This prevents Sentry SDK from keeping the process alive and making external calls
-process.env.SENTRY_CLI_NO_TELEMETRY = "1";
-process.env.SENTRY_CLI_NO_UPDATE_CHECK = "1";
+// Disable telemetry and background update checks in tests
+// This prevents Sentry SDK from keeping the process alive and making external calls
+process.env["SENTRY_CLI_NO_TELEMETRY"] = "1";
+process.env["SENTRY_CLI_NO_UPDATE_CHECK"] = "1";
 
 // Mock global fetch to prevent any external network calls in unit tests
 // Tests that need real fetch should restore it in their setup

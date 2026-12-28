@@ -5,10 +5,12 @@ import {
   type AIConversationReference,
   formatAIConversationActionInstructions,
 } from "../../internal/tool-helpers/ai-conversation-actions";
+import { formatSideQuests } from "../../internal/side-quests";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { resolveRegionUrlForOrganization } from "../../internal/tool-helpers/resolve-region-url";
 import { formatToolCallInstruction } from "../../internal/tool-helpers/tool-call-formatting";
+import { buildTraceSideQuests } from "../../internal/trace-side-quests";
 import {
   ParamOrganizationSlug,
   ParamRegionUrl,
@@ -18,6 +20,7 @@ import {
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { formatSemanticSpanDisplay } from "../support/traces/semantic-display.js";
+import { tryGetProject } from "../support/search-events/side-quest-requests";
 
 // Constants for span filtering and tree rendering
 const MAX_TRACE_FETCH_LIMIT = 1000;
@@ -25,6 +28,7 @@ const MAX_FOCUSED_TRACE_FETCH_LIMIT = 10000;
 const MIN_TRACE_FETCH_LIMIT = 50;
 const MAX_DEPTH = 8;
 const MAX_ROOT_SPANS = 12;
+const MAX_SIDE_QUEST_PROJECTS = 3;
 const MAX_OVERVIEW_SPANS = 96;
 const MAX_FOCUSED_CHILD_SPANS = 40;
 const MAX_QUEUED_CHILDREN_PER_PARENT = 24;
@@ -61,7 +65,7 @@ interface SpanExpansionCandidate {
 export default defineTool({
   name: "get_trace_details",
   title: "Get Trace Details",
-  skills: ["inspect"], // Only available in inspect skill
+  access: ["inspect"], // Only available in inspect access
   requiredScopes: ["event:read"],
   requiredCapabilities: ["traces"],
   description:
@@ -80,13 +84,6 @@ export default defineTool({
     openWorldHint: true,
   },
   async handler(params, context: ServerContext) {
-    // Validate trace ID format
-    if (!/^[0-9a-fA-F]{32}$/.test(params.traceId)) {
-      throw new UserInputError(
-        "Trace ID must be a 32-character hexadecimal string",
-      );
-    }
-
     const regionUrl = await resolveRegionUrlForOrganization({
       context,
       organizationSlug: params.organizationSlug,
@@ -154,9 +151,63 @@ export default defineTool({
       directToolNames: context.directToolNames,
       aiConversations,
     });
-    return markdown;
+    // The meta count reads 0 when Sentry leaves it out, so check the fetched spans too.
+    if (
+      params.spanId ||
+      traceMeta.span_count > 0 ||
+      traceFetchState.fetchedSpanCount > 0
+    ) {
+      return markdown;
+    }
+    const sideQuests = await getNoSpansSideQuests(trace, {
+      context,
+      organizationSlug: params.organizationSlug,
+      regionUrl,
+    });
+    return sideQuests
+      ? `${markdown}\n\n${formatSideQuests(sideQuests).trimEnd()}`
+      : markdown;
   },
 });
+
+async function getNoSpansSideQuests(
+  trace: Trace,
+  {
+    context,
+    organizationSlug,
+    regionUrl,
+  }: {
+    context: ServerContext;
+    organizationSlug: string;
+    regionUrl: string | null;
+  },
+) {
+  const projectRefs = new Set(
+    trace.flatMap((node) => {
+      // The ID can't be mistaken for an all-digit slug, and Sentry can send an empty slug.
+      const ref = node.project_id ?? (node.project_slug || undefined);
+      return ref === undefined ? [] : [String(ref)];
+    }),
+  );
+  if (projectRefs.size === 0 || projectRefs.size > MAX_SIDE_QUEST_PROJECTS) {
+    return undefined;
+  }
+  const projects = await Promise.all(
+    [...projectRefs].map((projectSlugOrId) =>
+      tryGetProject(context, { organizationSlug, regionUrl, projectSlugOrId }),
+    ),
+  );
+  const found = projects.filter((project) => project !== undefined);
+  if (found.length < projects.length) {
+    return undefined;
+  }
+  return await buildTraceSideQuests({ projects: found }, organizationSlug, {
+    experimentalMode: context.experimentalMode ?? false,
+    availableToolNames: context.availableToolNames,
+    directToolNames: context.directToolNames,
+    tipHistory: context.tipHistory,
+  });
+}
 
 function isTraceSpanNode(node: unknown): node is TraceSpan {
   if (node === null || typeof node !== "object") {
@@ -251,8 +302,8 @@ function selectInterestingSpans(
       break;
     }
 
-    fakeRoot.children.push(createSelectedSpan(root, 0));
-    const selectedRoot = fakeRoot.children[fakeRoot.children.length - 1];
+    const selectedRoot = createSelectedSpan(root, 0);
+    fakeRoot.children.push(selectedRoot);
     spanCount += 1;
     enqueueSelectedChildren(
       root,
@@ -337,7 +388,7 @@ function normalizeSpanId(value: unknown): string | undefined {
 function getTraceSpanId(span: TraceSpan): string {
   return (
     normalizeSpanId(span.span_id) ||
-    normalizeSpanId(span.additional_attributes?.span_id) ||
+    normalizeSpanId(span.additional_attributes?.["span_id"]) ||
     span.event_id
   );
 }
@@ -511,16 +562,14 @@ function renderSpanTree(spans: SelectedSpan[]): string[] {
     }
 
     // Render children with proper tree indentation
-    for (let i = 0; i < span.children.length; i++) {
-      const child = span.children[i];
+    for (const [i, child] of span.children.entries()) {
       const isLastChild = i === span.children.length - 1;
       const childPrefix = prefix + (isLast ? "   " : "│  ");
       renderSpan(child, childPrefix, isLastChild);
     }
   }
 
-  for (let i = 0; i < spans.length; i++) {
-    const span = spans[i];
+  for (const [i, span] of spans.entries()) {
     const isLastRoot = i === spans.length - 1;
     renderSpan(span, "", isLastRoot);
   }
@@ -573,7 +622,8 @@ function calculateOperationStats(trace: Trace): Record<
     // Only consider leaf nodes - spans that have no children
     if (span.children.length === 0) {
       // Use span.op if available, otherwise extract from span.name, fallback to "unknown"
-      const op = span.op || (span.name ? span.name.split(" ")[0] : "unknown");
+      const op =
+        span.op || (span.name ? (span.name.split(" ")[0] ?? "") : "unknown");
       const bucket = operationSpans.get(op);
       if (bucket) {
         bucket.push(span);
@@ -663,14 +713,14 @@ function formatTraceOutput({
 }: {
   organizationSlug: string;
   traceId: string;
-  spanId?: string;
+  spanId?: string | undefined;
   summary: TraceSummary;
   trace: Trace;
   traceFetchState: TraceFetchState;
   apiService: SentryApiService;
-  experimentalMode?: boolean;
-  availableToolNames?: ReadonlySet<string>;
-  directToolNames?: ReadonlySet<string>;
+  experimentalMode?: boolean | undefined;
+  availableToolNames?: ReadonlySet<string> | undefined;
+  directToolNames?: ReadonlySet<string> | undefined;
   aiConversations: AIConversationReference[];
 }): string {
   if (spanId) {
@@ -718,9 +768,9 @@ function formatTraceOverviewOutput({
   summary: TraceSummary;
   trace: Trace;
   apiService: SentryApiService;
-  experimentalMode?: boolean;
-  availableToolNames?: ReadonlySet<string>;
-  directToolNames?: ReadonlySet<string>;
+  experimentalMode?: boolean | undefined;
+  availableToolNames?: ReadonlySet<string> | undefined;
+  directToolNames?: ReadonlySet<string> | undefined;
   aiConversations: AIConversationReference[];
 }): string {
   const sections: string[] = [];
@@ -832,9 +882,9 @@ function formatFocusedSpanOutput({
   trace: Trace;
   traceFetchState: TraceFetchState;
   apiService: SentryApiService;
-  experimentalMode?: boolean;
-  availableToolNames?: ReadonlySet<string>;
-  directToolNames?: ReadonlySet<string>;
+  experimentalMode?: boolean | undefined;
+  availableToolNames?: ReadonlySet<string> | undefined;
+  directToolNames?: ReadonlySet<string> | undefined;
   aiConversations: AIConversationReference[];
 }): string {
   const focusedSpan = findTraceSpan(trace, spanId);
@@ -1154,8 +1204,8 @@ function formatAIConversationSection({
   aiConversations: AIConversationReference[];
   organizationSlug: string;
   experimentalMode: boolean;
-  availableToolNames?: ReadonlySet<string>;
-  directToolNames?: ReadonlySet<string>;
+  availableToolNames?: ReadonlySet<string> | undefined;
+  directToolNames?: ReadonlySet<string> | undefined;
 }): string[] {
   if (aiConversations.length === 0) {
     return [];
@@ -1170,8 +1220,8 @@ function formatAIConversationSection({
   });
 
   const lines = ["## Agent Conversations", ""];
-  if (aiConversations.length === 1) {
-    const [conversation] = aiConversations;
+  const [conversation] = aiConversations;
+  if (aiConversations.length === 1 && conversation) {
     lines.push(`**Conversation ID**: \`${conversation.conversationId}\``);
     if (conversation.spanId) {
       lines.push(`**Matching Span**: \`${conversation.spanId}\``);
@@ -1206,8 +1256,8 @@ function buildTraceNextSteps({
   traceId: string;
   spanFocused?: boolean;
   experimentalMode: boolean;
-  availableToolNames?: ReadonlySet<string>;
-  directToolNames?: ReadonlySet<string>;
+  availableToolNames?: ReadonlySet<string> | undefined;
+  directToolNames?: ReadonlySet<string> | undefined;
 }): string[] {
   const formatSearchStep = ({
     label,

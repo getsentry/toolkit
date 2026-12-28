@@ -13,7 +13,7 @@ import { z } from "zod";
 import { defineTool } from "./internal/tool-helpers/define";
 import { buildServer } from "./server";
 import { MAX_SERVER_INSTRUCTIONS_LENGTH } from "./server-instructions";
-import type { Skill } from "./skills";
+import type { Access } from "./access";
 import catalogTools from "./tools/catalog/index";
 import { MAX_TOOL_DESCRIPTION_LENGTH } from "./tools/types";
 import type { ServerContext } from "./types";
@@ -22,7 +22,7 @@ vi.mock("@sentry/core/server", () => ({
   wrapMcpServerWithSentry: vi.fn((server) => server),
 }));
 
-const ALL_SKILLS = new Set<Skill>([
+const ALL_ACCESS = new Set<Access>([
   "inspect",
   "triage",
   "project-management",
@@ -34,6 +34,10 @@ const ALLOWED_TOOL_META: Record<string, readonly string[]> = {
   // Claude Code keeps it loaded so a pasted Sentry URL works without a tool
   // search. See docs/mcp/harnesses.md.
   get_sentry_resource: ["anthropic/alwaysLoad"],
+  // MCP Apps hosts (Claude, VS Code) read `ui`; ChatGPT reads
+  // `openai/outputTemplate`. See src/ui-resources.ts.
+  render_sentry_chart: ["ui", "openai/outputTemplate"],
+  render_issue_chart: ["ui", "openai/outputTemplate"],
 };
 
 /** Tools that return no `structuredContent` by design. */
@@ -52,9 +56,7 @@ const OUTPUT_SCHEMA_EXEMPT: Record<string, string> = {
  * PENDING: tools whose outputSchema has not landed yet. Delete an entry when
  * its PR merges; a test below fails until you do.
  */
-const OUTPUT_SCHEMA_PENDING: Record<string, string> = {
-  search_attributes: "pending: experimental-only, no outputSchema PR yet",
-};
+const OUTPUT_SCHEMA_PENDING: Record<string, string> = {};
 
 const CATALOG_DIR = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -72,7 +74,7 @@ interface ClientSurface {
 async function readSurface(experimentalMode: boolean): Promise<ClientSurface> {
   const context: ServerContext = {
     accessToken: "test-token",
-    grantedSkills: ALL_SKILLS,
+    grantedAccess: ALL_ACCESS,
     constraints: { organizationSlug: null, projectSlug: null },
     sentryHost: "sentry.io",
   };
@@ -103,8 +105,14 @@ const MODES = { stable: false, experimental: true } as const;
 const surfaces = new Map<string, ClientSurface>();
 
 beforeAll(async () => {
-  for (const [mode, experimentalMode] of Object.entries(MODES)) {
-    surfaces.set(mode, await readSurface(experimentalMode));
+  const read = await Promise.all(
+    Object.entries(MODES).map(
+      async ([mode, experimentalMode]) =>
+        [mode, await readSurface(experimentalMode)] as const,
+    ),
+  );
+  for (const [mode, surface] of read) {
+    surfaces.set(mode, surface);
   }
 });
 
@@ -224,28 +232,26 @@ describe.each(Object.keys(MODES))("%s mode", (mode) => {
 });
 
 describe("outputSchema skip lists", () => {
-  const listings = (name: string) =>
-    [...surfaces.values()].flatMap(({ tools }) =>
-      tools.filter((tool) => tool.name === name),
+  const listed = () =>
+    new Map(
+      [...surfaces.values()].flatMap(({ tools }) =>
+        tools.map((tool) => [tool.name, tool] as const),
+      ),
     );
 
   it("name listed tools without an outputSchema", () => {
+    const tools = listed();
     const problems = [
-      ...Object.keys(OUTPUT_SCHEMA_EXEMPT).map((name) => ["EXEMPT", name]),
-      ...Object.keys(OUTPUT_SCHEMA_PENDING).map((name) => ["PENDING", name]),
+      ...Object.keys(OUTPUT_SCHEMA_EXEMPT).map(
+        (name) => ["EXEMPT", name] as const,
+      ),
+      ...Object.keys(OUTPUT_SCHEMA_PENDING).map(
+        (name) => ["PENDING", name] as const,
+      ),
     ].flatMap(([list, name]) => {
-      const tools = listings(name);
-      if (tools.length === 0) {
-        return [`${name}: in OUTPUT_SCHEMA_${list} but not listed`];
-      }
-      // a PENDING tool can declare its outputSchema to experimental sessions
-      // first, so it is stale once every surface declares one; an EXEMPT tool
-      // is stale as soon as any surface does
-      const stale =
-        list === "PENDING"
-          ? tools.every((tool) => tool.outputSchema)
-          : tools.some((tool) => tool.outputSchema);
-      if (stale) {
+      const tool = tools.get(name);
+      if (!tool) return [`${name}: in OUTPUT_SCHEMA_${list} but not listed`];
+      if (tool.outputSchema) {
         return [
           `${name}: has an outputSchema now; delete its OUTPUT_SCHEMA_${list} entry`,
         ];
@@ -280,7 +286,7 @@ describe("structured output", () => {
       name: "lint_probe",
       title: "Lint Probe",
       description: "Probe.",
-      skills: ["inspect"],
+      access: ["inspect"],
       requiredScopes: [],
       inputSchema: {},
       outputSchema: z.object({ count: z.number() }),

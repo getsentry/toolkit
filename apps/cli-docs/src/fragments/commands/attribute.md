@@ -2,8 +2,8 @@
 
 ## Using Attribute Keys
 
-Attributes are the typed key-value data attached to spans, logs, and metric samples. Their keys can be passed to other commands like `explore` to filter, add columns, or group results.
+Pass the keys to other commands, such as `explore`, to filter, add columns, or
+group results. Quote keys that include a type, such as
+`tags[cart.total,number]`, in the shell.
 
-Custom non-string attributes include their type in the key, e.g. `tags[cart.total,number]`. Search for the name (`cart.total`), then use the returned key in queries and fields. Quote these keys in the shell.
-
-The endpoint returns discovery candidates, including built-in and virtual keys even when no matching item was observed. It does not provide an exhaustive inventory or proof that every candidate co-occurs with the `has:` keys.
+A listed key isn't proof that it appears together with the `has:` keys.

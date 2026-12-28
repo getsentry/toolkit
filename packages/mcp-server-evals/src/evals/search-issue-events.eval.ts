@@ -2,7 +2,8 @@ import { describeEval } from "vitest-evals/legacy";
 import { FIXTURES, NoOpTaskRunner, ToolPredictionScorer } from "./utils";
 
 // Note: This eval requires OPENROUTER_API_KEY to be set in the environment
-// The search_issue_events tool uses the AI SDK to translate natural language queries
+// The search_issue_events tool runs the query as written, so the caller writes
+// Sentry search syntax
 describeEval("search-issue-events", {
   data: async () => {
     return [
@@ -19,7 +20,7 @@ describeEval("search-issue-events", {
             arguments: {
               organizationSlug: FIXTURES.organizationSlug,
               issueId: FIXTURES.issueId,
-              query: "from the last hour",
+              period: "1h",
             },
           },
         ],
@@ -37,7 +38,7 @@ describeEval("search-issue-events", {
             arguments: {
               organizationSlug: FIXTURES.organizationSlug,
               issueId: FIXTURES.issueId,
-              query: "production events with release v1.0",
+              query: "environment:production release:v1.0",
             },
           },
         ],
@@ -55,7 +56,7 @@ describeEval("search-issue-events", {
             arguments: {
               organizationSlug: FIXTURES.organizationSlug,
               issueId: FIXTURES.issueId,
-              query: "affecting user alice@example.com",
+              query: "user.email:alice@example.com",
             },
           },
         ],
@@ -73,7 +74,7 @@ describeEval("search-issue-events", {
             arguments: {
               organizationSlug: FIXTURES.organizationSlug,
               issueId: FIXTURES.issueId,
-              query: "with trace ID abc123",
+              query: "trace:abc123",
             },
           },
         ],

@@ -1,8 +1,11 @@
 /**
- * Shared metric alert rule reference parsing and resolution (view / delete / edit).
+ * Shared metric alert rule reference resolution (view / delete / edit).
  */
 
-import { MAX_PAGINATION_PAGES } from "../../../lib/api/infrastructure.js";
+import {
+  MAX_PAGINATION_PAGES,
+  ORG_FANOUT_CONCURRENCY,
+} from "../../../lib/api/infrastructure.js";
 import {
   API_MAX_PER_PAGE,
   getMetricAlertRule,
@@ -13,9 +16,10 @@ import {
 import { type LazyCommand, sentry } from "../../../lib/app-identity.js";
 import { ORG_TARGET } from "../../../lib/completion-target.js";
 import { ResolutionError, ValidationError } from "../../../lib/errors.js";
+import { mapBounded } from "../../../lib/fan-out.js";
 import { fuzzyMatch } from "../../../lib/fuzzy.js";
 import { logger } from "../../../lib/logger.js";
-import { countChar, isAllDigits } from "../../../lib/utils.js";
+import { isAllDigits } from "../../../lib/utils.js";
 import { alertRuleParameter } from "../arguments.js";
 
 const log = logger.withTag("alert.metrics");
@@ -26,58 +30,15 @@ export type MetricRuleResolution = {
 };
 
 /**
- * Parse `org/<rule-id-or-name>` (one slash), or bare `rule-id-or-name` for auto-detect.
- * Trailing-only org is invalid (empty ref).
- */
-export function parseMetricRuleArg(
-  arg: string,
-  usageHint: string,
-): {
-  ref: string;
-  targetArg: string | undefined;
-} {
-  const trimmed = arg.trim();
-  if (!trimmed) {
-    throw new ValidationError(
-      `Rule id or name is required.\nUse: ${usageHint}`,
-      "rule",
-    );
-  }
-
-  if (!trimmed.includes("/")) {
-    return { ref: trimmed, targetArg: undefined };
-  }
-
-  const slashCount = countChar(trimmed, "/");
-  if (slashCount > 1) {
-    throw new ValidationError(
-      `Metric alerts are org-scoped — use '<org>/<rule-id-or-name>', not '<org>/<project>/<rule>'.\nUse: ${usageHint}`,
-      "rule",
-    );
-  }
-
-  const lastSlash = trimmed.lastIndexOf("/");
-  const targetPart = trimmed.slice(0, lastSlash).trim();
-  const ref = trimmed.slice(lastSlash + 1).trim();
-  if (!ref) {
-    throw new ValidationError(
-      `Invalid rule reference '${arg}' (missing id or name after org).\nUse: ${usageHint}`,
-      "rule",
-    );
-  }
-  return { ref, targetArg: targetPart ? `${targetPart}/` : undefined };
-}
-
-/**
  * The `<org>/<rule-id-or-name>` parameter of a metric alert command,
- * parsed with {@link parseMetricRuleArg} before the command runs.
+ * parsed with the ID grammar before the command runs.
  */
 export function metricRuleParameter(usageHint: LazyCommand, brief: string) {
   return alertRuleParameter({
     placeholder: "org/rule-id-or-name",
     brief,
     kind: ORG_TARGET,
-    split: parseMetricRuleArg,
+    rule: "metricAlertRule",
     usageHint,
   });
 }
@@ -88,6 +49,7 @@ export async function listAllMetricRulesForOrg(
   const all: MetricAlertRule[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const { data, nextCursor } = await listMetricAlertsPaginated(orgSlug, {
       perPage: API_MAX_PER_PAGE,
       cursor,
@@ -111,18 +73,21 @@ export async function resolveMetricAlertRule(
   usageHint: string,
 ): Promise<MetricRuleResolution> {
   if (isAllDigits(ref)) {
-    const hits: MetricRuleResolution[] = [];
-    for (const orgSlug of orgSlugs) {
-      try {
-        const rule = await getMetricAlertRule(orgSlug, ref);
-        hits.push({ orgSlug, rule });
-      } catch (e) {
-        if (isNotFoundApiError(e)) {
-          continue;
+    const lookups = await mapBounded(
+      orgSlugs,
+      async (orgSlug): Promise<MetricRuleResolution | null> => {
+        try {
+          return { orgSlug, rule: await getMetricAlertRule(orgSlug, ref) };
+        } catch (e) {
+          if (isNotFoundApiError(e)) {
+            return null;
+          }
+          throw e;
         }
-        throw e;
-      }
-    }
+      },
+      ORG_FANOUT_CONCURRENCY,
+    );
+    const hits = lookups.filter((hit) => hit !== null);
 
     if (hits.length === 1) {
       return hits[0] as MetricRuleResolution;
@@ -143,8 +108,15 @@ export async function resolveMetricAlertRule(
   const hits: MetricRuleResolution[] = [];
   const allNames: string[] = [];
 
-  for (const orgSlug of orgSlugs) {
-    const rules = await listAllMetricRulesForOrg(orgSlug);
+  const orgRules = await mapBounded(
+    orgSlugs,
+    async (orgSlug) => ({
+      orgSlug,
+      rules: await listAllMetricRulesForOrg(orgSlug),
+    }),
+    ORG_FANOUT_CONCURRENCY,
+  );
+  for (const { orgSlug, rules } of orgRules) {
     for (const r of rules) {
       if (r.name) {
         allNames.push(r.name);

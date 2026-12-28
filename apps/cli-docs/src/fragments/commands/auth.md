@@ -40,22 +40,16 @@ credentials instead of adding a duplicate. `--force` skips the prompt and
 replaces the stored login for that server instead (or adds one when that
 server has none); accounts on other servers are never replaced.
 
-Use `sentry auth list` to show stored accounts and `sentry auth switch` to
-change the active one.
-
 `sentry auth login <email>` asks Sentry to accept approval only from that
 account; the browser page asks you to switch if you're signed in as someone
 else. Servers that don't support this approve as whoever is signed in to the
 browser, so the CLI also checks the approved account and refuses (saving
 nothing) if it belongs to someone else.
 
-Select an account by email, username, user ID, or account ID (from
-`sentry auth list --json`). `sentry auth switch` also accepts a close match —
 `sentry auth switch jane` picks `jane@example.com` with a warning when it's the
-only candidate. If the same email is stored on several servers, add the server
-after a colon, as `sentry org list` shows it
-(`sentry auth switch jane@example.com:sentry.example.com`), or pass `--url`:
-`sentry auth switch jane@example.com --url https://sentry.example.com`.
+only close match. When the same email is stored on several servers, you can also
+add the server after a colon, as `sentry org list` shows it:
+`sentry auth switch jane@example.com:sentry.example.com`.
 
 Most of the time you don't need to switch: commands pick the stored account
 that fits what they target, without changing the active account:

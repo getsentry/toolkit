@@ -25,10 +25,19 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { SentryContext } from "../../context.js";
-import { getSkillInstallPath } from "../../lib/agent-skills.js";
-import { isHomebrewInstall } from "../../lib/binary.js";
+import { CliUninstallOutputSchema } from "../../generated/output-schemas/cli.js";
+import type { CliUninstallOutputSchema as CliUninstallOutputSchemaSource } from "../../output-schemas/cli.js";
+import type { InferOutput } from "valibot";
+import {
+  getSharedSkills,
+  getSkillInstallPath,
+} from "../../lib/agent-skills.js";
+import {
+  getPackageManagerUninstallCommand,
+  isHomebrewInstall,
+} from "../../lib/binary.js";
 import { getCompletionPath } from "../../lib/completions.js";
 import {
   closeDatabase,
@@ -52,18 +61,6 @@ const SENTRY_MARKER = "# sentry";
 
 /** Regex to strip `.exe` suffix from binary names (Windows). */
 const EXE_SUFFIX_RE = /\.exe$/;
-
-/**
- * Uninstall hints for package manager installs — advise users to use
- * their PM's own uninstall instead.
- */
-const PM_UNINSTALL_HINTS: Record<string, string> = {
-  npm: "npm uninstall -g sentry",
-  pnpm: "pnpm remove -g sentry",
-  bun: "bun remove -g sentry",
-  yarn: "yarn global remove sentry",
-  brew: "brew uninstall getsentry/tools/sentry",
-};
 
 /**
  * Detect if the CLI is running via a package manager even without stored
@@ -105,16 +102,7 @@ type UninstallArtifact = {
 /**
  * Result of the uninstall operation.
  */
-type UninstallResult = {
-  /** Artifacts that were removed */
-  removed: string[];
-  /** Artifacts that were skipped (didn't exist) */
-  skipped: string[];
-  /** Artifacts that failed to remove */
-  failed: { label: string; error: string }[];
-  /** Whether this was a dry run */
-  dryRun: boolean;
-};
+type UninstallResult = InferOutput<typeof CliUninstallOutputSchemaSource>;
 
 /**
  * Remove sentry-related lines from a shell config file.
@@ -215,9 +203,9 @@ function findSentryConfigFiles(home: string): string[] {
 /**
  * Gather all artifacts to remove.
  */
-function gatherArtifacts(home: string): UninstallArtifact[] {
+async function gatherArtifacts(home: string): Promise<UninstallArtifact[]> {
   const artifacts: UninstallArtifact[] = [];
-  const xdgDataHome = process.env.XDG_DATA_HOME;
+  const xdgDataHome = process.env["XDG_DATA_HOME"];
 
   // 1. Shell completions
   const completionShells: ShellType[] = ["bash", "zsh", "fish"];
@@ -237,19 +225,24 @@ function gatherArtifacts(home: string): UninstallArtifact[] {
 
   // 2. Agent skill files
   const agentRoots = [".claude", ".agents"] as const;
+  const sharedSkillNames = (await getSharedSkills()).map((skill) => skill.name);
   for (const root of agentRoots) {
-    const skillPath = getSkillInstallPath(home, root);
-    // Go up from SKILL.md -> sentry-cli/ directory
-    const skillDir = dirname(skillPath);
-    if (existsSync(skillDir)) {
-      artifacts.push({
-        label: `${root} agent skills`,
-        path: skillDir,
-        exists: true,
-        remove: async () => {
-          await rm(skillDir, { recursive: true, force: true });
-        },
-      });
+    // The sentry-cli skill directory, then each shared skill's directory.
+    const skillDirs = [
+      dirname(getSkillInstallPath(home, root)),
+      ...sharedSkillNames.map((name) => join(home, root, "skills", name)),
+    ];
+    for (const skillDir of skillDirs) {
+      if (existsSync(skillDir)) {
+        artifacts.push({
+          label: `${root} agent skill ${basename(skillDir)}`,
+          path: skillDir,
+          exists: true,
+          remove: async () => {
+            await rm(skillDir, { recursive: true, force: true });
+          },
+        });
+      }
     }
   }
 
@@ -370,6 +363,7 @@ async function executeRemovals(
 
   for (const artifact of existing) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- removes artifacts in the listed order and records each outcome
       await artifact.remove();
       result.removed.push(`${artifact.label} (${artifact.path})`);
     } catch (error) {
@@ -451,6 +445,7 @@ export const uninstallCommand = buildDeleteCommand({
   },
   output: {
     human: formatUninstallHuman,
+    schema: CliUninstallOutputSchema,
   },
   parameters: {
     flags: {
@@ -481,12 +476,13 @@ export const uninstallCommand = buildDeleteCommand({
     const installInfo = getInstallInfo();
     const pmMethod = isHomebrewInstall()
       ? "brew"
-      : installInfo?.method && installInfo.method in PM_UNINSTALL_HINTS
+      : installInfo?.method &&
+          getPackageManagerUninstallCommand(installInfo.method)
         ? installInfo.method
         : detectRuntimePackageManager();
 
     if (pmMethod) {
-      const hint = PM_UNINSTALL_HINTS[pmMethod] ?? "";
+      const hint = getPackageManagerUninstallCommand(pmMethod) ?? "";
       const result: UninstallResult = {
         removed: [],
         skipped: [],
@@ -505,7 +501,7 @@ export const uninstallCommand = buildDeleteCommand({
     }
 
     // Gather artifacts
-    let artifacts = gatherArtifacts(home);
+    let artifacts = await gatherArtifacts(home);
 
     // Filter out config dir if --keep-config
     if (flags["keep-config"]) {
@@ -565,5 +561,6 @@ export const uninstallCommand = buildDeleteCommand({
         hint: `${result.removed.length} removed, ${result.failed.length} failed. Check permissions.`,
       };
     }
+    return;
   },
 });

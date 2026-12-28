@@ -19,8 +19,8 @@ import {
 
 interface InstructionContext {
   experimentalMode: boolean;
-  availableToolNames?: ReadonlySet<string>;
-  directToolNames?: ReadonlySet<string>;
+  availableToolNames?: ReadonlySet<string> | undefined;
+  directToolNames?: ReadonlySet<string> | undefined;
 }
 
 function viewImageInstruction(
@@ -61,7 +61,7 @@ export const getLatestBaseSnapshotOutputSchema = z.object({
 export default defineTool({
   name: "get_latest_base_snapshot",
   title: "Get Latest Base Snapshot",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["project:read"],
   description:
     "Get an app's latest UI screenshots (baseline or golden images) from preprod snapshots, such as the current screens, dark mode variants, or the baseline behind a visual regression. Returns each image's file name, display name, and description, grouped. For a snapshot comparison by ID, use get_snapshot.",
@@ -116,9 +116,9 @@ export default defineTool({
       compactMetadata: true,
     })) as Record<string, unknown>;
 
-    const snapshotId = snapshotString(data.id) ?? null;
-    const images = snapshotImageEntries(data.images);
-    const appInfo = data.app_info as
+    const snapshotId = snapshotString(data["id"]) ?? null;
+    const images = snapshotImageEntries(data["images"]);
+    const appInfo = data["app_info"] as
       | { name?: unknown; platform?: unknown }
       | null
       | undefined;
@@ -139,7 +139,7 @@ export default defineTool({
               platform: snapshotString(appInfo.platform) ?? null,
             }
           : null,
-      vcs: toSnapshotVcs(data.vcs_info as SnapshotVcsInfo | undefined),
+      vcs: toSnapshotVcs(data["vcs_info"] as SnapshotVcsInfo | undefined),
       totalImages: images.length,
       groups: toSnapshotImageGroups(images),
       responseNotes:

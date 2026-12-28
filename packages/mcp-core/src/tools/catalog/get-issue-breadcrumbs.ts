@@ -24,7 +24,7 @@ import type { ServerContext } from "../../types";
 export default defineTool({
   name: "get_issue_breadcrumbs",
   title: "Get Issue Breadcrumbs",
-  skills: ["inspect", "triage"],
+  access: ["inspect", "triage"],
   requiredScopes: ["event:read"],
   description:
     "Get the breadcrumb trail of a Sentry issue event: the navigation, console, HTTP, and user actions leading up to the error.",

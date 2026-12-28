@@ -107,7 +107,7 @@ describe("get_monitor_details", () => {
           "slug": "nightly-import",
           "status": "ok",
           "type": null,
-          "url": "https://sentry-mcp-evals.sentry.io/crons/cloudflare-mcp/nightly-import/",
+          "url": "https://sentry-mcp-evals.sentry.io/alerts/rules/crons/cloudflare-mcp/nightly-import/details/",
         },
         "stats": [
           {
@@ -613,7 +613,7 @@ describe("get_monitor_details", () => {
 
     const output = getOutput(result);
     expect(output.monitor.url).toBe(
-      "https://sentry-mcp-evals.sentry.io/crons/cloudflare-mcp/nightly%2Fimport%201/",
+      "https://sentry-mcp-evals.sentry.io/alerts/rules/crons/cloudflare-mcp/nightly%2Fimport%201/details/",
     );
     expect(output.stats).toBeNull();
   });

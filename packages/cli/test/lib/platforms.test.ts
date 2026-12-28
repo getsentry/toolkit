@@ -1,25 +1,20 @@
 import { describe, expect, test } from "vitest";
+import { SNAPSHOT_PLATFORM_IDS } from "../../src/lib/platform-snapshot.js";
 import {
   COMMON_PLATFORMS,
-  isValidPlatform,
-  suggestPlatform,
-  VALID_PLATFORM_SET,
+  suggestPlatform as suggestFrom,
 } from "../../src/lib/platforms.js";
+import { WIZARD_INTEGRATIONS } from "../../src/lib/wizard/run.js";
 
-describe("isValidPlatform", () => {
-  test("returns true for known platforms", () => {
-    expect(isValidPlatform("node")).toBe(true);
-    expect(isValidPlatform("node-hono")).toBe(true);
-    expect(isValidPlatform("javascript-nextjs")).toBe(true);
-    expect(isValidPlatform("other")).toBe(true);
-    expect(isValidPlatform("python-django")).toBe(true);
-  });
+const suggestPlatform = (invalid: string) =>
+  suggestFrom(invalid, SNAPSHOT_PLATFORM_IDS);
 
-  test("returns false for invalid platforms", () => {
-    expect(isValidPlatform("javascript-node")).toBe(false);
-    expect(isValidPlatform("foo")).toBe(false);
-    expect(isValidPlatform("sentry.javascript.node")).toBe(false);
-    expect(isValidPlatform("")).toBe(false);
+describe("SNAPSHOT_PLATFORM_IDS", () => {
+  test("has the registry's platforms and other", () => {
+    expect(SNAPSHOT_PLATFORM_IDS).toContain("node-hono");
+    expect(SNAPSHOT_PLATFORM_IDS).toContain("python-django");
+    expect(SNAPSHOT_PLATFORM_IDS).toContain("other");
+    expect(SNAPSHOT_PLATFORM_IDS).not.toContain("javascript-node");
   });
 });
 
@@ -84,10 +79,16 @@ describe("suggestPlatform", () => {
   });
 });
 
-describe("COMMON_PLATFORMS is a subset of VALID_PLATFORMS", () => {
+describe("curated platform lists name platforms in the snapshot", () => {
   test("every common platform is valid", () => {
     for (const p of COMMON_PLATFORMS) {
-      expect(VALID_PLATFORM_SET.has(p)).toBe(true);
+      expect(SNAPSHOT_PLATFORM_IDS).toContain(p);
+    }
+  });
+
+  test("every platform with a wizard is valid", () => {
+    for (const p of WIZARD_INTEGRATIONS.flatMap((i) => i.platforms)) {
+      expect(SNAPSHOT_PLATFORM_IDS).toContain(p);
     }
   });
 });

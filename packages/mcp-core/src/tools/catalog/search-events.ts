@@ -14,7 +14,7 @@ export default defineTool({
   ...searchToolBase("search_events"),
   name: "search_events",
   title: "Search Events",
-  includeInSkillDefinitions: false,
+  includeInAccessDefinitions: false,
   deprecated: {
     replacedBy: [
       "search_errors",

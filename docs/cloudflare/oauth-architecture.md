@@ -109,7 +109,7 @@ The MCP OAuth Provider is built with `@cloudflare/workers-oauth-provider` and pr
 1. **Dynamic client registration** - MCP clients can register on-demand
 2. **PKCE support** - Secure authorization code flow
 3. **Token management** - Issues and validates MCP tokens
-4. **Consent UI** - Custom approval screen for permissions. Cancel redirects the MCP client to its registered `redirect_uri` with `error=access_denied` (RFC 6749 §4.1.2.1). When the client sends OIDC `prompt=select_account`, `consent`, or `login`, the Sentry redirect carries `force_prompt=1`, so Sentry shows the signed-in user and **Switch account** instead of silently reusing the browser session. Metadata advertises `prompt_values_supported: ["consent", "select_account"]`. Without `prompt`, the flow is unchanged.
+4. **Consent UI** - Custom approval screen for permissions. Cancel redirects the MCP client to its registered `redirect_uri` with `error=access_denied` (RFC 6749 §4.1.2.1). When the client sends OIDC `prompt=select_account`, `consent`, or `login`, the Sentry redirect carries `force_prompt=1`, so Sentry shows the signed-in user and **Switch account** instead of silently reusing the browser session. Metadata advertises `prompt_values_supported: ["consent", "select_account"]`. Without `prompt`, the flow is unchanged. A single well-formed `idp_hint` (an identity provider name) is kept in the signed consent state and forwarded to Sentry after approval, together with `force_prompt=1`; Sentry decides what the hint does. A missing, repeated (RFC 6749 §3.1), or malformed hint is dropped. `idp_hint` is not advertised in metadata.
 5. **Token encryption** - Stores Sentry tokens encrypted in MCP token props
 
 ### Sentry OAuth Integration
@@ -117,7 +117,7 @@ The MCP OAuth Provider is built with `@cloudflare/workers-oauth-provider` and pr
 The integration with Sentry OAuth happens through:
 
 1. **Authorization redirect** - After MCP consent, redirect to Sentry OAuth
-2. **Code exchange** - Exchange Sentry auth code for tokens
+2. **Code exchange** - Exchange Sentry auth code for tokens. If the upstream authorization returns an `error` instead of a code, the callback first validates the signed state, the client approval cookie, and that the client's `redirect_uri` is registered, then redirects the MCP client there per RFC 6749 §4.1.2.1 with its original `state`, `iss`, and a fixed `error_description`. `access_denied` and `temporarily_unavailable` pass through; every other code becomes `server_error`. If any validation fails, the callback returns a local error and never redirects.
 3. **Token storage** - Store Sentry tokens in MCP token props
 4. **Token reuse on refresh** - Re-issue MCP tokens while the cached Sentry access token is still usable
 
@@ -171,11 +171,41 @@ const oAuthProvider = new OAuthProvider({
   authorizeEndpoint: "/oauth/authorize",
   tokenEndpoint: "/oauth/token",
   clientRegistrationEndpoint: "/oauth/register",
+  resourceMetadata: {
+    resource: getProviderResource(url.origin), // `${origin}/mcp`
+    authorization_servers: [url.origin],
+    bearer_methods_supported: ["header"],
+  },
   clientIdMetadataDocumentEnabled: true,
+  clientIdMetadataDocumentFallback: true,
   clientIdMetadataDocuments: CLIENT_ID_METADATA_DOCUMENTS,
+  allowPrivateUseRedirectUris: true,
   scopesSupported: Object.keys(SCOPES),
 });
 ```
+
+#### Client metadata fetch failures
+
+When `/oauth/authorize` cannot resolve a URL-based client's metadata document,
+the provider throws `CimdFetchError`. The redirect URI cannot be validated
+without that document, so the route renders the error locally and never
+redirects, following CIMD §6.1:
+
+- Transient failures (upstream `408`, `429`, `5xx`, or a timeout) return `503`.
+- Terminal failures (redirects, other HTTP statuses, oversized or non-JSON
+  responses, and metadata or client ID validation errors) return `400`.
+
+Both are logged with `logWarn` (`clientIdHost`, `failureClass`,
+`failureReason`, `metadataStatus`) and do not create Sentry issues: the client's
+metadata host, not this server, failed. Unrecognized failures, such as fetch
+runtime errors, are re-thrown and still reported. The classification in
+[`client-metadata-failure.ts`](../../packages/mcp-cloudflare/src/server/oauth/client-metadata-failure.ts)
+matches provider error messages, so check it when upgrading the provider.
+
+Never follow a redirect from a metadata URL (CIMD §6). Only a document served
+from the client ID URL itself proves the client's identity: with redirects, an
+open redirect on a trusted host would let anyone supply their own
+`redirect_uris` for a client ID on that host.
 
 #### Operator-managed client metadata
 
@@ -206,7 +236,7 @@ registrations from incoming requests or use a failed fetch to restore previously
 removed metadata.
 
 The `clientIdMetadataDocuments` option is provided by the version-specific pnpm
-patch in [`patches/`](../../patches/@cloudflare__workers-oauth-provider@0.10.3.patch), because provider 0.10.3 has no supported
+patch in [`patches/`](../../patches/@cloudflare__workers-oauth-provider@1.5.0.patch), because provider 1.5.0 has no supported
 registration override while CIMD is enabled. It resolves registrations in the
 provider's common client lookup, covering authorization helpers and the token
 endpoint. When upgrading the provider, port the patch or adopt an equivalent
@@ -241,7 +271,7 @@ interface WorkerProps {
   upstreamExpiresAt?: number; // Original Sentry expiry timestamp
   clientId: string; // MCP client ID
   scope: string; // MCP permissions granted
-  grantedSkills?: string[]; // Skills granted (primary authorization)
+  grantedAccess?: string[]; // Access granted (primary authorization)
   // grantedScopes is deprecated and will be removed Jan 1, 2026
   upstreamScopes?: string[]; // Scopes Sentry granted on the upstream token
 }
@@ -295,7 +325,7 @@ const { redirectTo } = await c.env.OAUTH_PROVIDER.completeAuthorization({
     upstreamExpiresAt: Date.now() + payload.expires_in * 1000,
     clientId: oauthReqInfo.clientId, // MCP client ID
     scope: oauthReqInfo.scope.join(" "), // MCP scopes
-    grantedSkills: Array.from(validSkills), // Skills granted (primary authorization)
+    grantedAccess: Array.from(validAccess), // Access granted (primary authorization)
     // ... other fields
   },
 });
@@ -407,20 +437,55 @@ The MCP worker exposes:
 - `/.well-known/oauth-authorization-server/mcp...` - Compatibility metadata for clients that probe path-scoped RFC 8414 discovery from the MCP resource URL
 
 The worker only serves path-specific protected-resource metadata for `/mcp...`
-resources. Each metadata document preserves the exact `/mcp` path and any query
-parameters so the advertised `resource` value matches the protected resource
-identifier used for discovery.
+resources. Each document names the canonical resource for its path, `/mcp`,
+`/mcp/{org}`, or `/mcp/{org}/{project}` with no trailing slash, plus the query
+of the URL the client dials. MCP 401 challenges point at the document for the
+same path and query. Some clients, such as VS Code, require the metadata
+`resource` to equal their configured URL exactly, query included (RFC 9728
+§3.3).
 
 The path-scoped RFC 8414 discovery endpoint is a compatibility shim. It is not
 the canonical MCP discovery flow. Instead, it exists for clients that infer the
 RFC 8414 URL directly from the `/mcp/...` endpoint path. The compatibility
-response keeps the exact protected-resource query string in the RFC 8707
-`resource` parameter, while emitting a query-free `issuer` so the document
-remains valid RFC 8414 metadata.
+response carries the protected resource in the RFC 8707 `resource` parameter,
+while emitting a query-free `issuer` so the document remains valid RFC 8414
+metadata.
+
+workers-oauth-provider 1.x binds every grant and token to one configured
+resource and requires each `resource` indicator to name it. The provider's
+resource is `/mcp`, which covers every `/mcp/...` path. Before a `resource`
+indicator reaches the provider, `toProviderResource` (`src/server/oauth/resource.ts`)
+maps any form of an MCP URL on this origin to it: with the query of the URL the
+client dials (`?utm_source=plugin`, `?codemode=false`), a trailing slash, an
+org/project path, or the bare origin. The authorize route and the callback do
+this for the provider only and read the org/project scope from the original
+`resource`, which the callback stores in the grant props
+(`constraintOrganizationSlug`, `constraintProjectSlug`). The MCP handler
+enforces that scope on every request and answers a token used outside it with
+`401 invalid_token`, so a token for a scoped URL never works on a broader or
+different one. The provider cannot see that scope, so `tokenExchangeCallback`
+answers a refresh whose `resource` falls outside it with `invalid_grant`, which
+revokes the grant: MCP clients refresh after a 401 and authorize again only
+when the refresh fails.
+
+Provider 0.x stored the `resource` each client sent, as sent, so its grants
+and access tokens can name any of those forms, and 1.x refuses them
+(`grant_audience_unbound`, `token_audience_unbound`). Those values only ever
+name this server's MCP endpoint, and the org/project scope already lives in the
+grant props, so the worker moves them instead: when the provider refuses a
+request for one of those reasons, `rebindLegacyResource`
+(`src/server/oauth/legacy-resource.ts`) rewrites the plain-text `resource` of
+the grant, and the `audience` of the presented access token, to `/mcp`, and
+replays the request once. It only touches records the request proves it
+holds: the access token record is found by the hash of the token, and a refresh
+token must match the grant's current or previous refresh token. Values that name
+another origin or path stay refused. Each move counts
+`app.oauth.legacy_resource_rebound`, by `app.access.rebind.record`
+(`grant` or `access`).
 
 When a constrained OAuth request includes `resource=/mcp/{org}` or
 `resource=/mcp/{org}/{project}`, the approval page surfaces that scope to the
-user as a "Session scope" banner before permissions are granted.
+user as a "Scoped to {org} / {project}" line before permissions are granted.
 
 Note: These describe the MCP OAuth server, not Sentry's OAuth endpoints.
 

@@ -11,6 +11,7 @@
  */
 
 import type { SentryContext } from "../context.js";
+import { HelpOutputSchema } from "../generated/output-schemas/help.js";
 import { buildCommand } from "../lib/command.js";
 import { parseCommandPath } from "../lib/completion-target.js";
 import { OutputError } from "../lib/errors.js";
@@ -35,6 +36,7 @@ export const helpCommand = buildCommand({
   output: {
     human: formatHelpHuman,
     jsonExclude: ["overview"],
+    schema: HelpOutputSchema,
   },
   parameters: {
     flags: {},
@@ -49,7 +51,11 @@ export const helpCommand = buildCommand({
   },
   // Stricli requires empty object for commands with no flags
   // async generator required by Stricli buildCommand pattern
-  async *func(this: SentryContext, _flags: {}, ...commandPath: string[]) {
+  async *func(
+    this: SentryContext,
+    _flags: Record<string, never>,
+    ...commandPath: string[]
+  ) {
     if (commandPath.length === 0) {
       // Yield the full command tree. The branded banner + help is rendered by
       // formatHelpHuman (human output only), so `--json` never triggers the

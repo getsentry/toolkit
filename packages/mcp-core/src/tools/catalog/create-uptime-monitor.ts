@@ -19,17 +19,25 @@ import {
   ParamUptimeTimeoutMs,
   toUptimeHeaderPairs,
   toUptimeMonitorSummary,
+  UPTIME_SEAT_REMEDY,
   uptimeMonitorSummarySchema,
 } from "./support/uptime-monitors";
+import { omitUndefined } from "../../internal/type-guards";
 
 export const createUptimeMonitorOutputSchema = z.object({
   monitor: uptimeMonitorSummarySchema,
+  notes: z.array(z.string()).optional(),
 });
+
+// Sentry still creates the monitor when it cannot assign an uptime seat, but
+// leaves it disabled and does not say why (create_uptime_detector in
+// getsentry/sentry). A disabled result for an active request means no seat.
+const NO_SEAT_NOTE = `Created disabled: the organization has no uptime monitor seat, so it runs no checks. Enabling it fails until ${UPTIME_SEAT_REMEDY}.`;
 
 export default defineTool({
   name: "create_uptime_monitor",
   title: "Create Uptime Monitor",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["project:write"],
   description: [
     "Create a Sentry uptime monitor that checks a URL over HTTP on an interval. Response assertions are not supported; set them in the Sentry UI.",
@@ -83,6 +91,7 @@ export default defineTool({
       .describe("Consecutive failed checks required to mark down.")
       .optional(),
   },
+  undo: { tool: "delete_uptime_monitor" },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,
@@ -102,30 +111,36 @@ export default defineTool({
       project: { slug: params.projectSlug },
     });
 
-    const monitor = await apiService.createUptimeMonitor({
-      organizationSlug,
-      projectSlug: params.projectSlug,
-      name: params.name,
-      url: params.url,
-      intervalSeconds: params.intervalSeconds,
-      timeoutMs: params.timeoutMs,
-      method: params.method,
-      headers: params.headers && toUptimeHeaderPairs(params.headers),
-      body: params.body,
-      status: params.status,
-      owner: params.owner,
-      environment: params.environment,
-      traceSampling: params.traceSampling,
-      responseCaptureEnabled: params.responseCaptureEnabled,
-      recoveryThreshold: params.recoveryThreshold,
-      downtimeThreshold: params.downtimeThreshold,
-    });
+    const monitor = await apiService.createUptimeMonitor(
+      omitUndefined({
+        organizationSlug,
+        projectSlug: params.projectSlug,
+        name: params.name,
+        url: params.url,
+        intervalSeconds: params.intervalSeconds,
+        timeoutMs: params.timeoutMs,
+        method: params.method,
+        headers: params.headers && toUptimeHeaderPairs(params.headers),
+        body: params.body,
+        status: params.status,
+        owner: params.owner,
+        environment: params.environment,
+        traceSampling: params.traceSampling,
+        responseCaptureEnabled: params.responseCaptureEnabled,
+        recoveryThreshold: params.recoveryThreshold,
+        downtimeThreshold: params.downtimeThreshold,
+      }),
+    );
+
+    const createdWithoutSeat =
+      params.status !== "disabled" && monitor.status === "disabled";
 
     return structuredResult({
       monitor: toUptimeMonitorSummary(
         monitor,
         apiService.getUptimeMonitorUrl(organizationSlug, monitor.id),
       ),
+      ...(createdWithoutSeat ? { notes: [NO_SEAT_NOTE] } : {}),
     });
   },
 });

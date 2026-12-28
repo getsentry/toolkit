@@ -1,0 +1,3 @@
+# GitHub requests a review from the CLI owner on changes to the words CLI
+# commands may use (see "Command Shape" in packages/cli/AGENTS.md).
+/packages/cli/src/lib/command-vocabulary.ts @BYK

@@ -16,7 +16,7 @@ import {
   hasColumn,
 } from "../../../src/lib/db/schema.js";
 import { Database } from "../../../src/lib/db/sqlite.js";
-import { useTestConfigDir } from "../../helpers.js";
+import { canBypassFilePermissions, useTestConfigDir } from "../../helpers.js";
 
 describe("getDatabase with telemetry off", () => {
   useTestConfigDir("resilient-test-");
@@ -25,7 +25,7 @@ describe("getDatabase with telemetry off", () => {
   // getDatabase() used to return the raw connection, so schema errors threw
   // instead of being repaired.
   beforeEach(() => {
-    expect(process.env.SENTRY_CLI_NO_TELEMETRY).toBe("1");
+    expect(process.env["SENTRY_CLI_NO_TELEMETRY"]).toBe("1");
   });
 
   test("repairs a missing table and retries the query", () => {
@@ -117,40 +117,45 @@ describe("createResilientDatabase: readonly database", () => {
 
     // values() is bun:sqlite-specific; skip on Node.js
     const stmt = wrappedDb.query("INSERT INTO test (id, name) VALUES (?, ?)");
-    if (typeof stmt.values === "function") {
-      const valuesResult = stmt.values(3, "Charlie");
+    if (typeof stmt["values"] === "function") {
+      const valuesResult = stmt["values"](3, "Charlie");
       expect(valuesResult).toEqual([]);
     }
 
     db.close();
   });
 
-  test("shows readonly warning when auto-repair fails", () => {
-    // Mock chmodSync to always throw, simulating a file owned by another user.
-    // This makes tryRepairReadonly fail and fall through to warnReadonlyDatabaseOnce.
-    const fs = require("node:fs");
-    const chmodSpy = vi.spyOn(fs, "chmodSync").mockImplementation(() => {
-      throw Object.assign(new Error("EPERM: operation not permitted"), {
-        code: "EPERM",
+  test.skipIf(canBypassFilePermissions())(
+    "shows readonly warning when auto-repair fails",
+    () => {
+      // Mock chmodSync to always throw, simulating a file owned by another user.
+      // This makes tryRepairReadonly fail and fall through to warnReadonlyDatabaseOnce.
+      const fs = require("node:fs");
+      const chmodSpy = vi.spyOn(fs, "chmodSync").mockImplementation(() => {
+        throw Object.assign(new Error("EPERM: operation not permitted"), {
+          code: "EPERM",
+        });
       });
-    });
 
-    const db = new Database(dbPath);
-    const wrappedDb = createResilientDatabase(db);
+      const db = new Database(dbPath);
+      const wrappedDb = createResilientDatabase(db);
 
-    const stderrSpy = vi.spyOn(process.stderr, "write");
+      const stderrSpy = vi.spyOn(process.stderr, "write");
 
-    wrappedDb.query("INSERT INTO test (id, name) VALUES (?, ?)").run(2, "Bob");
+      wrappedDb
+        .query("INSERT INTO test (id, name) VALUES (?, ?)")
+        .run(2, "Bob");
 
-    const output = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
-    // When repair fails, the warning message should appear instead
-    expect(output).toContain("read-only");
-    expect(output).toContain("sentry cli fix");
+      const output = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+      // When repair fails, the warning message should appear instead
+      expect(output).toContain("read-only");
+      expect(output).toContain("sentry cli fix");
 
-    stderrSpy.mockRestore();
-    chmodSpy.mockRestore();
-    db.close();
-  });
+      stderrSpy.mockRestore();
+      chmodSpy.mockRestore();
+      db.close();
+    },
+  );
 });
 
 describe("createResilientDatabase: silenced read-only handling", () => {

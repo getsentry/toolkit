@@ -1,0 +1,251 @@
+---
+title: Migrating from Spotlight
+description: Move from Sentry Spotlight (the spotlight command, @spotlightjs/spotlight, and the desktop app) to sentry local, including the command and flag map, SDK setup, the hosted viewer, agent access, and Docker.
+---
+
+Sentry Spotlight is deprecated in favor of [`sentry local`](/commands/local/),
+which ships in the Sentry CLI. It receives the same SDK traffic on the same
+default port, `8969`, so most Sentry SDK setups keep working;
+[SDK setup](#sdk-setup) lists the ones that need a change. What changes is
+the command you run and where you look at events: the terminal, or the hosted
+viewer at [local.sentry.dev](https://local.sentry.dev).
+
+[Install the CLI](/getting-started/), then replace `spotlight` with
+`sentry local`:
+
+```bash
+# Before
+npx @spotlightjs/spotlight run
+
+# After
+sentry local run
+```
+
+## Commands
+
+| Spotlight | `sentry local` |
+|-----------|----------------|
+| `spotlight`, `spotlight server` | `sentry local serve`. A bare `sentry local` runs your project's dev command when it finds one |
+| `spotlight tail` | `sentry local serve` (see below) |
+| `spotlight run [command]` | `sentry local run [-- command]` |
+| `spotlight mcp` | `sentry local run --session <name>`, then regular commands on `@local/<name>`; see [Agents](#agents-instead-of-spotlight-mcp) |
+| Desktop app and the UI at `http://localhost:8969` | [local.sentry.dev](#viewer-instead-of-the-desktop-app), opened with `--open` |
+| `ghcr.io/getsentry/spotlight` image | `getsentry/sentry-cli` image; see [Docker](#docker) |
+
+`sentry local serve` tails events. While a Spotlight sidecar still runs,
+`sentry local run` sends your app's events there too, so you can switch one
+terminal at a time.
+
+Pass the command for `sentry local run` after `--` when it has flags of its
+own, such as `sentry local run -- node --watch server.js`. Without `--`,
+`sentry local` reads those flags as its own.
+
+Spotlight's tail types are now the repeatable `--filter` (`-f`) flag:
+
+| `spotlight tail` | `sentry local` |
+|------------------|----------------|
+| `errors` | `-f error`, which includes messages such as `captureMessage` calls |
+| `traces` | `-f transaction` |
+| `logs` | `-f log` |
+| `attachments` | No filter |
+| `everything`, `all`, `*` | No `-f` |
+| — | `-f ai` for AI agent spans |
+
+For example, `spotlight tail errors logs` becomes `sentry local -f error -f log`.
+
+## Flags
+
+| Spotlight | `sentry local` |
+|-----------|----------------|
+| `-p, --port <port>` | `-p, --port <port>`. `0` picks a free port, as before |
+| `-o, --open` | `-o, --open`. It needs a loopback `--host` |
+| `-f, --format json` | `--json`. `-f` is `--filter` now |
+| `-f, --format human` | The default, so no flag |
+| `--format md`, `--format logfmt` | No equivalent. Use `--json` for machine-readable output, or the default human output |
+| `-d, --debug` | `--log-level debug` |
+| `-A, --allowed-origin <origin>` | Same flag, with stricter values; see [Browser origins](#browser-origins) |
+| — | `-H, --host` on `serve`, `--host` on `run` |
+
+By default, `sentry local` writes the tail to standard error. With `--json`,
+it writes JSON records to standard output, one per line (NDJSON) when piped,
+and keeps status messages on standard error. See [JSON output](/commands/local/#json-output)
+for the record format.
+
+## `sentry local run`
+
+`spotlight run` set `SENTRY_SPOTLIGHT`, `NEXT_PUBLIC_SENTRY_SPOTLIGHT`, and
+`SENTRY_TRACES_SAMPLE_RATE=1`. `sentry local run` sets the same three, but
+keeps a `SENTRY_TRACES_SAMPLE_RATE` you already set, and adds:
+
+| Variable | Value |
+|----------|-------|
+| `PUBLIC_SENTRY_SPOTLIGHT`, `VITE_SENTRY_SPOTLIGHT`, `NUXT_PUBLIC_SENTRY_SPOTLIGHT`, `REACT_APP_SENTRY_SPOTLIGHT`, `VUE_APP_SENTRY_SPOTLIGHT`, `GATSBY_SENTRY_SPOTLIGHT` | Same URL as `SENTRY_SPOTLIGHT` |
+| `SENTRY_RELEASE` | `sentry-cli-local`, unless already set |
+| `SENTRY_DSN` | For Node.js commands, a placeholder that sends nothing anywhere, unless already set. With `--session`, Ruby, Go, Rust, and Elixir apps get the session's DSN instead |
+
+`SENTRY_SPOTLIGHT` is a URL that only this run uses. Browser variables such as
+`VITE_SENTRY_SPOTLIGHT` have the URL of its session, such as
+`http://localhost:8969/stream/<id>`.
+
+It also differs from `spotlight run` in these ways:
+
+- **App output still reaches your terminal.** Like `spotlight run`,
+  `sentry local run` records each line your app writes to standard output and
+  standard error as a log, and stops once your SDK sends those lines as logs
+  itself. It also passes the lines to your terminal unchanged, where
+  `spotlight run` printed them as log events. Pass `--no-capture-output` to
+  give the app your terminal and record only what the SDK sends, such as
+  `sentry local run --no-capture-output -- npm run dev`; see
+  [App output as logs](/commands/local/#app-output-as-logs).
+- **Events outlive the run.** They stay in a [session](/commands/local/#sessions)
+  for three hours, in a background process that then stops by itself.
+- **Detection order.** With no command, Spotlight looked for a Compose file
+  before `package.json`. `sentry local run` checks Laravel and Rails, then
+  `package.json`, then Python, Ruby, Rust, and Go projects, and Compose last;
+  see [Get started](/commands/local/#get-started). Pass the command after
+  `--` to skip detection.
+
+## SDK setup
+
+Most setups need no change. `sentry local serve` and `sentry local run`
+accept envelopes on `POST /stream` and on the regular
+`/api/<project-id>/envelope/` ingest path, on port 8969 by default, so SDKs
+that send to Spotlight, through `SENTRY_SPOTLIGHT` or the `spotlight` option,
+reach it the same way.
+
+Change your setup when:
+
+- **The SDK hard-codes port 8969**, such as `spotlight: true` with no
+  `SENTRY_SPOTLIGHT`, and you run several apps in different sessions. Its
+  events go to the newest open one. Have the SDK read `SENTRY_SPOTLIGHT`.
+- **A `.env` file sets your `SENTRY_DSN`.** `local run` replaces it, so events
+  no longer go to Sentry too. Set `SENTRY_DSN` in the environment to keep it.
+- **Your page isn't served from `localhost`, and its SDK hard-codes port
+  8969.** See
+  [Browser origins](#browser-origins).
+
+[SDK setup](/commands/local/#sdk-setup) covers each runtime, including the
+ones that need a line of config.
+
+## Viewer instead of the desktop app
+
+Spotlight served its UI from the sidecar at `http://localhost:8969` and in the
+Electron desktop app. `sentry local` has no bundled UI. The viewer is hosted at
+[local.sentry.dev](https://local.sentry.dev) and reads events from your
+receiver over loopback:
+
+- `sentry local run` and `sentry local serve` print a **View events at** link,
+  and `--open` opens it.
+- Opening the receiver itself, such as `http://localhost:8969/`, redirects to
+  that link.
+- Chrome asks once before local.sentry.dev can reach localhost. Allow
+  **Local network access** when it asks.
+
+Quit the desktop app once you've switched. Its sidecar holds port 8969, so
+`sentry local` listens on another one. See
+[Browser UI](/commands/local/#browser-ui) for the rest.
+
+## Agents instead of `spotlight mcp`
+
+`sentry local` has no MCP server. Agents use the CLI and its JSON output
+instead. Capture a run into a session, then query it, even after the app
+exits:
+
+```bash
+sentry local run --session web -- npm run dev
+sentry issue list @local/web --json
+sentry log list @local/web --json
+sentry trace list @local/web --json
+sentry trace view @local/<trace-id> --json
+```
+
+`issue list` replaces `search_errors`, `log list` replaces `search_logs`, and
+`trace list` replaces `search_traces`. `sentry issue view @local/<issue-id>`
+shows an error with its stack trace. To watch events as they arrive, stream
+NDJSON instead:
+
+```bash
+sentry local run --json -f error -f transaction -f log -f ai -- npm run dev
+```
+
+See [Sessions](/commands/local/#sessions) for how
+long sessions keep their events.
+
+## Docker
+
+The `getsentry/sentry-cli` image replaces `ghcr.io/getsentry/spotlight`. Its
+entrypoint is `sentry` (see [Docker](/getting-started/#docker)). Inside a
+container, `localhost` is the container, so bind to all interfaces with
+`--host 0.0.0.0` and publish the port:
+
+```bash
+docker run --rm -p 127.0.0.1:8969:8969 getsentry/sentry-cli local serve --host 0.0.0.0
+```
+
+With `-p 8969:8969` instead, other machines on your network can read the
+captured events too.
+
+:::caution[Not yet tested in a container]
+`sentry local serve --host 0.0.0.0` is tested on a host, not yet inside the
+image. With a non-loopback `--host`, `sentry local` prints no **View events
+at** link and `--open` is not available.
+:::
+
+`sentry local run -- docker compose up` passes `SENTRY_SPOTLIGHT` into each
+service, as Spotlight's `run` did. See
+[Docker Compose](/commands/local/#use-docker-compose).
+
+## Android emulators
+
+An Android emulator reaches your machine at `10.0.2.2`. Send events to
+`http://10.0.2.2:8969/stream` while `sentry local serve` or `sentry local run`
+is active, and they go to the newest open session. The URL of a session, with
+an ID, takes only events sent to `localhost`.
+
+A physical device sends to your machine's network address. Spotlight's sidecar
+listened on every interface, but `sentry local` listens only on `localhost`
+by default, so start it with `sentry local serve --host 0.0.0.0`. Other
+machines on your network can then read the captured events too. To only take
+events from the device, use `sentry local run --host 0.0.0.0` with your
+server's command.
+
+## Browser origins
+
+Pages of any origin, such as `https://myapp.local`, can send events to the
+URLs that `sentry local run` gives your app, such as `VITE_SENTRY_SPOTLIGHT`.
+These contain the session's ID, so other websites can't guess them.
+
+A page that isn't on `localhost` gets a 403 when it sends to a fixed
+`http://localhost:8969`, as `spotlightBrowserIntegration()` does without a
+`sidecarUrl`. Pass that integration the URL from `local run` as its
+`sidecarUrl`, or list the origin with `-A, --allowed-origin`, as with
+Spotlight:
+
+```bash
+sentry local run -A https://myapp.local -- npm run dev
+```
+
+Listed origins can also read the session's events. Otherwise, only pages on
+`localhost` and local.sentry.dev can.
+
+Some things differ from Spotlight:
+
+- **No automatic local hostnames.** Spotlight also trusted any hostname that
+  resolved to your machine, such as `myapp.local` in `/etc/hosts`.
+  `sentry local` doesn't, so list it with `-A myapp.local`.
+- **Stricter values.** A full origin such as `https://myapp.local:3000`
+  matches only that scheme, host, and port, and a bare hostname matches it on
+  any scheme and port. Wildcards such as `*`, paths, and `host:port` without a
+  scheme are rejected instead of ignored.
+- **Not with shared sessions.** With `-A`, the events are gone when
+  `local serve` or `local run` stops, and `--session` is refused.
+
+## Other differences
+
+- **Truncated items.** When an item in an envelope is shorter than its
+  declared length, such as a cut-off screenshot attachment, `sentry local`
+  treats the envelope as malformed and the tail shows none of its items.
+  Spotlight still showed the envelope's error.
+- **Messages count as errors.** `-f error` includes events with no exception,
+  such as `captureMessage` calls and Python `logging` records. In JSON they are
+  `"type":"message"` records.

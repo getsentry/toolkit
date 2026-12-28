@@ -6,6 +6,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { AuthTokenOutputSchema } from "../../generated/output-schemas/auth.js";
 import { buildCommand } from "../../lib/command.js";
 import { getAuthToken } from "../../lib/db/auth.js";
 import { AuthError } from "../../lib/errors.js";
@@ -26,7 +27,7 @@ export const tokenCommand = buildCommand({
     ],
   },
   parameters: {},
-  output: { human: (token: string) => token },
+  output: { human: (token: string) => token, schema: AuthTokenOutputSchema },
   // sync body but async generator required by buildCommand
   async *func(this: SentryContext) {
     const token = getAuthToken();

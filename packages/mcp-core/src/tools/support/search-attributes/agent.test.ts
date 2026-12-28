@@ -3,6 +3,7 @@ import type { TraceItemAttribute } from "../../../api-client";
 import {
   buildShortlistPrompt,
   cleanKeyHints,
+  shortlistAttributesAgentOutputSchema,
   toAttributeMatches,
 } from "./agent";
 
@@ -30,10 +31,34 @@ function keys(attributes: TraceItemAttribute[]): string[] {
   return attributes.map(({ key }) => key);
 }
 
+describe("shortlistAttributesAgentOutputSchema", () => {
+  // A failed parse makes search_attributes list attributes instead of
+  // returning the shortlist or a no-match result.
+  it("accepts a null reason", () => {
+    expect(
+      shortlistAttributesAgentOutputSchema.parse({
+        best: null,
+        candidates: [],
+        reason: null,
+      }),
+    ).toEqual({ best: null, candidates: [], reason: null });
+  });
+
+  it("fills in best and reason when the model leaves them out", () => {
+    expect(
+      shortlistAttributesAgentOutputSchema.parse({ candidates: ["span.op"] }),
+    ).toEqual({ best: null, candidates: ["span.op"], reason: null });
+  });
+});
+
 describe("toAttributeMatches", () => {
   it("returns the fetched attributes in the agent's order", () => {
     const matches = toAttributeMatches(
-      { best: "http.request.method", candidates: ["span.op", "http.method"] },
+      {
+        best: "http.request.method",
+        candidates: ["span.op", "http.method"],
+        reason: "",
+      },
       ATTRIBUTES,
       10,
     );
@@ -55,6 +80,7 @@ describe("toAttributeMatches", () => {
           "http.method",
           "app.tier",
         ],
+        reason: "",
       },
       ATTRIBUTES,
       3,
@@ -66,7 +92,11 @@ describe("toAttributeMatches", () => {
 
   it("gives the whole limit to candidates when there's no usable best", () => {
     const madeUpBest = toAttributeMatches(
-      { best: "http.verb", candidates: ["span.op", "app.tier", "http.method"] },
+      {
+        best: "http.verb",
+        candidates: ["span.op", "app.tier", "http.method"],
+        reason: "",
+      },
       ATTRIBUTES,
       2,
     );
@@ -74,8 +104,12 @@ describe("toAttributeMatches", () => {
     expect(keys(madeUpBest.candidates)).toEqual(["span.op", "app.tier"]);
 
     expect(
-      toAttributeMatches({ best: null, candidates: [] }, ATTRIBUTES, 2),
-    ).toEqual({ best: undefined, candidates: [] });
+      toAttributeMatches(
+        { best: null, candidates: [], reason: "" },
+        ATTRIBUTES,
+        2,
+      ),
+    ).toEqual({ best: undefined, candidates: [], reason: "" });
   });
 });
 
@@ -102,6 +136,10 @@ describe("buildShortlistPrompt", () => {
           }),
           attribute("app.tier", { context: { examples: ["gold"] } }),
           attribute("app.region"),
+          attribute("tags[app.region,number]", {
+            name: "app.region",
+            type: "number",
+          }),
         ],
       }),
     ).toMatchInlineSnapshot(`
@@ -113,7 +151,8 @@ describe("buildShortlistPrompt", () => {
       - http.method (string): The HTTP method used. Examples: GET, POST. Aliases: method. Deprecated, replaced by http.request.method.
       - legacy.flag (boolean): Deprecated.
       - app.tier (string): Examples: gold.
-      - app.region (string)"
+      - app.region (string)
+      - tags[app.region,number] (number, name: app.region)"
     `);
   });
 });

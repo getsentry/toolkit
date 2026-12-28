@@ -42,11 +42,15 @@ import type {
   SentryIssueIdentity,
   SentryNamedResource,
 } from "@sentry/toolkit-core/resource-identity";
-import { vOrganizationTraceMetaResponse } from "@sentry/api/valibot";
+import {
+  vOrganizationTraceMetaResponse,
+  vRetrieveOrganizationTraceItemAttributeDetailsResponse,
+} from "@sentry/api/valibot";
 import {
   array,
   boolean,
   description,
+  fallback,
   type InferOutput,
   literal,
   looseObject,
@@ -54,6 +58,7 @@ import {
   nullish,
   number,
   object,
+  omit,
   optional,
   pipe,
   record,
@@ -484,7 +489,7 @@ export type TraceSpan = {
   project_slug?: string;
   event_id?: string;
   /** Nested child spans */
-  children?: TraceSpan[];
+  children?: TraceSpan[] | undefined;
   /** Span name (often same as op) */
   name?: string;
   /** Always "span" for EAP spans */
@@ -503,10 +508,25 @@ export type TraceSpan = {
   measurements?: Record<string, number>;
   /** Extra attributes requested via `additional_attributes` query param */
   additional_attributes?: Record<string, unknown>;
-  /** Error issues attached to this span */
-  errors?: unknown[];
+  /** Errors attached to this span */
+  errors?: TraceIssue[];
   /** Performance issue occurrences on this span */
   occurrences?: unknown[];
+};
+
+/**
+ * An error or issue occurrence in a trace. The trace endpoint lists it under
+ * its span, or among the root spans when its span is not in the trace.
+ */
+export type TraceIssue = {
+  event_type?: string;
+  event_id?: string;
+  /** Error message or issue title */
+  description?: string | null;
+  level?: string;
+  project_slug?: string;
+  /** Short ID of the issue, such as `PROJECT-1A` */
+  short_id?: string | null;
 };
 
 // Stack Frame & Exception Entry
@@ -575,6 +595,33 @@ export type ExceptionEntry = {
     hasSystemFrames?: boolean;
     [key: string]: unknown;
   };
+};
+
+/** One thread in the threads entry */
+export type Thread = {
+  id?: string | number | null;
+  name?: string | null;
+  current?: boolean | null;
+  crashed?: boolean | null;
+  state?: string | null;
+  stacktrace?: Stacktrace | null;
+  rawStacktrace?: Stacktrace | null;
+  [key: string]: unknown;
+};
+
+/** Threads entry in event.entries */
+export type ThreadsEntry = {
+  type: "threads";
+  data: {
+    values?: Thread[];
+    [key: string]: unknown;
+  };
+};
+
+/** Event-level stack trace entry, as on a captured message */
+export type StacktraceEntry = {
+  type: "stacktrace";
+  data: Stacktrace;
 };
 
 // Breadcrumbs Entry
@@ -681,43 +728,71 @@ export type LogsResponse = InferOutput<typeof LogsResponseSchema>;
 export const DetailedSentryLogSchema = pipe(
   looseObject({
     /** Unique identifier for deduplication */
-    "sentry.item_id": string(),
+    "sentry.item_id": pipe(string(), description("Unique log entry ID")),
     /** ISO timestamp of the log entry */
-    timestamp: string(),
+    timestamp: pipe(string(), description("Log timestamp (ISO 8601)")),
     /** Nanosecond-precision timestamp for accurate ordering.
      * Coerced from string because the API may return large integers as strings
      * to avoid precision loss beyond Number.MAX_SAFE_INTEGER. */
-    timestamp_precise: pipe(unknown(), transform(Number), number()),
+    timestamp_precise: pipe(
+      unknown(),
+      transform(Number),
+      number(),
+      description("Nanosecond-precision timestamp"),
+    ),
     /** Log message content */
-    message: optional(nullable(string())),
+    message: optional(nullable(pipe(string(), description("Log message")))),
     /** Log severity level (error, warning, info, debug, etc.) */
-    severity: optional(nullable(string())),
+    severity: optional(
+      nullable(
+        pipe(
+          string(),
+          description("Severity level (error, warning, info, debug)"),
+        ),
+      ),
+    ),
     /** Trace ID for correlation with traces */
-    trace: optional(nullable(string())),
+    trace: optional(nullable(pipe(string(), description("Trace ID")))),
     /** Project slug */
-    project: optional(nullable(string())),
+    project: optional(nullable(pipe(string(), description("Project slug")))),
     /** Environment name */
-    environment: optional(nullable(string())),
+    environment: optional(nullable(pipe(string(), description("Environment")))),
     /** Release version */
-    release: optional(nullable(string())),
+    release: optional(nullable(pipe(string(), description("Release version")))),
     /** SDK name */
-    "sdk.name": optional(nullable(string())),
+    "sdk.name": optional(nullable(pipe(string(), description("SDK name")))),
     /** SDK version */
-    "sdk.version": optional(nullable(string())),
+    "sdk.version": optional(
+      nullable(pipe(string(), description("SDK version"))),
+    ),
     /** Span ID for correlation with spans */
-    span_id: optional(nullable(string())),
+    span_id: optional(nullable(pipe(string(), description("Span ID")))),
     /** Function name where log was emitted */
-    "code.function": optional(nullable(string())),
+    "code.function": optional(
+      nullable(pipe(string(), description("Function that emitted the log"))),
+    ),
     /** File path where log was emitted */
-    "code.file.path": optional(nullable(string())),
+    "code.file.path": optional(
+      nullable(pipe(string(), description("File that emitted the log"))),
+    ),
     /** Line number where log was emitted */
-    "code.line.number": optional(nullable(string())),
+    "code.line.number": optional(
+      nullable(pipe(string(), description("Line that emitted the log"))),
+    ),
     /** OpenTelemetry span kind */
-    "sentry.otel.kind": optional(nullable(string())),
+    "sentry.otel.kind": optional(
+      nullable(pipe(string(), description("OpenTelemetry span kind"))),
+    ),
     /** OpenTelemetry status code */
-    "sentry.otel.status_code": optional(nullable(string())),
+    "sentry.otel.status_code": optional(
+      nullable(pipe(string(), description("OpenTelemetry status code"))),
+    ),
     /** OpenTelemetry instrumentation scope name */
-    "sentry.otel.instrumentation_scope.name": optional(nullable(string())),
+    "sentry.otel.instrumentation_scope.name": optional(
+      nullable(
+        pipe(string(), description("OpenTelemetry instrumentation scope")),
+      ),
+    ),
   }),
   description("Detailed Sentry log"),
 );
@@ -775,6 +850,26 @@ export const TraceItemDetailSchema = looseObject({
   attributes: array(TraceItemAttributeSchema),
 }); // preserves meta, links, and any future fields returned by the endpoint
 export type TraceItemDetail = InferOutput<typeof TraceItemDetailSchema>;
+
+// Trace item attribute details
+
+/**
+ * The generated `trace-items/attributes/details/` response, without
+ * `isEditable`: older self-hosted servers don't send it and the CLI doesn't
+ * read it. A `context` it doesn't know is dropped, not the whole response.
+ */
+export const TraceItemAttributeDetailsSchema = object({
+  ...omit(vRetrieveOrganizationTraceItemAttributeDetailsResponse, [
+    "isEditable",
+  ]).entries,
+  context: fallback(
+    vRetrieveOrganizationTraceItemAttributeDetailsResponse.entries.context,
+    undefined,
+  ),
+});
+export type TraceItemAttributeDetails = InferOutput<
+  typeof TraceItemAttributeDetailsSchema
+>;
 
 // Trace-log types (from /organizations/{org}/trace-logs/ endpoint)
 

@@ -26,19 +26,25 @@ export type WorkerProps = {
   scope: string;
   /**
    * @deprecated grantedScopes is deprecated and will be removed on Jan 1, 2026.
-   * Use grantedSkills instead. Skills are the primary authorization method.
+   * Use grantedAccess instead. Access is the primary authorization method.
    * This field exists only for backward compatibility during the transition period.
    */
   grantedScopes?: string[];
   /**
    * Scopes Sentry actually granted on the upstream access token, as returned
    * in the `scope` field of Sentry's OAuth token response. Unlike
-   * `grantedScopes` (derived from selected skills), this reflects what the
+   * `grantedScopes` (derived from selected access), this reflects what the
    * stored Sentry token can really do. Absent on grants created before this
    * field existed.
    */
   upstreamScopes?: string[];
-  /** Primary authorization method - array of skill strings */
+  /** Primary authorization method - array of access strings */
+  grantedAccess?: string[];
+  /**
+   * @deprecated The name `grantedAccess` had before "skills" became "access".
+   * Grants issued before the rename still carry it. Read both through
+   * `grantedAccessOf()`.
+   */
   grantedSkills?: string[];
 
   /**
@@ -76,7 +82,8 @@ export interface Env {
   EMBEDDED_AGENT_PROVIDER?: string;
   MCP_URL?: string;
   OAUTH_PROVIDER: OAuthHelpers;
-  AI: Ai;
+  // Absent when the Worker runs without the Workers AI binding.
+  AI?: Ai;
   CF_VERSION_METADATA?: WorkerVersionMetadata;
   CHAT_RATE_LIMITER?: RateLimit;
   SEARCH_RATE_LIMITER?: RateLimit;
@@ -85,4 +92,11 @@ export interface Env {
   // Backward-compatible fallback while deployments roll out dedicated MCP limiters.
   MCP_RATE_LIMITER?: RateLimit;
   AUTORAG_INDEX_NAME?: string;
+}
+
+/** The access a grant stores, under its current name or its pre-rename one. */
+export function grantedAccessOf(
+  props: Pick<WorkerProps, "grantedAccess" | "grantedSkills">,
+): string[] | undefined {
+  return props.grantedAccess ?? props.grantedSkills;
 }

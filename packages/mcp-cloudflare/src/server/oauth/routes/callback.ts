@@ -1,6 +1,6 @@
 import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import * as Sentry from "@sentry/cloudflare";
-import { getScopesForSkills, parseSkills } from "@sentry/mcp-core/skills";
+import { getScopesForAccess, parseAccess } from "@sentry/mcp-core/access";
 import { logIssue, logWarn } from "@sentry/mcp-core/telem/logging";
 import { Hono } from "hono";
 import { clientIdAlreadyApproved } from "../../lib/approval-dialog";
@@ -15,20 +15,26 @@ import { setSentryUserFromRequest } from "../../utils/sentry-user";
 import { SENTRY_TOKEN_URL } from "../constants";
 import {
   appendAuthorizationResponseIss,
+  createAuthorizationErrorRedirect,
   createOAuthFailureResponse,
   exchangeCodeForAccessToken,
   getAuthorizationServerIssuer,
+  getClientAuthorizationError,
   getOAuthCallbackFailureDetails,
   validateResourceParameter,
 } from "../helpers";
+import { toProviderResource } from "../resource";
 import { parseResourceMcpConstraints } from "../resource-scope";
+import { grantIdFromRedirect, recordSessionStart } from "../session-history";
 import { type OAuthState, verifyAndParseState } from "../state";
 
 /**
- * Extended AuthRequest that includes skills and resource parameter
+ * Extended AuthRequest that includes access and resource parameter
  */
-interface AuthRequestWithSkills extends AuthRequest {
-  skills?: unknown; // Skill-based authorization system
+interface AuthRequestWithAccess extends AuthRequest {
+  access?: unknown; // Access-based authorization system
+  /** @deprecated `access` before the rename, in flows started before deploy. */
+  skills?: unknown;
   resource?: string;
 }
 
@@ -55,7 +61,7 @@ function parseUpstreamScopes(scope: string | undefined): string[] | undefined {
 }
 
 function getUpstreamUserLabel(payload: {
-  user: { name: string | null; email?: string | null; id: string };
+  user: { name: string | null; email?: string | null | undefined; id: string };
 }): string {
   return payload.user.name ?? payload.user.email ?? payload.user.id;
 }
@@ -84,7 +90,7 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
   }
 
   // Reconstruct oauth request info exactly as provided by downstream client
-  const oauthReqInfo = parsedState.req as unknown as AuthRequestWithSkills;
+  const oauthReqInfo = parsedState.req as unknown as AuthRequestWithAccess;
 
   if (!oauthReqInfo.clientId) {
     logWarn("Missing clientId in OAuth state", {
@@ -102,6 +108,7 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
   }
 
   try {
+    // oxlint-disable-next-line no-new -- the worker types lack URL.canParse, so parse to validate
     new URL(oauthReqInfo.redirectUri);
   } catch (err) {
     logWarn(`Invalid redirectUri in OAuth state: ${oauthReqInfo.redirectUri}`, {
@@ -126,58 +133,6 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
     });
 
     return c.text("Authorization failed: Invalid resource parameter", 400);
-  }
-
-  const oauthError = c.req.query("error") ?? undefined;
-  if (oauthError) {
-    const failure = getOAuthCallbackFailureDetails({ oauthError });
-    const logMessage = "[oauth] Upstream authorization callback error";
-    const logOptions = {
-      contexts: {
-        oauth: {
-          clientId: oauthReqInfo.clientId,
-          oauthError,
-          errorDescription: c.req.query("error_description"),
-        },
-      },
-      extra: {
-        queryKeys: [...new URL(c.req.url).searchParams.keys()],
-      },
-      loggerScope: ["cloudflare", "oauth", "callback"],
-    } as const;
-    let eventId: string | undefined;
-    if (failure.shouldLogIssue) {
-      eventId = logIssue(logMessage, logOptions);
-    } else {
-      logWarn(logMessage, logOptions);
-    }
-
-    return createOAuthFailureResponse({
-      message: failure.message,
-      status: failure.status,
-      oauthError,
-      eventId,
-    });
-  }
-
-  if (!c.req.query("code")) {
-    logWarn("[oauth] Callback reached without code or upstream error", {
-      contexts: {
-        oauth: {
-          clientId: oauthReqInfo.clientId,
-        },
-      },
-      extra: {
-        queryKeys: [...new URL(c.req.url).searchParams.keys()],
-      },
-      loggerScope: ["cloudflare", "oauth", "callback"],
-    });
-
-    return createOAuthFailureResponse({
-      message:
-        "The authorization callback did not include an authorization code.",
-      status: 400,
-    });
   }
 
   // because we share a clientId with the upstream provider, we need to ensure that the
@@ -237,6 +192,62 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
     });
   }
 
+  const oauthError = c.req.query("error") ?? undefined;
+  if (oauthError) {
+    const failure = getOAuthCallbackFailureDetails({ oauthError });
+    const logMessage = "[oauth] Upstream authorization callback error";
+    const logOptions = {
+      contexts: {
+        oauth: {
+          clientId: oauthReqInfo.clientId,
+          oauthError,
+          errorDescription: c.req.query("error_description"),
+        },
+      },
+      extra: {
+        queryKeys: [...new URL(c.req.url).searchParams.keys()],
+      },
+      loggerScope: ["cloudflare", "oauth", "callback"],
+    } as const;
+    if (failure.shouldLogIssue) {
+      logIssue(logMessage, logOptions);
+    } else {
+      logWarn(logMessage, logOptions);
+    }
+
+    // State, client approval, and the redirect URI are all validated above,
+    // so relay the error to the client per RFC 6749 §4.1.2.1 with its
+    // original state instead of rendering a page the client never sees.
+    const clientError = getClientAuthorizationError(oauthError);
+    return createAuthorizationErrorRedirect(
+      oauthReqInfo.redirectUri,
+      clientError.code,
+      clientError.description,
+      oauthReqInfo.state,
+      getAuthorizationServerIssuer(c.req.url),
+    );
+  }
+
+  if (!c.req.query("code")) {
+    logWarn("[oauth] Callback reached without code or upstream error", {
+      contexts: {
+        oauth: {
+          clientId: oauthReqInfo.clientId,
+        },
+      },
+      extra: {
+        queryKeys: [...new URL(c.req.url).searchParams.keys()],
+      },
+      loggerScope: ["cloudflare", "oauth", "callback"],
+    });
+
+    return createOAuthFailureResponse({
+      message:
+        "The authorization callback did not include an authorization code.",
+      status: 400,
+    });
+  }
+
   // Exchange the code for an access token
   // Note: redirect_uri must match the one used in the authorization request
   // This is the Sentry callback URL, not the downstream MCP client's redirect URI
@@ -253,29 +264,29 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
   });
   if (errResponse) return errResponse;
 
-  // Parse and validate granted skills first
-  const { valid: validSkills, invalid: invalidSkills } = parseSkills(
-    oauthReqInfo.skills,
-  );
+  // Parse and validate granted access first
+  const requestedAccess = oauthReqInfo.access ?? oauthReqInfo.skills;
+  const { valid: validAccess, invalid: invalidAccess } =
+    parseAccess(requestedAccess);
 
-  // Log warning for any invalid skill names
-  if (invalidSkills.length > 0) {
-    logWarn("OAuth callback received invalid skill names", {
+  // Log warning for any invalid access names
+  if (invalidAccess.length > 0) {
+    logWarn("OAuth callback received invalid access names", {
       loggerScope: ["cloudflare", "oauth", "callback"],
       extra: {
         clientId: oauthReqInfo.clientId,
-        invalidSkills,
+        invalidAccess,
       },
     });
   }
 
-  // Validate that at least one valid skill is granted
-  if (validSkills.size === 0) {
-    logWarn("OAuth authorization rejected: No valid skills selected", {
+  // Validate that at least one valid access is granted
+  if (validAccess.size === 0) {
+    logWarn("OAuth authorization rejected: No valid access selected", {
       loggerScope: ["cloudflare", "oauth", "callback"],
       extra: {
         clientId: oauthReqInfo.clientId,
-        receivedSkills: oauthReqInfo.skills,
+        receivedAccess: requestedAccess,
       },
     });
     return c.text(
@@ -284,11 +295,11 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
     );
   }
 
-  // Calculate Sentry API scopes from validated skills
-  const grantedScopes = await getScopesForSkills(validSkills);
+  // Calculate Sentry API scopes from validated access
+  const grantedScopes = await getScopesForAccess(validAccess);
 
-  // Convert valid skills Set to array for OAuth props
-  const grantedSkills = [...validSkills];
+  // Convert valid access Set to array for OAuth props
+  const grantedAccess = [...validAccess];
 
   const resource = oauthReqInfo.resource;
   const resourceScope = parseResourceMcpConstraints(
@@ -303,7 +314,14 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
   const userLabel = getUpstreamUserLabel(payload);
 
   const { redirectTo } = await c.env.OAUTH_PROVIDER.completeAuthorization({
-    request: oauthReqInfo,
+    // The grant is bound to the provider's one resource; the org/project
+    // scope of `resource` is kept in the props below.
+    request: {
+      ...oauthReqInfo,
+      ...(typeof resource === "string"
+        ? { resource: toProviderResource(resource, new URL(c.req.url)) }
+        : {}),
+    },
     userId: payload.user.id,
     metadata: {
       label: userLabel,
@@ -332,13 +350,13 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
       clientId: oauthReqInfo.clientId,
       clientName: registeredClientName,
       scope: oauthReqInfo.scope.join(" "),
-      // Scopes derived from skills - for backward compatibility with old MCP clients
-      // that don't support grantedSkills and only understand grantedScopes
+      // Scopes derived from access - for backward compatibility with old MCP clients
+      // that don't support grantedAccess and only understand grantedScopes
       grantedScopes: [...grantedScopes],
       // Scopes Sentry actually granted on the upstream token (from the token
-      // response), which can differ from the skill-derived grantedScopes
+      // response), which can differ from the access-derived grantedScopes
       upstreamScopes: parseUpstreamScopes(payload.scope),
-      grantedSkills, // Primary authorization method
+      grantedAccess, // Primary authorization method
 
       constraintOrganizationSlug,
       constraintProjectSlug,
@@ -365,10 +383,24 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
       ...registrationMethodTelemetry,
     },
   });
-  for (const skill of grantedSkills) {
-    Sentry.metrics.count("app.consent.skill_granted", 1, {
+  const grantId = grantIdFromRedirect(redirectTo);
+  if (grantId) {
+    // Never throws, so a telemetry failure can't block the login.
+    await recordSessionStart({
+      kv: c.env.OAUTH_KV,
+      userId: payload.user.id,
+      grantId,
+      clientFamily,
       attributes: {
-        "app.consent.skill": skill,
+        "app.client.family": clientFamily,
+        ...registrationMethodTelemetry,
+      },
+    });
+  }
+  for (const access of grantedAccess) {
+    Sentry.metrics.count("app.consent.access_granted", 1, {
+      attributes: {
+        "app.consent.access": access,
         "app.client.family": clientFamily,
       },
     });

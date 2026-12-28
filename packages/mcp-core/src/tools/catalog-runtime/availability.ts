@@ -10,7 +10,8 @@ import {
   applyDefaultOrganization,
   isOrganizationSlugRequired,
 } from "../../internal/tool-helpers/default-organization";
-import { type Skill, isEnabledBySkills } from "../../skills";
+import { isPlainObject } from "../../internal/type-guards";
+import { type Access, isEnabledByAccess } from "../../access";
 import type { ProjectCapabilities, ServerContext } from "../../types";
 import {
   isCatalogInfrastructureToolName,
@@ -20,15 +21,16 @@ import {
 import {
   type ToolConfig,
   type DescriptionContext,
+  isToolInDistribution,
   isToolVisibleInMode,
   resolveDescription,
 } from "../types";
 
-export type ToolRegistry = Record<string, ToolConfig<any>>;
+export type ToolRegistry = Record<string, ToolConfig>;
 
 export interface ToolWithContext {
   key: string;
-  tool: ToolConfig<any>;
+  tool: ToolConfig;
   isCatalogTool: boolean;
   isTopLevel: boolean;
 }
@@ -46,7 +48,7 @@ function getToolPlacement({
   useDefaultSurfacePolicy,
 }: {
   key: string;
-  tool: ToolConfig<any>;
+  tool: ToolConfig;
   experimentalMode: boolean;
   useDefaultSurfacePolicy: boolean;
 }): {
@@ -69,7 +71,7 @@ function hasRequiredCapabilities({
   tool,
   context,
 }: {
-  tool: ToolConfig<any>;
+  tool: ToolConfig;
   context: ServerContext;
 }): boolean {
   if (
@@ -86,25 +88,27 @@ function hasRequiredCapabilities({
   );
 }
 
-function isAllowedBySkills({
+function isAllowedByAccess({
   tool,
   context,
 }: {
-  tool: ToolConfig<any>;
+  tool: ToolConfig;
   context: ServerContext;
 }): boolean {
-  const grantedSkills: Set<Skill> | undefined = context.grantedSkills
-    ? new Set<Skill>(context.grantedSkills)
+  const grantedAccess: Set<Access> | undefined = context.grantedAccess
+    ? new Set<Access>(context.grantedAccess)
     : undefined;
 
-  if (!grantedSkills) {
+  if (!grantedAccess) {
     return false;
   }
 
   return (
-    tool.skills.length > 0 && isEnabledBySkills(grantedSkills, tool.skills)
+    tool.access.length > 0 && isEnabledByAccess(grantedAccess, tool.access)
   );
 }
+
+const INBOX_TOOL_NAMES = new Set(["find_inbox_items"]);
 
 function isHiddenByConstraints({
   key,
@@ -116,7 +120,10 @@ function isHiddenByConstraints({
   return (
     (key === "find_organizations" && !!context.constraints.organizationSlug) ||
     (key === "find_projects" && !!context.constraints.projectSlug) ||
-    (key === "create_project" && !!context.constraints.projectSlug)
+    (key === "create_project" && !!context.constraints.projectSlug) ||
+    // The inbox spans every project and Sentry cannot filter it by one, so a
+    // project-scoped session cannot keep to its project.
+    (INBOX_TOOL_NAMES.has(key) && !!context.constraints.projectSlug)
   );
 }
 
@@ -132,7 +139,7 @@ function isMissingFeedbackDsn(key: string): boolean {
  * {@link applyDefaultOrganization} fills it, or explains which one to pass.
  */
 export function getFilteredInputSchema(
-  tool: ToolConfig<any>,
+  tool: ToolConfig,
   context: ServerContext,
 ): Record<string, z.ZodType> {
   const constraintKeysToFilter = new Set(
@@ -146,16 +153,32 @@ export function getFilteredInputSchema(
   ) as Record<string, z.ZodType>;
   if (
     "organizationSlug" in schema &&
-    isOrganizationSlugRequired(schema.organizationSlug)
+    isOrganizationSlugRequired(schema["organizationSlug"])
   ) {
-    schema.organizationSlug = schema.organizationSlug.optional();
+    schema["organizationSlug"] = schema["organizationSlug"].optional();
   }
   return schema;
 }
 
+export function getToolInputSchema(tool: ToolConfig, context: ServerContext) {
+  const schema = z.object(getFilteredInputSchema(tool, context));
+  const { validateRawInput } = tool;
+  if (!validateRawInput) return schema;
+
+  return z.preprocess((input, ctx) => {
+    if (isPlainObject(input)) {
+      const message = validateRawInput(input);
+      if (message !== undefined) {
+        ctx.addIssue({ code: "custom", message });
+      }
+    }
+    return input;
+  }, schema);
+}
+
 export function injectConstraintParams(
   params: Record<string, unknown>,
-  tool: ToolConfig<any>,
+  tool: ToolConfig,
   context: ServerContext,
 ): Record<string, unknown> {
   return {
@@ -190,7 +213,11 @@ export function getAvailableTools({
       continue;
     }
 
-    if (!isAllowedBySkills({ tool, context })) {
+    if (!isToolInDistribution(tool, context.distribution)) {
+      continue;
+    }
+
+    if (!isAllowedByAccess({ tool, context })) {
       continue;
     }
 
@@ -263,7 +290,7 @@ export async function executeToolHandler({
   params,
   context,
 }: {
-  tool: ToolConfig<any>;
+  tool: ToolConfig;
   params: Record<string, unknown>;
   context: ServerContext;
 }) {
@@ -286,13 +313,11 @@ export function prepareToolParams({
   params,
   context,
 }: {
-  tool: ToolConfig<any>;
+  tool: ToolConfig;
   params: Record<string, unknown>;
   context: ServerContext;
 }): Record<string, unknown> {
-  const filteredInputSchema = getFilteredInputSchema(tool, context);
-  const schema = z.object(filteredInputSchema);
-  const parsed = schema.safeParse(params);
+  const parsed = getToolInputSchema(tool, context).safeParse(params);
 
   if (!parsed.success) {
     throw new UserInputError(
@@ -313,7 +338,7 @@ export async function prepareToolCallParams({
   params,
   context,
 }: {
-  tool: ToolConfig<any>;
+  tool: ToolConfig;
   params: Record<string, unknown>;
   context: ServerContext;
 }): Promise<Record<string, unknown>> {
@@ -326,7 +351,7 @@ export async function prepareToolCallParams({
 }
 
 export function resolveToolDescription(
-  tool: ToolConfig<any>,
+  tool: ToolConfig,
   context: DescriptionContext,
 ): string {
   return resolveDescription(tool.description, context);

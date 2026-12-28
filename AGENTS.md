@@ -6,15 +6,27 @@ Toolkit contains the Sentry CLI, the Sentry MCP server, and shared code. Product
 
 - **Type Safety**: Prefer strict types over `any` - they catch bugs and improve tooling. Use `unknown` for truly unknown types.
 - **Security**: Never log secrets. Validate external input. See docs/operations/security.md.
-- **Simplicity**: Follow existing patterns. Check neighboring files before inventing new approaches.
+- **Simplicity**: Follow existing patterns. Check neighboring files before inventing new approaches, then search the whole package for an existing helper before writing one (see [Reuse Existing Helpers](packages/cli/AGENTS.md#reuse-existing-helpers) for the CLI). Neighbors can mislead: code ported from another repo, such as the wizards, often carries its own copy of a helper the package already has.
 
 ## Constraints
 
 - **MCP tool count**: `EXPOSE_ALL_TOOLS` lists every tool and relies on harness tool search. The gateway surface it falls back to (`TOP_LEVEL_TOOL_NAMES`) targets ≤20, hard limit 25.
-- **Quality gate**: `pnpm run tsc && pnpm run lint && pnpm run test` must pass before committing.
+- **Quality gate**: `pnpm run typecheck && pnpm run lint && pnpm run test` must pass before committing.
 - **Dependency direction**: `sentry` (cli) → `@sentry/mcp-core` → `@sentry/toolkit-core`, and `@sentry/mcp-cloudflare` → `@sentry/mcp-core`; never the reverse. mcp-core and toolkit-core never import the CLI. Inject CLI-only capabilities (SQLite cache, local-file DSN detection, file uploads) through interfaces defined in mcp-core or toolkit-core. `pnpm run lint` enforces this; see docs/architecture/overview.md#package-dependency-direction.
-- **Lint rules**: Write new lint rules for Oxlint: a built-in rule in `.oxlintrc.json`, or a custom rule in `packages/cli/lint-rules/cli-oxlint-plugin.js`. Do not add ast-grep rules. See docs/contributing/coding-guidelines.md#formatting-and-linting.
+- **Lint rules**: Write new lint rules for Oxlint: a built-in rule in `.oxlintrc.json`, or a custom rule in `lint-rules/toolkit-oxlint-plugin.js` (`toolkit/`) when it spans packages or covers mcp-core, and in `packages/cli/lint-rules/cli-oxlint-plugin.js` (`sentry-cli/`) when only the CLI follows it. A suppression of a `toolkit/` rule says why after `--`. Do not add ast-grep rules. See docs/contributing/coding-guidelines.md#formatting-and-linting.
+- **Sentry scopes**: A scope for an unreleased feature needs no toolkit change: `sentry auth login --scope` requests unknown scopes with a warning. Add it to the default remote MCP or CLI login scopes only when the feature launches, and never add a second scope set or per-connection scopes (experimental mode, URL, access). See docs/operations/security.md#adding-a-sentry-scope.
 - **Package CI**: Put checks for one workspace package in its `package.json` scripts and `sentryCi`, which `test.yml` runs per project. Do not add a workflow for them. See docs/operations/github-actions.md#package-ci-checks.
+
+## Enforced Rules
+
+| Rule                                                                                                                                            | Enforced by                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Move Cloudflare traffic only with `deployVersions()`, never `wrangler versions deploy`; Cloudflare 404s (100146) on a fresh version for seconds | `scripts/deploy-workflow.test.mjs` (`pnpm run test:ci-projects`) |
+| Remote MCP asks Sentry for exactly `SCOPES` on every connection, whatever its experimental mode, URL, or access                                 | `packages/mcp-cloudflare/src/server/oauth/authorize.test.ts`     |
+| Every MCP tool that writes declares `undo`, and its reversing tool or action exists                                                             | `packages/mcp-core/src/tools/tool-contract.test.ts`              |
+| A non-experimental MCP tool needs only scopes in `SCOPES`, so a tool leaves experimental mode with its scopes                                   | `packages/mcp-core/src/tools/tool-contract.test.ts`              |
+| A skill in `skills/` has no `sentry-` prefix, because MCP clients add the server name                                                           | `packages/mcp-core/src/server.agent-skills.test.ts`              |
+| The CLI installs every shared skill as `sentry-<name>`, because agents share one skills folder                                                  | `packages/cli/test/lib/agent-skills.test.ts`                     |
 
 ## Repository Structure
 
@@ -28,6 +40,7 @@ toolkit/
 ├── packages/
 │   ├── cli/                 # Sentry CLI (see packages/cli/AGENTS.md)
 │   ├── codemod-cli3to4/     # @getsentry/cli3to4 codemod: CLI v3 → v4 (Codemod Registry)
+│   ├── http/                # HTTP response cache, body codec, and retries (@sentry/http on npm)
 │   ├── logger/              # Structured logger (@sentry/logger on npm)
 │   ├── toolkit-core/        # Shared CLI/MCP primitives
 │   ├── mcp-core/            # Core MCP implementation (private)
@@ -35,7 +48,9 @@ toolkit/
 │   ├── mcp-cloudflare/      # Web app + OAuth
 │   ├── mcp-server-evals/    # AI evaluation tests
 │   ├── mcp-server-mocks/    # MSW mocks
-│   └── mcp-test-client/     # CLI test client
+│   ├── mcp-test-client/     # CLI test client
+│   ├── spotlight/           # Deprecated @spotlightjs/spotlight, forwards to `sentry local`
+│   └── wizard/              # Deprecated @sentry/wizard, forwards to `sentry wizard`
 └── docs/                    # Toolkit contributor docs for CLI and MCP
 ```
 
@@ -51,6 +66,7 @@ toolkit/
 **Read before MCP tool changes:**
 
 - docs/contributing/adding-tools.md — Tool implementation guide
+- docs/contributing/adding-agent-skills.md — Agent skills served through the MCP Skills extension
 - docs/contributing/tool-responses.md — Conventions every tool result follows (goals and rules: design/mcp-tool-responses.md)
 - docs/testing/overview.md — Testing requirements and snapshot policy
 - docs/contributing/common-patterns.md — Error handling, Zod schemas, shared formatting patterns
@@ -97,13 +113,6 @@ toolkit/
 - docs/integrations/claude-code-plugin.md — Plugin structure and agent prompts
 - docs/integrations/ide-instructions-refactor.md — IDE instruction refactor notes
 
-**MCP specs:**
-
-- docs/specs/README.md — Specs index
-- docs/specs/embedded-agent-openai-routing.md — Embedded agent OpenAI routing spec
-- docs/specs/search-events.md — Search Events spec
-- docs/specs/subpath-constraints.md — Subpath constraints spec
-
 **MCP releases:**
 
 - docs/releases/stdio.md — `@sentry/mcp-server` release and the MCP registry
@@ -122,13 +131,14 @@ pnpm -w run cli --transport stdio "q"      # Test MCP tools
 pnpm -w run cli --transport stdio --access-token=TOKEN "q"
 
 # Quality (run before committing)
-pnpm run tsc && pnpm run lint && pnpm run test
+pnpm run typecheck && pnpm run lint && pnpm run test
 
 # Token overhead
 pnpm run measure-tokens                   # Check tool definition size
 
-# Definitions (run after changing tools, skills, or agent prompts)
+# Definitions (run after changing tools, access, or agent prompts)
 pnpm run --filter @sentry/mcp-core generate-definitions
+pnpm run --filter @sentry/mcp-core generate-agent-skills   # after changing skills/
 ```
 
 ## QA Playbook
@@ -146,7 +156,7 @@ Use `/dex` skill to coordinate complex work. Create tasks with full context, bre
 ## Workflow
 
 1. Check neighboring files for existing patterns before writing new code.
-2. When adding or modifying Sentry API endpoint usage, ALWAYS validate the endpoint behavior against the Sentry source code in `~/src/sentry` instead of assuming docs or client parameters are authoritative.
+2. When adding or modifying Sentry API endpoint usage, ALWAYS validate the endpoint behavior against the getsentry/sentry source instead of assuming docs or client parameters are authoritative.
 3. Update relevant docs when changing functionality.
 4. Follow docs/contributing/error-handling.md for MCP error types and
    packages/cli/src/lib/errors.ts for CLI error classes.

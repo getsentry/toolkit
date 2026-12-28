@@ -4,7 +4,7 @@
 
 <!-- GENERATED:START dev-prereq -->
 - [Node.js](https://nodejs.org/) v22.15+ installed
-- [pnpm](https://pnpm.io/) v11.8+ installed
+- [pnpm](https://pnpm.io/) v12.18+ installed
 <!-- GENERATED:END dev-prereq -->
 - A Sentry OAuth application client ID for builds, self-hosted Sentry, or a custom OAuth app (create one at https://sentry.io/settings/account/api/applications/)
 
@@ -65,7 +65,7 @@ When creating your Sentry OAuth application:
 - **Redirect URI**: Not required for device flow
 - **Scopes**: The CLI requests these scopes:
 <!-- GENERATED:START oauth-scopes -->
-  - `project:read`, `project:write`, `project:admin`
+  - `project:read`, `project:write`, `project:admin`, `project:releases`
   - `org:read`, `org:integrations`
   - `event:read`, `event:write`
   - `member:read`

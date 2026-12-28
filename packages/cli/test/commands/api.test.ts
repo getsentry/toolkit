@@ -22,6 +22,7 @@ import {
   extractJsonBody,
   formatApiResponse,
   formatBinaryErrorBody,
+  formatLegacyIssueRouteHint,
   isApiErrorStatus,
   normalizeEndpoint,
   normalizeFields,
@@ -38,6 +39,8 @@ import {
   setNestedValue,
 } from "../../src/commands/api.js";
 import { OutputError, ValidationError } from "../../src/lib/errors.js";
+import { loadCommand } from "../helpers.js";
+import type { Writer } from "../../src/types/index.js";
 
 /**
  * Create a mock stdin stream from a string
@@ -134,11 +137,11 @@ describe("apiCommand tags org from the path", () => {
   });
 
   test("dry-run of a projects path sets sentry.org and sentry.project", async () => {
-    const func = await apiCommand.loader();
+    const func = await loadCommand(apiCommand);
     const context = {
       stdin: createMockStdin(""),
-      stdout: { write: vi.fn(() => true), isTTY: false },
-      stderr: { write: vi.fn(() => true) },
+      stdout: { write: vi.fn<Writer["write"]>(() => true), isTTY: false },
+      stderr: { write: vi.fn<Writer["write"]>(() => true) },
       cwd: "/tmp",
     };
     await func.call(
@@ -1078,6 +1081,30 @@ describe("formatBinaryErrorBody", () => {
   });
 });
 
+describe("formatLegacyIssueRouteHint", () => {
+  test.each([
+    [404, "issues/123/", "organizations/<org>/issues/123/"],
+    [
+      410,
+      "groups/123/events/latest/",
+      "organizations/<org>/issues/123/events/latest/",
+    ],
+  ])("suggests the org-scoped route for %i %s", (status, endpoint, scoped) => {
+    expect(formatLegacyIssueRouteHint(status, endpoint)).toContain(
+      `Use ${scoped} instead.`,
+    );
+  });
+
+  test.each([
+    [500, "issues/123/"],
+    [404, "organizations/my-org/issues/123/"],
+    [404, "issues/"],
+    [404, "projects/my-org/my-project/issues/"],
+  ])("returns undefined for %i %s", (status, endpoint) => {
+    expect(formatLegacyIssueRouteHint(status, endpoint)).toBeUndefined();
+  });
+});
+
 describe("resolveApiResponseOutput", () => {
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
@@ -1406,6 +1433,46 @@ describe("buildBodyFromInput", () => {
     await expect(
       buildBodyFromInput("/nonexistent/path/file.json", mockStdin),
     ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  test("sends inline JSON as the body with a warning", async () => {
+    const mockStdin = createMockStdin("");
+    let stderrOutput = "";
+    const originalWrite = process.stderr.write;
+    process.stderr.write = (chunk: string | Uint8Array) => {
+      stderrOutput +=
+        typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
+      return true;
+    };
+    try {
+      const result = await buildBodyFromInput(
+        '{"status":"ignored","substatus":"archived_forever"}',
+        mockStdin,
+      );
+      expect(result).toEqual({
+        status: "ignored",
+        substatus: "archived_forever",
+      });
+    } finally {
+      process.stderr.write = originalWrite;
+    }
+    expect(stderrOutput).toContain("Use --data/-d for inline JSON");
+  });
+
+  test("suggests --data when the value is invalid inline JSON", async () => {
+    const mockStdin = createMockStdin("");
+
+    await expect(buildBodyFromInput('{"status":', mockStdin)).rejects.toThrow(
+      "Use --data/-d to send inline JSON",
+    );
+  });
+
+  test("does not suggest --data for a missing file path", async () => {
+    const mockStdin = createMockStdin("");
+
+    await expect(
+      buildBodyFromInput("/nonexistent/path/file.json", mockStdin),
+    ).rejects.toThrow(/^File not found: \/nonexistent\/path\/file\.json$/);
   });
 });
 
@@ -1807,21 +1874,15 @@ describe("dataToQueryParams", () => {
   });
 
   test("throws on null", () => {
-    expect(() =>
-      dataToQueryParams(null as unknown as Record<string, unknown>),
-    ).toThrow(ValidationError);
+    expect(() => dataToQueryParams(null)).toThrow(ValidationError);
   });
 
   test("throws on boolean", () => {
-    expect(() =>
-      dataToQueryParams(true as unknown as Record<string, unknown>),
-    ).toThrow(ValidationError);
+    expect(() => dataToQueryParams(true)).toThrow(ValidationError);
   });
 
   test("throws on number", () => {
-    expect(() =>
-      dataToQueryParams(42 as unknown as Record<string, unknown>),
-    ).toThrow(ValidationError);
+    expect(() => dataToQueryParams(42)).toThrow(ValidationError);
   });
 });
 
@@ -1832,7 +1893,7 @@ describe("API request preview", () => {
     "preserves repeated axes and ordered indexed transformations from --%s",
     async (flag) => {
       let output = "";
-      const func = await apiCommand.loader();
+      const func = await loadCommand(apiCommand);
       await func.call(
         {
           cwd: "/tmp",
@@ -1878,7 +1939,7 @@ describe("API request preview", () => {
 
   test("absolute URL dry-run preserves the regional origin", async () => {
     let output = "";
-    const func = await apiCommand.loader();
+    const func = await loadCommand(apiCommand);
     await func.call(
       {
         cwd: "/tmp",

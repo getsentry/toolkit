@@ -21,7 +21,7 @@ import {
   getCompletionTarget,
 } from "./completion-target.js";
 import type { ApiReference, CommandApiReference } from "./api-schema.js";
-import type { SchemaFieldInfo } from "./formatters/output.js";
+import type { JsonShape, SchemaFieldInfo } from "./formatters/output.js";
 import { fuzzyMatch } from "./fuzzy.js";
 
 // ---------------------------------------------------------------------------
@@ -64,13 +64,25 @@ export type Command = {
    */
   __jsonFields?: readonly SchemaFieldInfo[];
   /**
+   * How the JSON output holds items of `__jsonFields`, attached by
+   * `buildCommand` from `output.json`. Absent when the output is one object.
+   */
+  __jsonShape?: JsonShape;
+  /**
    * Primary Stricli custom usage line, retained by `buildCommand` for
    * introspection because Stricli does not expose it on the built command.
    */
   __primaryUsage?: string;
   __examples?: readonly CommandExample[];
+  /**
+   * The description as the command declares it. Stricli's `fullDescription`
+   * also holds the JSON fields and examples.
+   */
+  __fullDescription?: string;
   /** Set by `buildCommand({ destructive: true })` and `buildDeleteCommand`. */
   __destructive?: boolean;
+  /** Set by `buildCommand({ supportsLocal: true })`. */
+  __supportsLocal?: true;
 };
 
 /** Positional parameter definitions — either fixed-length tuple or variadic array */
@@ -105,9 +117,12 @@ export type FlagDef = {
   brief?: string;
   default?: unknown;
   optional?: boolean;
-  variadic?: boolean;
+  /** Repeatable; a string also splits each value on that separator. */
+  variadic?: boolean | string;
   placeholder?: string;
   hidden?: boolean;
+  /** Takes a value only as `--flag=value` (our Stricli patch); bare, it consumes nothing. */
+  inlineOnly?: boolean;
   /** Stricli parser; completion-aware parsers carry a {@link CompletionTarget}. */
   parse?: unknown;
   /** Accepted values of an `enum` flag. */
@@ -122,15 +137,18 @@ export type FlagDef = {
 export type CommandInfo = {
   path: string;
   brief: string;
-  fullDescription?: string;
+  fullDescription?: string | undefined;
   flags: FlagInfo[];
   positional: string;
   /** Structured positional parameter metadata for documentation generation */
   positionals: PositionalInfo[];
   aliases: Record<string, string>;
   examples: string[];
-  /** JSON output field metadata extracted from `OutputConfig.schema` */
-  jsonFields?: SchemaFieldInfo[];
+  /**
+   * JSON output field metadata extracted from `OutputConfig.schema`; empty
+   * for a scalar schema, such as a command that writes a bare string
+   */
+  jsonFields?: SchemaFieldInfo[] | undefined;
   /** Present (and `true`) when the command is destructive or irreversible */
   destructive?: true;
 };
@@ -142,8 +160,11 @@ export type FlagInfo = {
   kind: FlagDef["kind"];
   default?: unknown;
   optional: boolean;
-  variadic: boolean;
+  /** Repeatable; a string also splits each value on that separator. */
+  variadic: boolean | string;
   hidden: boolean;
+  /** Value attaches only as `--flag=value`. */
+  inlineOnly?: boolean;
 };
 
 /** Extracted metadata for a route group or standalone command */
@@ -228,12 +249,8 @@ export function getPositionalString(params?: PositionalParams): string {
       .join(" ");
   }
 
-  if (params.kind === "array") {
-    const placeholder = params.parameter.placeholder ?? "args";
-    return `<${placeholder}...>`;
-  }
-
-  return "";
+  const placeholder = params.parameter.placeholder ?? "args";
+  return `<${placeholder}...>`;
 }
 
 /**
@@ -262,18 +279,14 @@ export function extractPositionals(
     }));
   }
 
-  if (params.kind === "array") {
-    return [
-      {
-        placeholder: params.parameter.placeholder ?? "args",
-        brief: params.parameter.brief ?? "",
-        optional: false,
-        variadic: true,
-      },
-    ];
-  }
-
-  return [];
+  return [
+    {
+      placeholder: params.parameter.placeholder ?? "args",
+      brief: params.parameter.brief ?? "",
+      optional: false,
+      variadic: true,
+    },
+  ];
 }
 
 /**
@@ -297,6 +310,7 @@ export function extractFlags(
     optional: def.optional ?? def.kind === "boolean",
     variadic: def.variadic ?? false,
     hidden: def.hidden ?? false,
+    ...(def.inlineOnly ? { inlineOnly: true } : {}),
   }));
 }
 
@@ -326,7 +340,7 @@ export function buildCommandInfo(cmd: Command, path: string): CommandInfo {
       (example) =>
         `# ${example.description}\n${exampleSteps(example, "sentry").join("\n")}`,
     ),
-    jsonFields: cmd.__jsonFields?.length ? [...cmd.__jsonFields] : undefined,
+    jsonFields: cmd.__jsonFields ? [...cmd.__jsonFields] : undefined,
     ...(cmd.__destructive ? { destructive: true as const } : {}),
   };
 }
@@ -436,6 +450,8 @@ type CommandCompletion = {
    * completing flag names. Omitted when the command has none.
    */
   flagNames?: Record<string, FlagName>;
+  /** Whether an org or project argument may be `@local`. */
+  supportsLocal?: true;
 };
 
 /** What flag-name completion shows for one flag. */
@@ -457,7 +473,7 @@ export type CommandCompletions = Record<string, CommandCompletion>;
 function argumentCompletion(
   parse: unknown,
   enumValues?: readonly string[],
-): { kind: CompletionTarget | null; values?: readonly string[] } {
+): { kind: CompletionTarget | null; values?: readonly string[] | undefined } {
   return enumValues
     ? { kind: CHOICE_TARGET, values: enumValues }
     : {
@@ -492,7 +508,9 @@ function getCommandCompletion(command: Command): CommandCompletion {
   const flagKinds: Record<string, CompletionTarget | null> = {};
   const datasets: Record<string, DatasetCompletion> = {};
   for (const [name, def] of Object.entries(flags)) {
-    if (def.kind !== "boolean") {
+    // An inline-only flag never takes the next word, so completion treats it
+    // like a boolean.
+    if (def.kind !== "boolean" && !def.inlineOnly) {
       const { kind, values } = argumentCompletion(
         def.parse,
         def.kind === "enum" ? def.values : undefined,
@@ -543,6 +561,7 @@ function getCommandCompletion(command: Command): CommandCompletion {
     ...(Object.keys(flagNames).length > 0
       ? { flagNames: sortedByKey(flagNames) }
       : {}),
+    ...(command.__supportsLocal && { supportsLocal: true }),
   };
 }
 

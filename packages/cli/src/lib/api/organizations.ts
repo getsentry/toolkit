@@ -7,6 +7,8 @@
 import {
   getOrganization as sdkGetOrganization,
   listOrganizations as sdkListOrganizations,
+  retrieveOrganizationSdkDefaults as sdkRetrieveOrganizationSdkDefaults,
+  type SdkDefaultsResponse,
 } from "@sentry/api";
 
 import type { SentryOrganization } from "../../types/index.js";
@@ -29,6 +31,7 @@ import {
   unwrapPaginatedResult,
   unwrapResult,
 } from "./infrastructure.js";
+import { omitUndefined } from "../omit-undefined.js";
 
 function normalizeOrganizationRegion(
   raw: string | undefined,
@@ -78,7 +81,7 @@ export async function checkTokenAccess(): Promise<void> {
  */
 export async function listOrganizationsPage(
   baseUrl: string,
-  options: { cursor?: string; perPage?: number } = {},
+  options: { cursor?: string | undefined; perPage?: number | undefined } = {},
   credential = getCredentialContext(),
 ): Promise<PaginatedResponse<SentryOrganization[]>> {
   const config = getSdkClientConfig(baseUrl, {
@@ -88,7 +91,7 @@ export async function listOrganizationsPage(
 
   const result = await sdkListOrganizations({
     ...config,
-    query: { cursor: options.cursor, per_page: options.perPage },
+    query: omitUndefined({ cursor: options.cursor, per_page: options.perPage }),
   });
 
   // 403 enrichment (CLI-89, 24 users) is now handled centrally by
@@ -271,4 +274,22 @@ export async function getOrganization(
   });
 
   return unwrapResult<SentryOrganization>(result, "Failed to get organization");
+}
+
+/**
+ * Get the defaults Sentry picks for a new SDK setup in an organization, such
+ * as the Session Replay sample rates for its plan.
+ */
+export async function getOrganizationSdkDefaults(
+  orgSlug: string,
+): Promise<SdkDefaultsResponse> {
+  const result = await sdkRetrieveOrganizationSdkDefaults({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug },
+  });
+
+  return unwrapResult<SdkDefaultsResponse>(
+    result,
+    "Failed to get SDK defaults",
+  );
 }

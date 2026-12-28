@@ -222,6 +222,7 @@ describe("fetch-utils", () => {
 
       // Advance through multiple retries
       for (let i = 0; i < 10; i++) {
+        // oxlint-disable-next-line no-await-in-loop -- fake timers advance one retry at a time
         await vi.advanceTimersByTimeAsync(30000); // Max delay
       }
 

@@ -11,11 +11,20 @@
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as Sentry from "@sentry/node";
 import { ArgumentParseError, FlagNotFoundError } from "@stricli/core";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+  type MockInstance,
+} from "vitest";
 import { formatAuthHeader } from "../../src/lib/auth-header.js";
 import {
   buildLocalUiUrl,
   validateOpenHost,
+  validateSessionHost,
 } from "../../src/commands/local/ui.js";
 import {
   classifySilenced,
@@ -36,13 +45,15 @@ import {
   HostScopeError,
   MalformedAuthTokenError,
   OutputError,
-  PORT_HELD_BY_DAEMON_FIELD,
+  HANDOFF_CODE_FIELD,
+  HANDOFF_SIGN_IN_FIELD,
   PORT_IN_USE_FIELD,
   ResolutionError,
   SeerError,
   ValidationError,
   VerifyFailedError,
 } from "../../src/lib/errors.js";
+import { at } from "../helpers.js";
 
 // ---------------------------------------------------------------------------
 // extractResourceKind
@@ -165,86 +176,39 @@ describe("extractMessagePrefix", () => {
 // ---------------------------------------------------------------------------
 
 describe("normalizeEndpoint", () => {
-  test("parameterizes org slug in organizations path", () => {
-    expect(normalizeEndpoint("/api/0/organizations/my-org/issues/")).toBe(
-      "/api/0/organizations/{org}/issues/",
-    );
-  });
-
-  test("parameterizes org and project in projects path", () => {
-    expect(
-      normalizeEndpoint("/api/0/projects/my-org/my-project/events/abc123/"),
-    ).toBe("/api/0/projects/{org}/{project}/events/{id}/");
-  });
-
-  test("parameterizes issue, event, group, release IDs", () => {
-    expect(normalizeEndpoint("/api/0/issues/12345/")).toBe(
-      "/api/0/issues/{id}/",
-    );
-    expect(normalizeEndpoint("/api/0/groups/99/events/abc/")).toBe(
-      "/api/0/groups/{id}/events/{id}/",
-    );
-    expect(normalizeEndpoint("/api/0/releases/1.0.0/")).toBe(
-      "/api/0/releases/{version}/",
-    );
-  });
-
-  test("parameterizes teams path", () => {
-    expect(normalizeEndpoint("/api/0/teams/my-org/backend/")).toBe(
-      "/api/0/teams/{org}/{team}/",
-    );
-  });
-
-  test("parameterizes dashboards path", () => {
-    expect(normalizeEndpoint("/api/0/dashboards/42/")).toBe(
-      "/api/0/dashboards/{id}/",
-    );
-  });
-
-  test("parameterizes customers path", () => {
-    expect(normalizeEndpoint("/api/0/customers/my-org/")).toBe(
-      "/api/0/customers/{org}/",
-    );
-  });
-
-  test("parameterizes bare numeric segments", () => {
-    expect(normalizeEndpoint("/api/0/some/123/thing/456")).toBe(
-      "/api/0/some/{id}/thing/{id}",
-    );
-  });
-
-  test("leaves paths without variable segments unchanged", () => {
-    expect(normalizeEndpoint("/api/0/auth/")).toBe("/api/0/auth/");
-  });
-
   test.each([
-    ["organizations/my-org/releases/", "organizations/{org}/releases/"],
     [
-      "projects/my-org/my-project/issues/?query=is:unresolved",
-      "projects/{org}/{project}/issues/",
+      "/api/0/projects/my-org/my-project/events/abc123/",
+      undefined,
+      "/api/0/projects/{organization_id_or_slug}/{project_id_or_slug}/events/{event_id}/",
     ],
     [
-      "https://sentry.example.com/api/0/organizations/my-org/events/?field=title",
-      "https://sentry.example.com/api/0/organizations/{org}/events/",
+      "organizations/my-org/releases/?per_page=1",
+      undefined,
+      "/api/0/organizations/{organization_id_or_slug}/releases/",
     ],
     [
-      "https://sentry.example.com/sentry/api/0/organizations/my-org/",
-      "https://sentry.example.com/sentry/api/0/organizations/{org}/",
+      "/api/0/organizations/my-org/issues/123/",
+      "PUT",
+      "/api/0/organizations/{organization_id_or_slug}/issues/{issue_id}/",
     ],
     [
-      "/organizations/my-org/shortids/MY-PROJECT-1A/",
-      "/organizations/{org}/shortids/{id}/",
+      "https://sentry.example.com/sentry/api/0/organizations/my-org/issues/",
+      undefined,
+      "https://sentry.example.com/sentry/api/0/organizations/{organization_id_or_slug}/issues/",
     ],
     [
-      "organizations/my-org/monitors/my-monitor/",
-      "organizations/{org}/monitors/{monitor}/",
+      "organizations/my-org/not-an-endpoint/my-thing/",
+      undefined,
+      "/api/0/organizations/{organization_id_or_slug}/{id}/{id}/",
     ],
     [
-      "organizations/my-org/alert-rules/123/",
-      "organizations/{org}/alert-rules/{id}/",
+      "https://github.com/getsentry/sentry/pull/1",
+      undefined,
+      "https://github.com/getsentry/sentry/pull/1",
     ],
-  ])("templates %s", (endpoint, expected) => {
-    expect(normalizeEndpoint(endpoint)).toBe(expected);
+  ])("templates %s", (endpoint, method, expected) => {
+    expect(normalizeEndpoint(endpoint, method)).toBe(expected);
   });
 });
 
@@ -450,22 +414,17 @@ describe("classifySilenced", () => {
     expect(classifySilenced(error)).toBe("user_input_error");
   });
 
-  test.each([
-    // The CLI built these UI URLs itself, so a failure is a CLI bug.
-    [
-      "a non-loopback receiver",
-      () => buildLocalUiUrl("http://10.1.2.3:8969/stream"),
-    ],
-    [
-      "a discovery URL on another receiver",
-      () =>
-        buildLocalUiUrl(
-          "http://localhost:8969/stream",
-          "http://localhost:9999/_local/v1/ui/sessions?cap=x",
-        ),
-    ],
-  ])("does NOT silence a Local UI URL with %s", (_label, build) => {
-    const error = thrownBy(build);
+  test("silences --session with a non-loopback --host (CLI-5CY)", () => {
+    const error = thrownBy(() => validateSessionHost("web", "0.0.0.0"));
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(classifySilenced(error)).toBe("user_input_error");
+  });
+
+  test("does NOT silence a Local UI URL with a non-loopback receiver", () => {
+    // The CLI built this UI URL itself, so a failure is a CLI bug.
+    const error = thrownBy(() =>
+      buildLocalUiUrl("http://10.1.2.3:8969/stream"),
+    );
     expect(error).toBeInstanceOf(ValidationError);
     expect(classifySilenced(error)).toBeNull();
   });
@@ -491,6 +450,28 @@ describe("classifySilenced", () => {
     ).toBe("user_validation");
   });
 
+  test("silences a handoff sign-in that didn't finish (CLI-5BT)", () => {
+    expect(
+      classifySilenced(
+        new ValidationError(
+          "Sentry handoff sign-in failed.",
+          HANDOFF_SIGN_IN_FIELD,
+        ),
+      ),
+    ).toBe("user_validation");
+  });
+
+  test("silences a malformed handoff code (CLI-66E)", () => {
+    expect(
+      classifySilenced(
+        new ValidationError(
+          "Sentry agent handoff failed. The handoff code is malformed.",
+          HANDOFF_CODE_FIELD,
+        ),
+      ),
+    ).toBe("user_validation");
+  });
+
   test("silences a port-in-use ValidationError (CLI-4R9, CLI-23H)", () => {
     // Another process, such as a foreground `local serve`, holds the port.
     expect(
@@ -498,17 +479,6 @@ describe("classifySilenced", () => {
         new ValidationError("Port 8969 is already in use.", PORT_IN_USE_FIELD),
       ),
     ).toBe("user_validation");
-  });
-
-  test("keeps reporting a port that a Sentry Local daemon holds", () => {
-    expect(
-      classifySilenced(
-        new ValidationError(
-          "A Sentry Local daemon is using this port.",
-          PORT_HELD_BY_DAEMON_FIELD,
-        ),
-      ),
-    ).toBeNull();
   });
 
   test("silences ResolutionError (user provided a value that wasn't found)", () => {
@@ -586,6 +556,20 @@ describe("classifySilenced", () => {
     });
   });
 
+  test("silences a 501 ApiError on self-hosted (CLI-5W8)", () => {
+    withSentryUrl("http://localhost:8000", () => {
+      expect(
+        classifySilenced(new ApiError("Unsupported method ('PUT')", 501)),
+      ).toBe("unexpected_response_self_hosted");
+    });
+  });
+
+  test("does NOT silence a 501 ApiError when SENTRY_URL points at SaaS", () => {
+    withSentryUrl("https://sentry.io", () => {
+      expect(classifySilenced(new ApiError("Not Implemented", 501))).toBeNull();
+    });
+  });
+
   test("does NOT silence a 5xx ApiError on self-hosted", () => {
     withSentryUrl("http://localhost:8000", () => {
       expect(classifySilenced(new ApiError("Server error", 500))).toBeNull();
@@ -598,20 +582,20 @@ describe("classifySilenced", () => {
  * `SENTRY_HOST` is cleared for the duration since it takes precedence.
  */
 function withSentryUrl(url: string, fn: () => void): void {
-  const savedUrl = process.env.SENTRY_URL;
-  const savedHost = process.env.SENTRY_HOST;
-  process.env.SENTRY_URL = url;
-  delete process.env.SENTRY_HOST;
+  const savedUrl = process.env["SENTRY_URL"];
+  const savedHost = process.env["SENTRY_HOST"];
+  process.env["SENTRY_URL"] = url;
+  delete process.env["SENTRY_HOST"];
   try {
     fn();
   } finally {
     if (savedUrl === undefined) {
-      delete process.env.SENTRY_URL;
+      delete process.env["SENTRY_URL"];
     } else {
-      process.env.SENTRY_URL = savedUrl;
+      process.env["SENTRY_URL"] = savedUrl;
     }
     if (savedHost !== undefined) {
-      process.env.SENTRY_HOST = savedHost;
+      process.env["SENTRY_HOST"] = savedHost;
     }
   }
 }
@@ -662,7 +646,7 @@ describe("enrichEventWithGroupingTags", () => {
 
   test("sets cli_error.kind from exception value", () => {
     const event = makeEvent("TypeError");
-    event.exception!.values![0].value =
+    at(event.exception!.values!, 0).value =
       "Cannot read properties of undefined (reading 'replaceAll')";
     const result = enrichEventWithGroupingTags(event);
     expect(result.tags?.["cli_error.kind"]).toBe("Cannot read properties of");
@@ -670,17 +654,17 @@ describe("enrichEventWithGroupingTags", () => {
 
   test("sets cli_error.kind for fetch failed TypeError", () => {
     const event = makeEvent("TypeError");
-    event.exception!.values![0].value = "fetch failed";
+    at(event.exception!.values!, 0).value = "fetch failed";
     const result = enrichEventWithGroupingTags(event);
     expect(result.tags?.["cli_error.kind"]).toBe("fetch failed");
   });
 
   test("sets cli_error.kind for Error with variable project count", () => {
     const event1 = makeEvent("Error");
-    event1.exception!.values![0].value =
+    at(event1.exception!.values!, 0).value =
       "Failed to fetch issues from 3 project(s): Failed to list issues: 400 Bad Request";
     const event2 = makeEvent("Error");
-    event2.exception!.values![0].value =
+    at(event2.exception!.values!, 0).value =
       "Failed to fetch issues from 1 project(s): Failed to list issues: 400 Bad Request";
     const result1 = enrichEventWithGroupingTags(event1);
     const result2 = enrichEventWithGroupingTags(event2);
@@ -703,7 +687,7 @@ describe("enrichEventWithGroupingTags", () => {
       "cli_error.class": "ContextError",
       "cli_error.kind": "Organization",
     });
-    event.exception!.values![0].value = "some different message";
+    at(event.exception!.values!, 0).value = "some different message";
     const result = enrichEventWithGroupingTags(event);
     expect(result.tags?.["cli_error.kind"]).toBe("Organization");
   });
@@ -714,46 +698,33 @@ describe("enrichEventWithGroupingTags", () => {
 // ---------------------------------------------------------------------------
 
 describe("reportCliError integration", () => {
-  let captureSpy: ReturnType<typeof spyOn>;
-  let metricSpy: ReturnType<typeof spyOn>;
-  let withScopeSpy: ReturnType<typeof spyOn>;
+  let captureSpy: MockInstance<(typeof Sentry)["captureException"]>;
+  let metricSpy: MockInstance<(typeof Sentry.metrics)["distribution"]>;
 
   beforeEach(() => {
     captureSpy = vi.spyOn(Sentry, "captureException");
     metricSpy = vi.spyOn(Sentry.metrics, "distribution");
-    withScopeSpy = vi.spyOn(Sentry, "withScope");
   });
 
   afterEach(() => {
     captureSpy.mockRestore();
     metricSpy.mockRestore();
-    withScopeSpy.mockRestore();
   });
 
   /**
-   * Capture the tags that `reportCliError` would set on the scope.
-   * Intercepts `Sentry.withScope` and runs the callback with a fake scope
-   * that records `setTag`/`setContext` calls.
+   * Capture the tags and contexts that `reportCliError` sets on its scope.
+   * `captureException` runs inside that scope, so read the current scope's
+   * data when it is called.
    */
   function capturedScopeTags(error: unknown): {
-    tags: Record<string, string>;
+    tags: Record<string, unknown>;
     contexts: Record<string, unknown>;
   } {
-    const tags: Record<string, string> = {};
-    const contexts: Record<string, unknown> = {};
-    const fakeScope = {
-      setTag(k: string, v: string) {
-        tags[k] = v;
-      },
-      setContext(k: string, v: unknown) {
-        contexts[k] = v;
-      },
-      setFingerprint() {
-        /* noop */
-      },
-    };
-    withScopeSpy.mockImplementation((fn: (s: unknown) => void) => {
-      fn(fakeScope);
+    let tags: Record<string, unknown> = {};
+    let contexts: Record<string, unknown> = {};
+    captureSpy.mockImplementation(() => {
+      ({ tags, contexts } = Sentry.getCurrentScope().getScopeData());
+      return "";
     });
     reportCliError(error);
     return { tags, contexts };
@@ -997,7 +968,7 @@ describe("reportCliError integration", () => {
     expect(tags["cli_error.api_status"]).toBe("400");
     expect(tags["cli_error.kind"]).toBe("400");
     expect(tags["cli_error.api_endpoint"]).toBe(
-      "/api/0/organizations/{org}/issues/",
+      "/api/0/organizations/{organization_id_or_slug}/issues/",
     );
   });
 
@@ -1118,7 +1089,8 @@ describe("reportArgumentError", () => {
 
   test("captures one info message with the parser's error class", () => {
     const error = new ArgumentParseError(
-      "period",
+      // Stricli brands flag names; it builds them from the command's flags.
+      "period" as ConstructorParameters<typeof ArgumentParseError>[0],
       "bogus",
       new ValidationError("Invalid period 'bogus'", "period"),
     );
