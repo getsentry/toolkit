@@ -1070,6 +1070,39 @@ describe("search_issues", () => {
     ).rejects.toThrow();
   });
 
+  it("hints tags[key]:<value> when a custom tag collides with a typed built-in key", async () => {
+    process.env["OPENAI_API_KEY"] = "";
+    process.env["ANTHROPIC_API_KEY"] = "";
+    process.env["OPENROUTER_API_KEY"] = "";
+
+    mswServer.use(
+      http.get("https://sentry.io/api/0/organizations/*/issues/", () =>
+        HttpResponse.json(
+          {
+            detail:
+              "Error parsing search query: project.id: Invalid number: acme-web. Expected number then optional k, m, or b suffix (e.g. 500k).",
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+
+    await expect(
+      runSearch(
+        {
+          organizationSlug: "test-org",
+          query: "is:unresolved project.id:acme-web",
+          sort: "date",
+          projectSlugOrId: null,
+          regionUrl: null,
+          limit: 10,
+          period: "30d",
+        },
+        mockContext,
+      ),
+    ).rejects.toThrow("tags[project.id]:<value>");
+  });
+
   it("should handle API errors gracefully", async () => {
     mockGenerateText.mockResolvedValue(mockAIResponse());
 

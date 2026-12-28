@@ -18,6 +18,7 @@ import {
   ISSUE_QUERY_DESCRIPTION,
   ISSUE_SEARCH_SYNTAX_POINTER,
 } from "../support/search-events/search-syntax";
+import { getTagCollisionHint } from "../support/search-events/field-hints";
 import { formatLiteralTextQueryNote } from "../support/search-events/utils";
 import { suggestSearchIssuesFix } from "../support/search-issues/agent";
 import {
@@ -132,20 +133,29 @@ export default defineTool({
       if (!(error instanceof ApiValidationError)) {
         throw error;
       }
+      const tagHint = getTagCollisionHint(query, error.toUserMessage());
       const suggestion = await suggestSearchIssuesFix({
         query: params.query,
         sort,
-        problem: `Sentry rejected it as written: ${error.toUserMessage()}`,
+        problem: [
+          `Sentry rejected it as written: ${error.toUserMessage()}`,
+          ...(tagHint ? [tagHint] : []),
+        ].join("\n"),
         organizationSlug: params.organizationSlug,
         apiService,
         projectId,
       });
-      if (!suggestion) {
+      const notes = [
+        ...(tagHint ? [tagHint] : []),
+        ...(suggestion ? [suggestion] : []),
+      ];
+      if (notes.length === 0) {
         throw error;
       }
-      throw new UserInputError(`${error.toUserMessage()}\n\n${suggestion}`, {
-        cause: error,
-      });
+      throw new UserInputError(
+        `${error.toUserMessage()}\n\n${notes.join("\n\n")}`,
+        { cause: error },
+      );
     }
     getActiveSpan()?.setAttribute(
       "gen_ai.tool.call.result.count",

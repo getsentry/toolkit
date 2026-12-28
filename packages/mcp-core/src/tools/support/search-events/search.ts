@@ -1037,6 +1037,7 @@ export async function runSearchEvents(
                 fields: requestFields,
                 sort: sortParam,
                 detail: formatted,
+                query: sentryQuery,
               }),
             )
           : "Search validation failed.",
@@ -1075,9 +1076,10 @@ export async function runSearchEvents(
       fields: finalRequestFields,
       sort: sortParam,
       detail: error.message,
+      query: sentryQuery,
     });
     return await rejectWithSuggestion(
-      error.toUserMessage(),
+      [error.toUserMessage(), ...hints].join("\n"),
       hints.length === 0
         ? error
         : new UserInputError(appendHints(error.toUserMessage(), hints), {

@@ -32,6 +32,7 @@ SYNTAX:
 - OR on one field: use an in-list, such as level:[error,warning]
 - is: does not accept in-lists. For several statuses use status:[resolved,ignored]. For several substatuses of the same status use substatus:[regressed,escalating].
 - Field values with spaces need quotes: environment:"dev server"
+- Custom tags sharing a name with a typed built-in key (e.g. a string tag named project.id, which collides with the numeric built-in key project.id): disambiguate with tags[key]:value (e.g. tags[project.id]:<value>). Never rename the key to a different built-in field such as project:.
 
 BUILT-IN FIELDS:
 - is: Issue status and inbox/substatus filters
