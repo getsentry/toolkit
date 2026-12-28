@@ -574,7 +574,7 @@ This graceful degradation ensures queries still work even if custom attributes c
 3. **Leverage aggregate functions**: For summaries and statistics
 4. **Include context fields**: Add fields like `project`, `environment` when grouping
 5. **Sort meaningfully**: Use `-count()` for popularity, `-timestamp` for recency
-6. **Handle custom attributes**: Tool automatically fetches org-specific attributes
+6. **Handle custom attributes**: Look up org-specific attributes with `search_attributes`; a search doesn't check them first
 7. **Understand dataset differences**: Each dataset has different capabilities and constraints
 
 ## Implementation Details
@@ -597,7 +597,7 @@ The search_events tool handles the complexity of multiple API patterns:
 
 2. **Field Handling**
    - Aggregate queries: Only includes aggregate functions and groupBy fields
-   - Non-aggregate queries: Uses default fields or AI-specified fields
+   - Non-aggregate queries: Uses the caller's fields, or default fields
    - Validates that sort fields are included in the field list
    - Detects aggregate queries by checking for function syntax in fields
 

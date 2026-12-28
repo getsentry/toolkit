@@ -73,9 +73,9 @@ export default function CliSetup() {
         <code>search_traces</code>, <code>search_logs</code>, and so on) and{" "}
         <code>search_issues</code> take Sentry search syntax. When an LLM key
         such as <code>OPENAI_API_KEY</code> or <code>ANTHROPIC_API_KEY</code> is
-        in the server's environment, they also suggest a fix, which they don't
-        run, when Sentry rejects a search or an event search matches nothing.
-        Without one, they search the same but give no suggestions.
+        in the server's environment, they may also suggest a fix, which they
+        don't run, when Sentry rejects a search or an event search matches
+        nothing. Without one, they search the same but give no suggestions.
       </p>
 
       <h4 className="text-base font-semibold text-slate-100">

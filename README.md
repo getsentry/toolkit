@@ -43,7 +43,7 @@ claude plugin install sentry-mcp@sentry-mcp-experimental
 
 While this repository is focused on acting as an MCP service, we also support a `stdio` transport. It is the easiest way to run the MCP server against a self-hosted Sentry install.
 
-**Note:** The search tools (`search_errors`, `search_traces`, `search_logs`, `search_issues`, etc.) take queries in Sentry search syntax. With an LLM provider (OpenAI, Azure OpenAI, Anthropic, or OpenRouter), they also suggest a fix, which they don't run, when Sentry rejects a query or a dataset search matches nothing. Without a provider, they still search but give no suggestions.
+**Note:** The search tools (`search_errors`, `search_traces`, `search_logs`, `search_issues`, etc.) take queries in Sentry search syntax. With an LLM provider (OpenAI, Azure OpenAI, Anthropic, or OpenRouter), they may also suggest a fix, which they don't run, when Sentry rejects a query or a dataset search matches nothing. Without a provider, they still search but give no suggestions.
 
 #### Sentry CLI (recommended)
 
@@ -168,7 +168,7 @@ tools with `?access=inspect,triage` or `?disable-access=seer`.
 ```shell
 SENTRY_AUTH_TOKEN=           # Optional after `auth login`; wins over a stored login
 
-# LLM Provider Configuration (optional: search tools suggest query fixes)
+# LLM Provider Configuration (optional: search tools may suggest query fixes)
 EMBEDDED_AGENT_PROVIDER=     # Required when multiple provider keys are set: 'openai', 'azure-openai', 'anthropic', or 'openrouter'
 OPENAI_API_KEY=              # Required if using OpenAI
 ANTHROPIC_API_KEY=           # Required if using Anthropic
