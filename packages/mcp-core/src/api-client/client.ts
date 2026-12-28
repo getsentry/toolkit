@@ -31,6 +31,7 @@ import {
   listOrganizationSentryAppComponents,
   listOrganizationSentryAppInstallations,
   listOrganizationTraceItemAttributes,
+  getOrganizationRelease,
   listOrganizationWorkflows,
   retrieveApiIndex,
   retrieveOrganizationAiConversation,
@@ -144,6 +145,7 @@ import {
   isPublicSentryHost,
   type TraceMetricIdentifier,
 } from "../utils/url-utils";
+import { isNumericId } from "../utils/slug-validation";
 import {
   toExploreVisualize,
   type TimeSeriesAxis,
@@ -2733,6 +2735,38 @@ export class SentryApiService {
     },
     opts?: RequestOptions,
   ): Promise<ReleaseDetails> {
+    // The project release endpoint accepts health=1 but never builds
+    // currentProjectMeta and never asks for adoption stages, so session bounds
+    // and adoption stages come back empty. The organization release returns
+    // both when health=1 and adoptionStages=1 are set and `project` is the
+    // numeric project id; a slug in `project` can be rejected.
+    if (includeHealth && projectSlugOrId) {
+      const projectId = isNumericId(projectSlugOrId)
+        ? projectSlugOrId
+        : String(
+            (await this.getProject({ organizationSlug, projectSlugOrId }, opts))
+              .id,
+          );
+      const { data } = await getOrganizationRelease({
+        client: this.sdkClient(
+          apiPath`/organizations/${organizationSlug}/releases/${releaseVersion}/`,
+          opts?.host,
+        ),
+        path: {
+          organization_id_or_slug: organizationSlug,
+          version: releaseVersion,
+        },
+        query: {
+          // Sentry reads these as == "1"; true would serialize as "true".
+          health: "1",
+          adoptionStages: "1",
+          project: projectId,
+        },
+        throwOnError: true,
+      });
+      return ReleaseDetailsSchema.parse(data);
+    }
+
     return await getRelease(
       this.target(opts?.host),
       omitUndefined({

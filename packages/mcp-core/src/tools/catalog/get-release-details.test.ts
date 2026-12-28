@@ -74,11 +74,15 @@ describe("get_release_details", () => {
 
   it("maps release health metadata without leaking unknown fields", async () => {
     const releaseVersion = "8ce89484-0fec-4913-a2cd-e8e2d41dee36";
+    // getProject fixture id, not the id embedded in releaseFixture.projects.
+    const projectId = "4509109104082945";
+    let releaseUrl: string | undefined;
     mswServer.use(
       http.get(
-        `https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/releases/${releaseVersion}/`,
-        () =>
-          HttpResponse.json({
+        `https://sentry.io/api/0/organizations/sentry-mcp-evals/releases/${releaseVersion}/`,
+        ({ request }) => {
+          releaseUrl = request.url;
+          return HttpResponse.json({
             ...releaseFixture,
             lastCommit: {
               id: "2ce6a2700fec4913a2cde8e2d41dee36",
@@ -102,7 +106,8 @@ describe("get_release_details", () => {
                 unadopted: null,
               },
             },
-          }),
+          });
+        },
       ),
     );
 
@@ -152,6 +157,70 @@ describe("get_release_details", () => {
     expect(serialized).not.toContain("jane@example.com");
     expect(serialized).not.toContain("versionInfo");
     expect(serialized).not.toContain("hasHealthData");
+    expect(releaseUrl).toBeDefined();
+    const healthRequest = new URL(releaseUrl!);
+    expect(healthRequest.pathname).toBe(
+      `/api/0/organizations/sentry-mcp-evals/releases/${releaseVersion}/`,
+    );
+    expect(healthRequest.searchParams.get("health")).toBe("1");
+    expect(healthRequest.searchParams.get("adoptionStages")).toBe("1");
+    expect(healthRequest.searchParams.get("project")).toBe(projectId);
+  });
+
+  it("reads release health for a numeric project id without a project lookup", async () => {
+    const releaseVersion = "8ce89484-0fec-4913-a2cd-e8e2d41dee36";
+    const projectId = "4509109104082945";
+    let releaseUrl: string | undefined;
+    let projectLookups = 0;
+    mswServer.use(
+      http.get(
+        `https://sentry.io/api/0/projects/sentry-mcp-evals/${projectId}/`,
+        () => {
+          projectLookups += 1;
+          return HttpResponse.json({ id: projectId, slug: "cloudflare-mcp" });
+        },
+      ),
+      http.get(
+        `https://sentry.io/api/0/organizations/sentry-mcp-evals/releases/${releaseVersion}/`,
+        ({ request }) => {
+          releaseUrl = request.url;
+          return HttpResponse.json({
+            ...releaseFixture,
+            currentProjectMeta: {
+              sessionsLowerBound: "2025-04-13T19:00:00Z",
+              sessionsUpperBound: "2025-04-13T21:00:00Z",
+            },
+            adoptionStages: {},
+          });
+        },
+      ),
+    );
+
+    const result = await getReleaseDetails.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        regionUrl: null,
+        releaseVersion,
+        projectSlugOrId: projectId,
+        includeHealth: true,
+        includeDeploys: false,
+        includeCommits: false,
+        limit: 10,
+      },
+      context,
+    );
+
+    expect(projectLookups).toBe(0);
+    expect(releaseUrl).toBeDefined();
+    const healthRequest = new URL(releaseUrl!);
+    expect(healthRequest.searchParams.get("health")).toBe("1");
+    expect(healthRequest.searchParams.get("adoptionStages")).toBe("1");
+    expect(healthRequest.searchParams.get("project")).toBe(projectId);
+    expect(result.structuredContent.health).toMatchObject({
+      sessionsLowerBound: "2025-04-13T19:00:00.000Z",
+      sessionsUpperBound: "2025-04-13T21:00:00.000Z",
+      adoptionStages: [],
+    });
   });
 
   it("rejects releases outside the active project constraint", async () => {
