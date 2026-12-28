@@ -62,7 +62,7 @@ ApiError (base class)
 - `callEmbeddedAgent` converts provider `APICallError` (4xx, 5xx, and missing status) → `LLMProviderError` immediately after the AI SDK call
 - `callEmbeddedAgent` converts unexpected agent failures (including `NoOutputGeneratedError`) → `logIssue` once + `AgentExecutionError`
 - Defensive handling in `handleAgentToolError` and `formatErrorForUser` for any that slip through
-- Search tools run the caller's request as written. They catch `LLMProviderError` and `AgentExecutionError` when they ask the agent for a suggested fix, and return their result without one
+- Search tools never run a request that the agent wrote. They catch `LLMProviderError` and `AgentExecutionError` when they ask the agent for a suggested fix, and return their result without one
 - The generic formatted provider/agent error remains a last-resort boundary for callers that do not implement a direct fallback
 
 ### Error Categories
