@@ -240,7 +240,7 @@ describe("side quests with only a tip", () => {
       const { span, counters } = await recordedProjects(tool, {
         organizationSlug: "test-org",
         projectSlug: "app",
-        query: "environment:production",
+        query: "severity:error",
         period: "6h",
       });
 
