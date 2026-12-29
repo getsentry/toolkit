@@ -108,7 +108,11 @@ function isAllowedByAccess({
   );
 }
 
-const ORG_WIDE_TOOLS = new Set(["find_inbox_items", "get_investigation"]);
+const ORG_WIDE_TOOLS = new Set([
+  "find_inbox_items",
+  "find_investigations",
+  "get_investigation",
+]);
 
 function isHiddenByConstraints({
   key,

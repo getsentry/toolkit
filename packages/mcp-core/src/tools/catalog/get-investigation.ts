@@ -1,18 +1,18 @@
 import { z } from "zod";
-import {
-  type InvestigationBlock,
-  InvestigationTriggerSchema,
-} from "../../api-client/investigations";
+import type { InvestigationBlock } from "../../api-client/investigations";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
 import { ParamOrganizationSlug, ParamRegionUrl } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
+import {
+  clip,
+  investigationSummaryOutputSchema,
+  mapInvestigationSummary,
+} from "../support/investigations";
 
 export const MAX_INVESTIGATION_BLOCKS = 32;
-
-const MAX_FIELD_CHARS = 4000;
 
 const blockOutputSchema = z.object({
   kind: z.string(),
@@ -36,14 +36,7 @@ const blockOutputSchema = z.object({
 });
 
 export const getInvestigationOutputSchema = z.object({
-  investigation: z.object({
-    id: z.string(),
-    url: z.string(),
-    title: z.string(),
-    status: z.string(),
-    workflowStatus: z.string().optional(),
-    summary: z.string().optional(),
-    trigger: InvestigationTriggerSchema.optional(),
+  investigation: investigationSummaryOutputSchema.extend({
     summaryDescription: z.string().optional(),
     source: z.object({ prompt: z.string() }).optional(),
     workflowReport: z.object({ status: z.string() }).optional(),
@@ -52,12 +45,6 @@ export const getInvestigationOutputSchema = z.object({
       .describe(`First ${MAX_INVESTIGATION_BLOCKS} blocks in notebook order.`),
   }),
 });
-
-function clip(value: string | null | undefined) {
-  if (!value) return undefined;
-  if (value.length <= MAX_FIELD_CHARS) return value;
-  return `${value.slice(0, MAX_FIELD_CHARS)}… [${value.length - MAX_FIELD_CHARS} characters omitted]`;
-}
 
 function mapBlock(
   block: InvestigationBlock,
@@ -115,13 +102,10 @@ export default defineTool({
     const prompt = clip(investigation.source?.prompt);
     return structuredResult({
       investigation: {
-        id: investigation.id,
-        url: api.getInvestigationUrl(organizationSlug, investigation.id),
-        title: investigation.title,
-        status: investigation.status,
-        workflowStatus: investigation.workflowStatus ?? undefined,
-        summary: clip(investigation.summary),
-        trigger: investigation.trigger,
+        ...mapInvestigationSummary(
+          investigation,
+          api.getInvestigationUrl(organizationSlug, investigation.id),
+        ),
         summaryDescription: clip(investigation.summaryDescription),
         source: prompt ? { prompt } : undefined,
         workflowReport: investigation.workflowReport && {

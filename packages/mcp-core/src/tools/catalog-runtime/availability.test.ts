@@ -143,6 +143,8 @@ describe("catalog availability", () => {
 
   it.each([
     { name: "find_inbox_items", access: "triage" },
+    { name: "find_investigations", access: "inspect" },
+    { name: "find_investigations", access: "seer" },
     { name: "get_investigation", access: "inspect" },
     { name: "get_investigation", access: "seer" },
   ] as const)(
@@ -168,9 +170,9 @@ describe("catalog availability", () => {
     const context = getServerContext({
       grantedAccess: new Set<Access>(["triage"]),
     });
-    expect(getSearchableToolNames(context, true)).not.toContain(
-      "get_investigation",
-    );
+    const names = getSearchableToolNames(context, true);
+    expect(names).not.toContain("find_investigations");
+    expect(names).not.toContain("get_investigation");
   });
 
   it("injects organization constraints for project creation", () => {
