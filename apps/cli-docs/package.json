@@ -17,7 +17,7 @@
   "dependencies": {
     "@astrojs/mdx": "^7.0.8",
     "@astrojs/starlight": "^0.41.5",
-    "@sentry/astro": "^11.29.0",
+    "@sentry/astro": "^11.30.0",
     "@sentry/starlight-theme": "^0.8.0",
     "@vercel/analytics": "catalog:",
     "@vercel/speed-insights": "^2.0.0",
