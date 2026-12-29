@@ -79,6 +79,8 @@ import getSnapshot from "./get-snapshot";
 import approveSnapshot from "./approve-snapshot";
 import getSnapshotImage from "./get-snapshot-image";
 import getLatestBaseSnapshot from "./get-latest-base-snapshot";
+import findMobileBuilds from "./find-mobile-builds";
+import getSizeAnalysis from "./get-size-analysis";
 import getAgentConversationDetails from "./get-agent-conversation-details";
 import searchAgentConversations from "./search-agent-conversations";
 import searchAgentNames from "./search-agent-names";
@@ -224,6 +226,8 @@ const catalogTools = withFreshReadInputs({
   approve_snapshot: approveSnapshot,
   get_snapshot_image: getSnapshotImage,
   get_latest_base_snapshot: getLatestBaseSnapshot,
+  find_mobile_builds: findMobileBuilds,
+  get_size_analysis: getSizeAnalysis,
   get_agent_conversation_details: getAgentConversationDetails,
   get_ai_conversation_details: legacyGetAIConversationDetails,
   search_agent_conversations: searchAgentConversations,
