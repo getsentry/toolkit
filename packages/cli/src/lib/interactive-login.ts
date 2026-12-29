@@ -140,26 +140,27 @@ export function assertReauthorizingSameUser(
  *
  * Extracted from the `onUserCode` callback for testability.
  *
- * @param userCode - The device flow user code (e.g., "ABCD-EFGH")
- * @param verificationUriComplete - Full URL with `?user_code=...` embedded
- * @param browserOpened - Whether the browser was successfully opened
- * @param isTTY - Whether stdin is a TTY (controls copy-to-clipboard hint)
- * @param purpose - What opening the URL is for, as in "to sign in"
+ * @param link.userCode - Code the page shows too (e.g., "ABCD-EFGH")
+ * @param link.url - Full URL to open, with any code it needs embedded
+ * @param link.browserOpened - Whether the browser was successfully opened
+ * @param link.isTTY - Whether stdin is a TTY (controls copy-to-clipboard hint)
+ * @param link.purpose - What opening the URL is for, as in "to sign in"
  * @returns Array of strings to emit via `log.log()`, one per call
  */
-export function buildDeviceFlowDisplay(
-  userCode: string,
-  verificationUriComplete: string,
-  browserOpened: boolean,
-  isTTY: boolean,
-  purpose = "sign in",
-): string[] {
+export function buildDeviceFlowDisplay(link: {
+  userCode: string;
+  url: string;
+  browserOpened: boolean;
+  isTTY: boolean;
+  purpose: string;
+}): string[] {
+  const { userCode, url, browserOpened, isTTY, purpose } = link;
   const lines: string[] = [];
 
   lines.push("");
   // URL is emitted as plain text (no markdown rendering) so it stays
   // intact for copy-paste in all output modes including plain/CI.
-  lines.push(`  URL:  ${verificationUriComplete}`);
+  lines.push(`  URL:  ${url}`);
   lines.push(renderInlineMarkdown(`  Code: \`${userCode}\``));
   lines.push("");
 
@@ -231,13 +232,13 @@ export async function showApprovalLink(
     show.info(note);
   }
 
-  const displayLines = buildDeviceFlowDisplay(
-    link.userCode,
+  const displayLines = buildDeviceFlowDisplay({
+    userCode: link.userCode,
     url,
     browserOpened,
     isTTY,
-    link.purpose,
-  );
+    purpose: link.purpose,
+  });
   for (const line of displayLines) {
     show.log(line);
   }
