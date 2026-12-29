@@ -92,12 +92,13 @@ export async function poll<T>(options: PollOptions<T>): Promise<T> {
     initialMessage = "Waiting for operation to start...",
   } = options;
 
-  const startTime = Date.now();
+  // Not Date.now(): a clock correction must not end the wait.
+  const deadline = performance.now() + timeoutMs;
   const suppress = json || !getProgressMessage || isPlainOutput();
   const spinner = suppress ? null : startSpinner(initialMessage);
 
   try {
-    while (Date.now() - startTime < timeoutMs) {
+    while (performance.now() < deadline) {
       let state: T | null = null;
       let waitMs = pollIntervalMs;
       try {
@@ -125,7 +126,9 @@ export async function poll<T>(options: PollOptions<T>): Promise<T> {
       }
 
       // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.min(waitMs, deadline - performance.now())),
+      );
     }
 
     throw new TimeoutError(timeoutMessage, timeoutHint);

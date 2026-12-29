@@ -16,10 +16,6 @@ for the person who approves it.
 ## Connecting GitHub
 
 - Compare the code in the browser with the one in the terminal before you approve.
-- Run the command in the background or without a timeout, so that it can wait for
-  the approval.
-- If it was stopped, or says that the result is unknown, check
-  `sentry integration list <org>/ --fresh` before you run it again.
 - If GitHub says that an owner has to approve the app, ask one to do that on
   GitHub. Then run the command again, and have someone who owns the GitHub
   account approve it.

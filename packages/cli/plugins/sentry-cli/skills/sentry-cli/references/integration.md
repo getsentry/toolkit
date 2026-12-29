@@ -42,10 +42,10 @@ sentry integration add github my-github-org
 # Connect it to a specific Sentry organization
 sentry integration add github my-org/ my-github-org
 
-# Agents: waits up to 30 minutes for a person to approve the link on stderr, so run it in the background or without a timeout
+# Agents: run it in the background or without a timeout, and pass the link on to the user
 sentry integration add github my-org/ my-github-org --json
 
-# If that was stopped, the link still works: after the approval, check here before adding again
+# If it was stopped, or the result is unknown, check here before adding again
 sentry integration list my-org/ --fresh
 ```
 

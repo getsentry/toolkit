@@ -79,6 +79,29 @@ describe("poll", () => {
     expect(onError).toHaveBeenCalledTimes(2);
   });
 
+  test("ends at the timeout, whatever a 429 asks or the clock says", async () => {
+    vi.useFakeTimers();
+    const fetchState = vi
+      .fn<() => Promise<null>>()
+      .mockResolvedValueOnce(null)
+      .mockRejectedValue(new RateLimitError("/x/", 60_000));
+    const result = poll({
+      fetchState,
+      onError: () => {},
+      shouldStop: () => true,
+      pollIntervalMs: 1000,
+      timeoutMs: 5000,
+      timeoutMessage: "too long",
+    });
+    const rejected = expect(result).rejects.toThrow("too long");
+
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchState).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(4000);
+    await rejected;
+  });
+
   test("an error stops the polling when onError is missing or throws", async () => {
     const fetchState = async () => {
       throw new Error("offline");
