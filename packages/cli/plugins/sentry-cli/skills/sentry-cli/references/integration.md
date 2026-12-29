@@ -11,7 +11,7 @@ requires:
 
 Work with Sentry integrations
 
-### `sentry integration add <provider> [<org>]`
+### `sentry integration add <provider> [<org>/] <account>`
 
 Connect a GitHub account to an organization
 
@@ -19,10 +19,7 @@ Connect a GitHub account to an organization
 
 | Argument | Description |
 |----------|-------------|
-| `<provider> [<org>]` | github [&lt;org&gt;/] - Provider to connect (only github) and Sentry organization (auto-detected if omitted) |
-
-**Flags:**
-- `--github-org <value> - Required: GitHub organization or personal account to connect, the one that owns the repository`
+| `<provider> [<org>/] <account>` | github [&lt;org&gt;/] &lt;account&gt; - Provider to connect (only github), Sentry organization with a trailing slash (auto-detected if omitted), and GitHub organization or personal account |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -30,23 +27,23 @@ Connect a GitHub account to an organization
 |-------|------|-------------|
 | `org` | string | Organization slug |
 | `provider` | string | Provider key (github) |
-| `githubOrg` | string | GitHub account the command asked to connect |
+| `account` | string | Provider account the command asked to connect |
 | `status` | string | How the install ended; only completed exits with 0 |
 | `integrationId` | string \| null | Integration ID, when completed |
-| `githubAccount` | string \| null | Connected GitHub account, when completed |
+| `connectedAccount` | string \| null | Provider account that was connected, when completed |
 | `detail` | string \| null | Why the install did not complete |
 
 **Examples:**
 
 ```bash
 # Connect the GitHub organization or personal account that owns the repository (auto-detect Sentry org)
-sentry integration add github --github-org my-github-org
+sentry integration add github my-github-org
 
 # Connect it to a specific Sentry organization
-sentry integration add github my-org/ --github-org my-github-org
+sentry integration add github my-org/ my-github-org
 
 # Agents: waits up to 30 minutes for a person to approve the link on stderr, so run it in the background or without a timeout
-sentry integration add github my-org/ --github-org my-github-org --json
+sentry integration add github my-org/ my-github-org --json
 
 # If that was stopped, the link still works: after the approval, check here before adding again
 sentry integration list my-org/ --fresh

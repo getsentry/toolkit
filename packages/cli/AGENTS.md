@@ -1213,7 +1213,7 @@ Don't copy a pattern from a neighboring file without this check. The wizards wer
 | Table/markdown output | `src/lib/formatters/` directory |
 | Pagination | `src/lib/db/pagination.ts`, `src/lib/list-command.ts` |
 | Independent async work over a list (instead of `await` in a loop) | `src/lib/fan-out.ts` (`mapBounded(items, fn, concurrency)`): pass `ORG_FANOUT_CONCURRENCY` for API calls, `CONCURRENCY_LIMIT` (`src/lib/scan/constants.ts`) for local files. Oxlint's `no-await-in-loop` is on for the whole repo, tests included. A loop that must stay sequential (cursor pages, polling, retries, ordered writes, first match wins) gets `// oxlint-disable-next-line no-await-in-loop -- <reason>`. |
-| Waiting for an API result | `src/lib/polling.ts` (`poll`): return `null` from `fetchState` to keep waiting after an error that may pass. `sentry-cli/use-poll-helper` rejects a loop that sleeps in `src/commands/` (except `local/`) and `src/lib/api/`; a bounded `for` retry and `abortableSleep` streams pass. |
+| Waiting for an API result | `src/lib/polling.ts` (`poll`): return `null` from `fetchState`, or pass `onError`, which also honors `Retry-After`, to keep waiting after an error that may pass. `sentry-cli/use-poll-helper` rejects a loop that sleeps in `src/commands/` (except `local/`) and `src/lib/api/`; a bounded `for` retry and `abortableSleep` streams pass. |
 | The host or `owner/repo` of a git remote | `src/lib/git.ts` (`getRemoteHost`, `parseRemoteUrl`). `sentry-cli/no-git-host-regex` rejects a regex that names a git host. |
 | Error classes | `src/lib/errors.ts` (never create ad-hoc error types) |
 | Search query building | `src/lib/search-query.ts` (wraps `@sentry/toolkit-core/search-query`), `src/lib/arg-parsing.ts` |

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { RateLimitError } from "../../src/lib/errors.js";
 import {
   abortableSleep,
   parsePollInterval,
@@ -52,6 +53,48 @@ describe("poll", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await expect(result).resolves.toBe(true);
     expect(stdoutWrite).not.toHaveBeenCalled();
+  });
+
+  test("onError keeps polling, and waits as long as a 429 asks", async () => {
+    vi.useFakeTimers();
+    const fetchState = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new RateLimitError("/x/", 5000))
+      .mockResolvedValue("done");
+    const onError = vi.fn<(error: unknown) => void>();
+    const result = poll({
+      fetchState,
+      onError,
+      shouldStop: () => true,
+      pollIntervalMs: 1000,
+    });
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchState).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(fetchState).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toBe("done");
+    expect(onError).toHaveBeenCalledTimes(2);
+  });
+
+  test("an error stops the polling when onError is missing or throws", async () => {
+    const fetchState = async () => {
+      throw new Error("offline");
+    };
+    await expect(poll({ fetchState, shouldStop: () => true })).rejects.toThrow(
+      "offline",
+    );
+    await expect(
+      poll({
+        fetchState,
+        shouldStop: () => true,
+        onError: () => {
+          throw new Error("gave up");
+        },
+      }),
+    ).rejects.toThrow("gave up");
   });
 });
 

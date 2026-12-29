@@ -5,7 +5,7 @@
  * Used by commands that need to wait for async operations to complete.
  */
 
-import { TimeoutError } from "./errors.js";
+import { RateLimitError, TimeoutError } from "./errors.js";
 import { isPlainOutput } from "./formatters/plain-detect.js";
 import {
   formatProgressLine,
@@ -30,6 +30,12 @@ const DEFAULT_TIMEOUT_MS = 360_000;
 export type PollOptions<T> = {
   /** Function to fetch current state */
   fetchState: () => Promise<T | null>;
+  /**
+   * Called when `fetchState` throws. Return to keep polling, or throw to stop.
+   * After a 429, the next poll waits as long as Sentry asked. Without it,
+   * any error stops the polling.
+   */
+  onError?: (error: unknown) => void;
   /** Predicate to determine if polling should stop */
   shouldStop: (state: T) => boolean;
   /** Get progress message from state. Without it, nothing is shown. */
@@ -75,6 +81,7 @@ export type PollOptions<T> = {
 export async function poll<T>(options: PollOptions<T>): Promise<T> {
   const {
     fetchState,
+    onError,
     shouldStop,
     getProgressMessage,
     json = false,
@@ -91,8 +98,20 @@ export async function poll<T>(options: PollOptions<T>): Promise<T> {
 
   try {
     while (Date.now() - startTime < timeoutMs) {
-      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-      const state = await fetchState();
+      let state: T | null = null;
+      let waitMs = pollIntervalMs;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
+        state = await fetchState();
+      } catch (error) {
+        if (!onError) {
+          throw error;
+        }
+        onError(error);
+        if (error instanceof RateLimitError) {
+          waitMs = Math.max(waitMs, error.retryAfterMs ?? 0);
+        }
+      }
 
       if (state) {
         // Always call getProgressMessage (callers may rely on the callback
@@ -106,7 +125,7 @@ export async function poll<T>(options: PollOptions<T>): Promise<T> {
       }
 
       // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
 
     throw new TimeoutError(timeoutMessage, timeoutHint);

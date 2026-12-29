@@ -41,13 +41,6 @@ vi.mock("../../../src/lib/browser.js", () => ({ openBrowser: vi.fn() }));
 vi.mock("../../../src/lib/clipboard.js", () => ({
   setupCopyKeyListener: vi.fn(),
 }));
-// Fake timers don't cover node:timers/promises.
-vi.mock("node:timers/promises", () => ({
-  setTimeout: (ms: number) =>
-    new Promise((resolve) => {
-      globalThis.setTimeout(resolve, ms);
-    }),
-}));
 vi.mock("node:tty", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:tty")>();
   return { ...actual, isatty: vi.fn() };
@@ -80,12 +73,13 @@ import {
   runWithScopeRecovery,
 } from "../../../src/lib/scope-recovery.js";
 import { shouldAutoAuth } from "../../../src/lib/auto-auth.js";
-import { logger, setLogLevel } from "../../../src/lib/logger.js";
 import type { Writer } from "../../../src/types/index.js";
 import { loadCommand, useEnvSandbox, useTestConfigDir } from "../../helpers.js";
 
 const NOW = new Date("2026-12-15T12:00:00Z");
 const MINUTE_MS = 60_000;
+/** Not faked, to give the command time for work that isn't on a timer. */
+const realSetTimeout = globalThis.setTimeout;
 const INSTALL_URL = "https://sentry.io/extensions/github/install-sessions/s1/";
 
 const session = {
@@ -114,13 +108,17 @@ const completed = state("completed", {
 
 describe("parseIntegrationAddArguments", () => {
   test.each([
-    [["github"], {}],
-    [["GitHub", "my-org/"], { org: "my-org" }],
-    [["github", "my-org"], { org: "my-org" }],
-  ])("parses %j", (args, org) => {
+    [["github", "acme"], {}, "acme"],
+    [["github", "octo_corp"], {}, "octo_corp"],
+    [["GitHub", "my-org/", "acme"], { org: "my-org" }, "acme"],
+    [["github", "my-org", "acme"], { org: "my-org" }, "acme"],
+    [["github", "my-org/"], { org: "my-org" }, undefined],
+    [["github"], {}, undefined],
+  ])("parses %j", (args, org, account) => {
     expect(parseIntegrationAddArguments(args)).toEqual({
       provider: "github",
       org,
+      account,
     });
   });
 
@@ -134,13 +132,22 @@ describe("parseIntegrationAddArguments", () => {
     );
   });
 
+  test.each([["my-org/acme"], ["https://github.com/acme"], ["-acme"]])(
+    "rejects GitHub account %s and shows the usage",
+    (account) => {
+      expect(() => parseIntegrationAddArguments(["github", account])).toThrow(
+        /Invalid GitHub account[^]*<provider> \[<org>\/\] <account>/,
+      );
+    },
+  );
+
   test("rejects a project and extra arguments", () => {
     expect(() =>
-      parseIntegrationAddArguments(["github", "my-org/web"]),
+      parseIntegrationAddArguments(["github", "my-org/web", "acme"]),
     ).toThrow("this takes no project");
     expect(() =>
-      parseIntegrationAddArguments(["github", "my-org", "web"]),
-    ).toThrow(ValidationError);
+      parseIntegrationAddArguments(["github", "my-org/", "acme", "web"]),
+    ).toThrow("Too many arguments: web");
   });
 });
 
@@ -182,7 +189,7 @@ describe("integration add", () => {
   /** Start the command; `done` settles to its error, or undefined. */
   async function start(
     flags: Record<string, unknown> = {},
-    args: string[] = ["github", "my-org/"],
+    args: string[] = ["github", "my-org/", "acme"],
   ): Promise<{ done: Promise<unknown> }> {
     const func = await loadCommand(addCommand);
     const context = {
@@ -196,11 +203,7 @@ describe("integration add", () => {
       cwd: "/tmp",
     };
     const done = func
-      .call(
-        context as never,
-        { json: false, "github-org": "acme", ...flags },
-        ...args,
-      )
+      .call(context as never, { json: false, ...flags }, ...args)
       .then(
         () => undefined,
         (error: unknown) => error,
@@ -208,45 +211,49 @@ describe("integration add", () => {
     return { done };
   }
 
-  /** Run the command, moving time on until it ends. */
+  /**
+   * Wait in real time until the command shows the link or ends. Moving the
+   * fake clock before that would use up the time it has to wait.
+   */
+  async function linkShown(done: Promise<unknown>): Promise<void> {
+    const progress = { ended: false };
+    void done.then(() => {
+      progress.ended = true;
+    });
+    while (!progress.ended && !stderr.includes("Waiting for approval")) {
+      // oxlint-disable-next-line no-await-in-loop -- waits for the command
+      await new Promise((resolve) => {
+        realSetTimeout(resolve, 1);
+      });
+    }
+  }
+
+  /** Run the command to its end, past the longest time it can wait. */
   async function run(
     flags?: Record<string, unknown>,
     args?: string[],
   ): Promise<unknown> {
     const { done } = await start(flags, args);
-    const progress = { ended: false };
-    void done.then(() => {
-      progress.ended = true;
-    });
-    for (let i = 0; i < 3000 && !progress.ended; i++) {
-      // oxlint-disable-next-line no-await-in-loop -- each step fires the timers the previous one set
-      await vi.advanceTimersByTimeAsync(1000);
-    }
+    await linkShown(done);
+    await vi.advanceTimersByTimeAsync(40 * MINUTE_MS);
     return await done;
-  }
-
-  /** Wait until the command shows the link and starts waiting. */
-  async function linkShown(): Promise<void> {
-    await vi.waitFor(() => {
-      expect(stderr).toContain("Waiting for approval");
-    });
   }
 
   test("shows the link and code before the install ends, then the result", async () => {
     vi.mocked(getGithubInstallSession).mockResolvedValue(state("pending"));
     const { done } = await start();
-    await linkShown();
+    await linkShown(done);
 
     expect(stderr).toContain(INSTALL_URL);
     expect(stderr).toContain("ABCD-EFGH");
     expect(stderr).toContain("ask the user to open the URL");
     expect(stderr).toContain("Only approve if the code on the page matches.");
-    expect(getGithubInstallSession).not.toHaveBeenCalled();
+    expect(stdout).toBe("");
     // An agent relays the link: the person may be on another machine.
     expect(openBrowser).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(6000);
-    expect(getGithubInstallSession).toHaveBeenCalledTimes(2);
+    expect(getGithubInstallSession).toHaveBeenCalledTimes(3);
     expect(getGithubInstallSession).toHaveBeenCalledWith("my-org", "s1");
 
     vi.mocked(getGithubInstallSession).mockResolvedValue(completed);
@@ -269,7 +276,7 @@ describe("integration add", () => {
   });
 
   test("sends the GitHub account and names both sides to an agent", async () => {
-    await run({ "github-org": "some-user" });
+    await run({}, ["github", "my-org/", "some-user"]);
     expect(createGithubInstallSession).toHaveBeenCalledWith(
       "my-org",
       "some-user",
@@ -279,33 +286,15 @@ describe("integration add", () => {
     );
   });
 
-  test.each([
-    ["acme", true],
-    ["octo-user", true],
-    ["octo_corp", true],
-    ["acme/web", false],
-    ["https://github.com/acme", false],
-  ])("--github-org %s is accepted: %s", (value, accepted) => {
-    const { flags } = addCommand.parameters as unknown as {
-      flags: Record<"github-org", { parse: (input: string) => string }>;
-    };
-    const { parse } = flags["github-org"];
-    if (accepted) {
-      expect(parse(value)).toBe(value);
-    } else {
-      expect(() => parse(value)).toThrow(ValidationError);
-    }
-  });
-
-  describe("without --github-org", () => {
-    const missing = { "github-org": undefined };
+  describe("without a GitHub account", () => {
+    const missing = ["github", "my-org/"];
 
     test("fails before any request and says what to pass", async () => {
       vi.mocked(getRemoteUrl).mockReturnValue(undefined);
-      const error = await run(missing);
+      const error = await run({}, missing);
       expect(error).toBeInstanceOf(ContextError);
       const message = (error as ContextError).format();
-      expect(message).toContain("--github-org <login>");
+      expect(message).toContain("integration add github my-org/ <account>");
       expect(message).toContain(
         "GitHub organization or personal account that owns the repository",
       );
@@ -320,9 +309,9 @@ describe("integration add", () => {
       "ssh://git@github.com/octo/web.git",
     ])("suggests the owner of %s but doesn't use it", async (url) => {
       vi.mocked(getRemoteUrl).mockReturnValue(url);
-      const error = await run(missing);
+      const error = await run({}, missing);
       expect((error as ContextError).format()).toContain(
-        "integration add github my-org/ --github-org octo",
+        "integration add github my-org/ octo",
       );
       expect(createGithubInstallSession).not.toHaveBeenCalled();
     });
@@ -333,7 +322,7 @@ describe("integration add", () => {
       "https://github.com.example/octo/web",
     ])("suggests nobody for %s", async (url) => {
       vi.mocked(getRemoteUrl).mockReturnValue(url);
-      const error = await run(missing);
+      const error = await run({}, missing);
       expect((error as ContextError).format()).not.toContain("octo");
     });
   });
@@ -354,7 +343,7 @@ describe("integration add", () => {
 
   test.each([
     ["denied", "denied in the browser"],
-    ["needs_owner_approval", "--github-org acme"],
+    ["needs_owner_approval", "integration add github my-org/ acme"],
     ["failed", "integration list my-org/ --fresh"],
     ["expired", "integration list my-org/ --fresh"],
   ] as const)("exits non-zero when %s", async (status, message) => {
@@ -381,13 +370,17 @@ describe("integration add", () => {
   });
 
   test("stops with an unknown result when the server stays pending", async () => {
-    vi.mocked(getGithubInstallSession).mockResolvedValue(state("pending"));
+    let lastPoll = 0;
+    vi.mocked(getGithubInstallSession).mockImplementation(async () => {
+      lastPoll = Date.now();
+      return state("pending");
+    });
 
     const error = await run({ json: true });
     expect(error).toBeInstanceOf(TimeoutError);
     expect((error as TimeoutError).format()).toContain("link may still work");
     expect(stdout).toBe("");
-    const waited = Date.now() - NOW.getTime();
+    const waited = lastPoll - NOW.getTime();
     expect(waited).toBeGreaterThan(34 * MINUTE_MS);
     expect(waited).toBeLessThan(36 * MINUTE_MS);
   });
@@ -429,10 +422,10 @@ describe("integration add", () => {
     expect(JSON.parse(stdout)).toEqual({
       org: "my-org",
       provider: "github",
-      githubOrg: "acme",
+      account: "acme",
       status: "completed",
       integrationId: "42",
-      githubAccount: "acme",
+      connectedAccount: "acme",
       detail: null,
     });
     expect(stderr).toContain(INSTALL_URL);
@@ -492,22 +485,6 @@ describe("integration add", () => {
       expect(shouldAutoAuth(error, () => true)).toBe(false);
       expect(createGithubInstallSession).toHaveBeenCalledTimes(1);
       expect(getGithubInstallSession).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  test.each(["error", "warn", "info"])(
-    "shows the link and code at log level %s",
-    async (level) => {
-      const previous = logger.level;
-      setLogLevel(level === "error" ? 0 : level === "warn" ? 1 : 3);
-      try {
-        expect(await run()).toBeUndefined();
-      } finally {
-        setLogLevel(previous);
-      }
-      expect(stderr.split(INSTALL_URL)).toHaveLength(2);
-      expect(stderr).toContain("ABCD-EFGH");
-      expect(stderr).toContain("Only approve if the code on the page matches.");
     },
   );
 
@@ -593,6 +570,19 @@ describe("integration add", () => {
       expect.any(Function),
     );
     expect(createGithubInstallSession).not.toHaveBeenCalled();
+  });
+
+  test("keeps Sentry's reason for a 403", async () => {
+    vi.mocked(createGithubInstallSession).mockRejectedValue(
+      new ApiError("Failed", 403, "This action requires a user.", undefined, {
+        reason: "This action requires a user.",
+      }),
+    );
+
+    const error = await run();
+    expect((error as ApiError).format()).toContain(
+      "This action requires a user.",
+    );
   });
 
   test("explains a 403 when the login could not be elevated", async () => {

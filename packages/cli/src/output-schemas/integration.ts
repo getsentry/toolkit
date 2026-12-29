@@ -73,9 +73,9 @@ export const IntegrationDeleteOutputSchema = object({
 export const IntegrationAddOutputSchema = object({
   org: pipe(string(), description("Organization slug")),
   provider: pipe(string(), description("Provider key (github)")),
-  githubOrg: pipe(
+  account: pipe(
     string(),
-    description("GitHub account the command asked to connect"),
+    description("Provider account the command asked to connect"),
   ),
   status: pipe(
     picklist([
@@ -91,9 +91,9 @@ export const IntegrationAddOutputSchema = object({
     nullable(string()),
     description("Integration ID, when completed"),
   ),
-  githubAccount: pipe(
+  connectedAccount: pipe(
     nullable(string()),
-    description("Connected GitHub account, when completed"),
+    description("Provider account that was connected, when completed"),
   ),
   detail: pipe(
     nullable(string()),
