@@ -44,7 +44,6 @@ describe("find_investigations", () => {
               "automation": {
                 "id": "9",
                 "name": "Checkout latency",
-                "strategy": "scheduled_investigation",
               },
               "runId": "18",
               "type": "automation",

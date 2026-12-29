@@ -122,9 +122,6 @@ describe("get_investigation", () => {
               "title": "Latency",
             },
             {
-              "embed": {
-                "name": "chart",
-              },
               "embedSource": "op:db",
               "embedSummary": "Repeated queries",
               "kind": "embed",
@@ -139,7 +136,6 @@ describe("get_investigation", () => {
             "automation": {
               "id": "7",
               "name": "Slow pages",
-              "strategy": "scheduled_investigation",
             },
             "runId": "8",
             "type": "automation",
@@ -151,7 +147,7 @@ describe("get_investigation", () => {
     `);
   });
 
-  it("keeps only the workflow status from the report", async () => {
+  it("uses the report status when workflowStatus is missing", async () => {
     mswServer.use(
       http.get(path, () =>
         HttpResponse.json({
@@ -169,9 +165,25 @@ describe("get_investigation", () => {
     const { investigation } = payload(
       await getInvestigation.handler(params, context),
     );
-    expect(investigation.workflowReport).toEqual({ status: "running" });
-    expect(investigation.workflowStatus).toBeUndefined();
+    expect(investigation.workflowStatus).toBe("running");
+    expect(investigation).not.toHaveProperty("workflowReport");
     expect(investigation.trigger).toBeUndefined();
+  });
+
+  it("prefers an explicit workflowStatus over the report status", async () => {
+    mswServer.use(
+      http.get(path, () =>
+        HttpResponse.json({
+          ...notebook,
+          workflowStatus: "succeeded",
+          workflowReport: { status: "running" },
+        }),
+      ),
+    );
+    const { investigation } = payload(
+      await getInvestigation.handler(params, context),
+    );
+    expect(investigation.workflowStatus).toBe("succeeded");
   });
 
   it("provides the original manual question without exposing the user profile", async () => {
@@ -223,6 +235,7 @@ describe("get_investigation", () => {
       await getInvestigation.handler(params, context),
     );
     expect(investigation.trigger?.detector).toEqual(detector);
+    expect(investigation.workflowStatus).toBeUndefined();
     expect(investigation.blocks).toHaveLength(32);
     expect(investigation.blocks[0]?.content).toContain(
       "100 characters omitted",

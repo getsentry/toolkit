@@ -8,7 +8,6 @@ export const InvestigationTriggerSchema = z.object({
     .object({
       id: z.string(),
       name: z.string().nullable(),
-      strategy: z.string().optional(),
     })
     .optional(),
   detector: z
@@ -26,7 +25,6 @@ const investigationBlockSchema = z.object({
   content: z.string(),
   generationPrompt: z.string().nullish(),
   staleAt: z.string().nullish(),
-  embed: z.object({ name: z.string() }).optional().catch(undefined),
   embedSource: z.string().nullish(),
   embedSummary: z.string().nullish(),
   outputStatus: z.string().optional(),
@@ -65,10 +63,18 @@ export const InvestigationListSchema = z.array(
   investigationSummarySchema.extend({ dateUpdated: z.string() }),
 );
 
-export const InvestigationSchema = investigationSummarySchema.extend({
-  summaryDescription: z.string().nullish(),
-  source: z.object({ prompt: z.string() }).optional().catch(undefined),
-  // Some detail responses only include workflow status on the optional report.
-  workflowReport: z.object({ status: z.string() }).optional().catch(undefined),
-  blocks: z.array(investigationBlockSchema),
-});
+export const InvestigationSchema = investigationSummarySchema
+  .extend({
+    summaryDescription: z.string().nullish(),
+    source: z.object({ prompt: z.string() }).optional().catch(undefined),
+    workflowReport: z
+      .object({ status: z.string() })
+      .optional()
+      .catch(undefined),
+    blocks: z.array(investigationBlockSchema),
+  })
+  // Detail reads can return the same workflow status under the report.
+  .transform(({ workflowReport, ...investigation }) => ({
+    ...investigation,
+    workflowStatus: investigation.workflowStatus ?? workflowReport?.status,
+  }));

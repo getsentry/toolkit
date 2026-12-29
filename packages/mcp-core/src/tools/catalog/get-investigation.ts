@@ -30,7 +30,6 @@ const blockOutputSchema = z.object({
     })
     .optional(),
   outputStatus: z.string().optional(),
-  embed: z.object({ name: z.string() }).optional(),
   embedSource: z.string().optional(),
   embedSummary: z.string().optional(),
 });
@@ -39,7 +38,6 @@ export const getInvestigationOutputSchema = z.object({
   investigation: investigationSummaryOutputSchema.extend({
     summaryDescription: z.string().optional(),
     source: z.object({ prompt: z.string() }).optional(),
-    workflowReport: z.object({ status: z.string() }).optional(),
     blocks: z
       .array(blockOutputSchema)
       .describe(`First ${MAX_INVESTIGATION_BLOCKS} blocks in notebook order.`),
@@ -59,7 +57,6 @@ function mapBlock(
     staleAt: block.staleAt ?? undefined,
     output: markdown || tableMarkdown ? { markdown, tableMarkdown } : undefined,
     outputStatus: block.outputStatus,
-    embed: block.embed && { name: block.embed.name },
     embedSource: clip(block.embedSource),
     embedSummary: clip(block.embedSummary),
   };
@@ -108,9 +105,6 @@ export default defineTool({
         ),
         summaryDescription: clip(investigation.summaryDescription),
         source: prompt ? { prompt } : undefined,
-        workflowReport: investigation.workflowReport && {
-          status: investigation.workflowReport.status,
-        },
         blocks: investigation.blocks
           .slice(0, MAX_INVESTIGATION_BLOCKS)
           .map(mapBlock),
