@@ -15,7 +15,7 @@ import {
 export const MAX_INVESTIGATION_BLOCKS = 32;
 
 const blockOutputSchema = z.object({
-  kind: z.string(),
+  kind: z.string().optional(),
   title: z.string().optional(),
   generationPrompt: z.string().optional(),
   staleAt: z
@@ -50,13 +50,13 @@ function mapBlock(
   const markdown = clip(block.output?.markdown);
   const tableMarkdown = clip(block.output?.tableMarkdown);
   return {
-    kind: block.kind,
+    kind: block.kind ?? undefined,
     title: block.title || undefined,
     content: clip(block.content),
     generationPrompt: clip(block.generationPrompt),
     staleAt: block.staleAt ?? undefined,
     output: markdown || tableMarkdown ? { markdown, tableMarkdown } : undefined,
-    outputStatus: block.outputStatus,
+    outputStatus: block.outputStatus ?? undefined,
     embedSource: clip(block.embedSource),
     embedSummary: clip(block.embedSummary),
   };

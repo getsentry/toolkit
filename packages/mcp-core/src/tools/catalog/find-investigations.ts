@@ -17,7 +17,9 @@ import {
 
 export const findInvestigationsOutputSchema = z.object({
   investigations: z.array(
-    investigationSummaryOutputSchema.extend({ dateUpdated: z.string() }),
+    investigationSummaryOutputSchema.extend({
+      dateUpdated: z.string().optional(),
+    }),
   ),
   nextCursor: z.string().nullable(),
 });
@@ -79,7 +81,7 @@ export default defineTool({
           investigation,
           api.getInvestigationUrl(organizationSlug, investigation.id),
         ),
-        dateUpdated: investigation.dateUpdated,
+        dateUpdated: investigation.dateUpdated ?? undefined,
       })),
       nextCursor,
     });

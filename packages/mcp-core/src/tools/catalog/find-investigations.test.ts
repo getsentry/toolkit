@@ -57,6 +57,46 @@ describe("find_investigations", () => {
     `);
   });
 
+  it("keeps the page when summaries have partial metadata", async () => {
+    const trigger = {
+      type: "detector",
+      automation: null,
+      detector: { name: "Latency", type: null },
+    };
+    mswServer.use(
+      http.get(path, () =>
+        HttpResponse.json([
+          { id: "42" },
+          {
+            id: "43",
+            title: null,
+            status: null,
+            dateUpdated: null,
+            trigger,
+          },
+        ]),
+      ),
+    );
+    const result = await findInvestigations.handler(
+      input.parse({ organizationSlug }),
+      context,
+    );
+    const data = getStructuredContent(result);
+    expect(findInvestigationsOutputSchema.parse(data)).toEqual(data);
+    const base = `https://${organizationSlug}.sentry.io/seer/investigations`;
+    expect(data).toEqual({
+      investigations: [
+        { id: "42", url: `${base}/42/` },
+        {
+          id: "43",
+          url: `${base}/43/`,
+          trigger,
+        },
+      ],
+      nextCursor: null,
+    });
+  });
+
   it.each([
     { archived: true },
     { trigger: "me" },

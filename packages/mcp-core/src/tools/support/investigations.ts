@@ -15,8 +15,8 @@ export function clip(value: string | null | undefined) {
 export const investigationSummaryOutputSchema = z.object({
   id: z.string(),
   url: z.string(),
-  title: z.string(),
-  status: z.string(),
+  title: z.string().optional(),
+  status: z.string().optional(),
   workflowStatus: z.string().optional(),
   summary: z.string().optional(),
   trigger: InvestigationTriggerSchema.optional(),
@@ -29,10 +29,10 @@ export function mapInvestigationSummary(
   return {
     id: investigation.id,
     url,
-    title: investigation.title,
-    status: investigation.status,
+    title: investigation.title ?? undefined,
+    status: investigation.status ?? undefined,
     workflowStatus: investigation.workflowStatus ?? undefined,
     summary: clip(investigation.summary),
-    trigger: investigation.trigger,
+    trigger: investigation.trigger ?? undefined,
   };
 }

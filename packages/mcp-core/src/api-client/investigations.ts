@@ -2,32 +2,32 @@ import { z } from "zod";
 
 // Select only the trigger details safe to return. A user trigger also contains a profile.
 export const InvestigationTriggerSchema = z.object({
-  type: z.string(),
-  runId: z.string().optional(),
+  type: z.string().nullish(),
+  runId: z.string().nullish(),
   automation: z
     .object({
-      id: z.string(),
-      name: z.string().nullable(),
+      id: z.string().nullish(),
+      name: z.string().nullish(),
     })
-    .optional(),
+    .nullish(),
   detector: z
     .object({
-      id: z.string(),
-      name: z.string().nullable(),
-      type: z.string().nullable(),
+      id: z.string().nullish(),
+      name: z.string().nullish(),
+      type: z.string().nullish(),
     })
-    .optional(),
+    .nullish(),
 });
 
 const investigationBlockSchema = z.object({
-  kind: z.string(),
-  title: z.string(),
-  content: z.string(),
+  kind: z.string().nullish(),
+  title: z.string().nullish(),
+  content: z.string().nullish(),
   generationPrompt: z.string().nullish(),
   staleAt: z.string().nullish(),
   embedSource: z.string().nullish(),
   embedSummary: z.string().nullish(),
-  outputStatus: z.string().optional(),
+  outputStatus: z.string().nullish(),
   output: z
     .object({
       markdown: z.string().nullish(),
@@ -50,17 +50,17 @@ export type InvestigationTriggerFilter =
 
 const investigationSummarySchema = z.object({
   id: z.string(),
-  title: z.string(),
-  status: z.string(),
+  title: z.string().nullish(),
+  status: z.string().nullish(),
   summary: z.string().nullish(),
-  trigger: InvestigationTriggerSchema.optional().catch(undefined),
+  trigger: InvestigationTriggerSchema.nullish().catch(undefined),
   workflowStatus: z.string().nullish(),
 });
 
 export type InvestigationSummary = z.infer<typeof investigationSummarySchema>;
 
 export const InvestigationListSchema = z.array(
-  investigationSummarySchema.extend({ dateUpdated: z.string() }),
+  investigationSummarySchema.extend({ dateUpdated: z.string().nullish() }),
 );
 
 export const InvestigationSchema = investigationSummarySchema

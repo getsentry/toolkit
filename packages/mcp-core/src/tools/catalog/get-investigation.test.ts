@@ -147,6 +147,43 @@ describe("get_investigation", () => {
     `);
   });
 
+  it("keeps findings when block and trigger metadata is missing or null", async () => {
+    const trigger = {
+      type: null,
+      runId: "8",
+      automation: { name: null, id: "7" },
+    };
+    mswServer.use(
+      http.get(path, () =>
+        HttpResponse.json({
+          id: "42",
+          trigger,
+          blocks: [
+            {
+              kind: null,
+              title: null,
+              content: "Saved notes",
+              outputStatus: null,
+            },
+            { content: null, output: { tableMarkdown: "p95: 3s" } },
+          ],
+        }),
+      ),
+    );
+    const { investigation } = payload(
+      await getInvestigation.handler(params, context),
+    );
+    expect(investigation).toEqual({
+      id: "42",
+      url: `https://${org}.sentry.io/seer/investigations/42/`,
+      trigger,
+      blocks: [
+        { content: "Saved notes" },
+        { output: { tableMarkdown: "p95: 3s" } },
+      ],
+    });
+  });
+
   it("uses the report status when workflowStatus is missing", async () => {
     mswServer.use(
       http.get(path, () =>
