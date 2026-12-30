@@ -35,6 +35,8 @@ import getAlertOptions from "./get-alert-options";
 import updateAlertRule from "./update-alert-rule";
 import createAlertRule from "./create-alert-rule";
 import deleteAlertRule from "./delete-alert-rule";
+import findInvestigations from "./find-investigations";
+import getInvestigation from "./get-investigation";
 import getIssueDetails from "./get-issue-details";
 import getEventStacktrace from "./get-event-stacktrace";
 import getIssueActivity from "./get-issue-activity";
@@ -177,6 +179,8 @@ const catalogTools = withFreshReadInputs({
   update_alert_rule: updateAlertRule,
   create_alert_rule: createAlertRule,
   delete_alert_rule: deleteAlertRule,
+  find_investigations: findInvestigations,
+  get_investigation: getInvestigation,
   get_issue_details: getIssueDetails,
   get_event_stacktrace: getEventStacktrace,
   get_issue_activity: getIssueActivity,
