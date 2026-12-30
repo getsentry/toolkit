@@ -776,7 +776,7 @@ export function initSentry(
       defaultIntegrations: Sentry.getDefaultIntegrationsWithoutPerformance(),
     }),
     // Keep v10's transaction model: dashboards and alerts rely on scope tags
-    // on transactions, and beforeSendTransaction scrubs server_name.
+    // on transactions, and beforeSendTransaction normalizes HTTP spans.
     traceLifecycle: "static",
     // Shipped bundles strip these hooks via the `__SENTRY_CHANNEL_INJECTION__`
     // build define; this keeps unbundled runs (dev, tests) consistent.
@@ -852,19 +852,17 @@ export function initSentry(
     // Propagate traces to Sentry API for distributed tracing
     tracePropagationTargets: getSentryTracePropagationTargets(),
 
+    // The host name can identify the user (PII).
+    dataCollection: { hostName: false },
+
     beforeSendMetric: scrubAnonymousMetric,
 
     beforeSendTransaction: (event) => {
-      // Remove server_name which may contain hostname (PII)
-      delete event.server_name;
       normalizeHttpSpans(event);
       return event;
     },
 
     beforeSend: (event) => {
-      // Remove server_name which may contain hostname (PII)
-      delete event.server_name;
-
       // EPIPE errors are expected when stdout is piped and the consumer closes
       // early (e.g., `sentry issue list | head`). Not actionable — drop them.
       if (isEpipeError(event)) {
