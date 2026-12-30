@@ -62,7 +62,7 @@ The first source that provides both org and project wins. For org-only commands,
 Full issue short IDs, such as `sentry issue view FRONT-ABC`, only need the org:
 `SENTRY_ORG`, `.sentryclirc`, and persistent defaults scope the lookup in that order.
 Use `sentry issue view other-org/FRONT-ABC` to override the configured organization.
-Project aliases retain their associated organization. See [View an issue](../commands/issue/#view-an-issue).
+Project aliases retain their associated organization. See [`sentry issue view`](../commands/issue/#sentry-issue-view).
 
 ### Backward Compatibility
 
@@ -83,7 +83,7 @@ sentry cli defaults                      # Show all current defaults
 sentry cli defaults org --clear          # Clear a specific default
 ```
 
-See [`sentry cli defaults`](../commands/cli/#sentry-cli-defaults-key-value) for full usage.
+See [`sentry cli defaults`](../commands/cli/#sentry-cli-defaults) for full usage.
 
 ### Disabling tips
 

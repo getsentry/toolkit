@@ -11,10 +11,12 @@
     "build": "astro build",
     "test": "node --test test/*.test.mjs",
     "preview": "astro preview",
+    "record-links": "node published-links.mjs",
     "deploy": "wrangler deploy",
     "typecheck": "astro check"
   },
   "dependencies": {
+    "@astrojs/markdown-satteri": "^0.4.9",
     "@astrojs/mdx": "^7.0.8",
     "@astrojs/starlight": "^0.41.5",
     "@sentry/astro": "^11.29.0",

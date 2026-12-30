@@ -1,3 +1,4 @@
+import { satteri } from "@astrojs/markdown-satteri";
 import mdx from "@astrojs/mdx";
 import starlight from "@astrojs/starlight";
 import sentry from "@sentry/astro";
@@ -16,6 +17,8 @@ export default defineConfig({
   base,
   redirects,
   markdown: {
+    // Lets a heading set its own id: `## New wording {#old-id}`.
+    processor: satteri({ features: { headingAttributes: true } }),
     smartypants: false,
     shikiConfig: {
       theme: monochromeCodeTheme,

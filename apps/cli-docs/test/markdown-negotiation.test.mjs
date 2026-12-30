@@ -68,7 +68,7 @@ test("moved pages redirect browsers and Markdown requests", () => {
       assert.deepEqual(route(routes, path, accept), {
         path,
         headers: {
-          Location: "/commands/debug-file/#sentry-debug-file-proguard-upload-orgproject-path",
+          Location: "/commands/debug-file/#sentry-debug-file-proguard-upload",
         },
         status: 308,
       });

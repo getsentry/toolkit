@@ -4,11 +4,11 @@
 export const redirects = {
   "/commands/code-mappings": "/commands/code-mapping/",
   "/commands/dart-symbol-map":
-    "/commands/debug-file/#sentry-debug-file-dart-symbol-map-upload-orgproject-path",
+    "/commands/debug-file/#sentry-debug-file-dart-symbol-map-upload",
   "/commands/debug-files": "/commands/debug-file/",
   "/commands/proguard":
-    "/commands/debug-file/#sentry-debug-file-proguard-upload-orgproject-path",
+    "/commands/debug-file/#sentry-debug-file-proguard-upload",
   "/commands/react-native": "/commands/sourcemap/#react-native-build-steps",
   "/commands/snapshots": "/commands/snapshot/",
-  "/commands/wasm-split": "/commands/debug-file/#sentry-debug-file-wasm-split-input",
+  "/commands/wasm-split": "/commands/debug-file/#sentry-debug-file-wasm-split",
 };

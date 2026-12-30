@@ -23,4 +23,4 @@ such as `spans.additional_attributes.spans.foo`.
 ## Sentry Local
 
 `@local` as the organization reads traces that Sentry Local captured, with no
-login: see [Query a session](./local/#query-a-session-with-local).
+login: see [Query a session](../local/#query-a-session-with-local).
