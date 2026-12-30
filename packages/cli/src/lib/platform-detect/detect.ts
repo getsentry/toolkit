@@ -632,10 +632,15 @@ const SDK_PACKAGES = new Set(
   PLATFORM_SNAPSHOT.flatMap((p) => (p.package ? [p.package] : [])),
 );
 
+const GO_GITHUB_PREFIX = "github.com/";
+
 /** The release registry name of a dependency, such as `npm:@sentry/node`. */
 function registryName(ecosystem: string, dependency: string): string {
   if (ecosystem === "go") {
-    return dependency.replace(/^github\.com\//, "github:");
+    // A Go module path, not a git remote.
+    return dependency.startsWith(GO_GITHUB_PREFIX)
+      ? `github:${dependency.slice(GO_GITHUB_PREFIX.length)}`
+      : dependency;
   }
   return `${REGISTRY_BY_ECOSYSTEM[ecosystem] ?? ecosystem}:${dependency}`;
 }
