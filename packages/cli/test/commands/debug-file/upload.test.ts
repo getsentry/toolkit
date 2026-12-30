@@ -1562,6 +1562,38 @@ describe("sentry debug-file upload", () => {
     expect(stderr()).not.toContain("source map");
   });
 
+  test("uploads a .wasm.map from the same .zip with its module", async () => {
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
+    const buildId = fromHex(WASM_DEBUG_ID.replaceAll("-", ""));
+    await writeFile(
+      join(tempDir, "build.zip"),
+      zipSync({
+        "web/app.wasm": wasmModule([
+          customSection("build_id", byteVector(buildId)),
+        ]),
+        "web/app.wasm.map": new TextEncoder().encode(WASM_SOURCE_MAP),
+        // A map with no module next to it in the archive stays behind.
+        "web/other.wasm.map": new TextEncoder().encode(WASM_SOURCE_MAP),
+      }),
+    );
+    const spy = vi
+      .spyOn(debugFilesApi, "uploadDebugFiles")
+      .mockResolvedValue([]);
+
+    await runUpload([tempDir]);
+    const difs = spy.mock.calls[0]?.[0]?.difs ?? [];
+    expect(difs.map((d) => [d.name, d.debugId])).toEqual([
+      ["app.wasm", WASM_DEBUG_ID],
+      ["app.wasm.map", WASM_DEBUG_ID],
+    ]);
+    const map = difs.find((d) => d.name === "app.wasm.map");
+    expect(JSON.parse((await readDifContentOf(map)).toString("utf8"))).toEqual({
+      ...JSON.parse(WASM_SOURCE_MAP),
+      debugId: WASM_DEBUG_ID,
+    });
+  });
+
   test("a directory named like the source map is not one", async () => {
     await writeWasm();
     await mkdir(join(tempDir, "app.wasm.map"));

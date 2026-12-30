@@ -33,8 +33,8 @@
   stderr gets plain lines instead, with the bytes uploaded at each 10% step.
   `--json` turns progress off, and `SENTRY_LOG_LEVEL=warn` hides the lines.
 - WebAssembly source maps let Sentry symbolicate WASM frames without DWARF.
-  Emscripten's `-gsource-map` and dart2wasm write them. Maps of modules inside a
-  `.zip` are not picked up.
+  Emscripten's `-gsource-map` and dart2wasm write them. A module inside a `.zip`
+  takes its map from the same folder of the archive.
 - Upload a JVM bundle separately via `sentry debug-file upload --type jvm`.
 - Compiled shaders (`.dxil` files from an Unreal Engine cook) are uploaded as
   `dxil` debug files, which let Sentry name the shader that caused a GPU crash.
