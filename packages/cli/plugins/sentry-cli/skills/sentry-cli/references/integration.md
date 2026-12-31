@@ -11,6 +11,44 @@ requires:
 
 Work with Sentry integrations
 
+### `sentry integration add <provider> [<org>/] <account>`
+
+Connect a GitHub account to an organization
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<provider> [<org>/] <account>` | github [&lt;org&gt;/] &lt;account&gt; - Provider to connect (only github), Sentry organization with a trailing slash (auto-detected if omitted), and GitHub organization or personal account |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `provider` | string | Provider key (github) |
+| `account` | string | Provider account the command asked to connect |
+| `status` | string | How the install ended; only completed exits with 0 |
+| `integrationId` | string \| null | Integration ID, when completed |
+| `connectedAccount` | string \| null | Provider account that was connected, when completed |
+| `detail` | string \| null | Why the install did not complete |
+
+**Examples:**
+
+```bash
+# Connect the GitHub organization or personal account that owns the repository (auto-detect Sentry org)
+sentry integration add github my-github-org
+
+# Connect it to a specific Sentry organization
+sentry integration add github my-org/ my-github-org
+
+# Agents: run it in the background or without a timeout, and pass the link on to the user
+sentry integration add github my-org/ my-github-org --json
+
+# If it was stopped, or the result is unknown, check here before adding again
+sentry integration list my-org/ --fresh
+```
+
 ### `sentry integration list [<org/project>]`
 
 List installed integrations

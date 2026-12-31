@@ -425,6 +425,10 @@ describe("formatArgs", () => {
       "[<org>/<project>] <attribute>",
     ],
     [
+      [{ name: "org/", optional: true }, { name: "account" }],
+      "[<org>/] <account>",
+    ],
+    [
       [{ name: "issue", variadic: true }, { name: "assignee" }],
       "<issue...> <assignee>",
     ],

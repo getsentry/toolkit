@@ -2,8 +2,9 @@
  * Integration API functions
  *
  * List, fetch, and uninstall integrations installed on a Sentry organization
- * (GitHub, GitLab, Slack, Jira, ...). Installing new integrations is not
- * supported here: Sentry's install pipeline is browser-session bound.
+ * (GitHub, GitLab, Slack, Jira, ...), and start a GitHub install that a person
+ * approves in the browser. Other providers can't be installed from here:
+ * Sentry's install pipeline is browser-session bound.
  */
 
 import {
@@ -12,11 +13,22 @@ import {
   type ListOrganizationIntegrationsData,
   listOrganizationIntegrations,
 } from "@sentry/api";
+import {
+  type InferOutput,
+  nullish,
+  object,
+  picklist,
+  pipe,
+  regex,
+  string,
+} from "valibot";
 
 import type { SentryIntegration } from "../../types/index.js";
 import { ApiError } from "../errors.js";
 import { useAccountForOrg } from "../region.js";
+import { getControlSiloUrl } from "../sentry-client.js";
 import {
+  apiRequestToRegion,
   getOrgSdkConfig,
   type PaginatedResponse,
   unwrapPaginatedResult,
@@ -147,4 +159,92 @@ export async function deleteIntegration(
   });
 
   unwrapResult(result, `Failed to delete integration '${integrationId}'`);
+}
+
+const GithubInstallSessionSchema = object({
+  /** Session ID, for {@link getGithubInstallSession} */
+  id: string(),
+  /** Sentry page where a person approves the install. Not checked here */
+  installUrl: string(),
+  /** Code the page shows too */
+  userCode: pipe(string(), regex(/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/)),
+});
+
+/** A GitHub install waiting for a person to approve it in the browser. */
+export type GithubInstallSession = InferOutput<
+  typeof GithubInstallSessionSchema
+>;
+
+const GithubInstallSessionStateSchema = object({
+  /**
+   * `pending` until the install ends. An `expired` install that Sentry was
+   * still linking can change once more; the other values are final
+   */
+  status: picklist([
+    "pending",
+    "completed",
+    "denied",
+    "needs_owner_approval",
+    "failed",
+    "expired",
+  ]),
+  /** ID of the installed integration, once completed */
+  integrationId: nullish(pipe(string(), regex(/^\d+$/)), null),
+  /** GitHub account the integration is installed on, once completed */
+  githubAccount: nullish(string(), null),
+  /** Why the install ended, for people */
+  detail: nullish(string(), null),
+});
+
+/** Progress of a {@link GithubInstallSession}. */
+export type GithubInstallSessionState = InferOutput<
+  typeof GithubInstallSessionStateSchema
+>;
+
+/**
+ * Ask Sentry to connect a GitHub account to an organization. Nothing is
+ * installed until a person approves it at the returned URL, and Sentry links
+ * no other account.
+ *
+ * @param orgSlug - Organization slug
+ * @param githubOrg - Login of the GitHub organization or personal account
+ * @throws {ApiError} 400 when Sentry rejects `githubOrg`, 404 when the server doesn't support install sessions or
+ *   they aren't enabled for the org
+ */
+export async function createGithubInstallSession(
+  orgSlug: string,
+  githubOrg: string,
+): Promise<GithubInstallSession> {
+  useAccountForOrg(orgSlug);
+  const { data } = await apiRequestToRegion(
+    getControlSiloUrl(),
+    `/organizations/${encodeURIComponent(orgSlug)}/integrations/github/install-sessions/`,
+    {
+      method: "POST",
+      body: { githubOrg },
+      schema: GithubInstallSessionSchema,
+    },
+  );
+  return data;
+}
+
+/**
+ * Read how far a GitHub install got. Only the user who created the session
+ * can read it. Poll with `disableResponseCache()`, or a cached `pending`
+ * hides the result.
+ *
+ * @param orgSlug - Organization slug the session was created for
+ * @param sessionId - ID from {@link createGithubInstallSession}
+ */
+export async function getGithubInstallSession(
+  orgSlug: string,
+  sessionId: string,
+): Promise<GithubInstallSessionState> {
+  useAccountForOrg(orgSlug);
+  const { data } = await apiRequestToRegion(
+    getControlSiloUrl(),
+    `/organizations/${encodeURIComponent(orgSlug)}/integrations/github/install-sessions/${encodeURIComponent(sessionId)}/`,
+    { schema: GithubInstallSessionStateSchema },
+  );
+  return data;
 }

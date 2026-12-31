@@ -10,4 +10,16 @@ starts the authorization flow, so run it once without those flags first. A
 coding agent is the exception: the CLI prints the approval URL and code for the
 agent to pass on to its user, and waits for the approval.
 
-Installing new integrations from the CLI is not supported yet.
+Connecting GitHub needs the same permission, for the login that starts it and
+for the person who approves it.
+
+## Connecting GitHub
+
+- Compare the code in the browser with the one in the terminal before you approve.
+- If GitHub says that an owner has to approve the app, ask one to do that on
+  GitHub. Then run the command again, and have someone who owns the GitHub
+  account approve it.
+- If the CLI can't connect GitHub to your organization, connect it in the
+  organization's settings instead.
+
+Other integrations can't be installed from the CLI yet.

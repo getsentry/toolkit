@@ -73,7 +73,8 @@ export type PositionalArg = {
   /**
    * The word's placeholder. Each part between `/` or `:` is its own
    * placeholder: `event-id` is `<event-id>`, `org/project` is
-   * `<org>/<project>`, and `name:platform` is `<name>:<platform>`.
+   * `<org>/<project>`, and `name:platform` is `<name>:<platform>`. A word
+   * can end in a separator: `org/` is `<org>/`.
    */
   readonly name: string;
   /**
@@ -106,7 +107,9 @@ function formatArg({
 }: PositionalArg): string {
   const placeholders = name
     .split(NAME_SEPARATOR_RE)
-    .map((part) => (NAME_SEPARATOR_RE.test(part) ? part : `<${part}>`))
+    .map((part) =>
+      part === "" || NAME_SEPARATOR_RE.test(part) ? part : `<${part}>`,
+    )
     .join("");
   const word = `${prefix ? PREFIX_USAGE[prefix] : ""}${placeholders}`;
   if (optional) {
