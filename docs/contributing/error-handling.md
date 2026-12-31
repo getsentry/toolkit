@@ -62,7 +62,7 @@ ApiError (base class)
 - `callEmbeddedAgent` converts provider `APICallError` (4xx, 5xx, and missing status) → `LLMProviderError` immediately after the AI SDK call
 - `callEmbeddedAgent` converts unexpected agent failures (including `NoOutputGeneratedError`) → `logIssue` once + `AgentExecutionError`
 - Defensive handling in `handleAgentToolError` and `formatErrorForUser` for any that slip through
-- AI-powered search tools catch `LLMProviderError` and `AgentExecutionError`, skip query rewriting, and continue with the caller's original query/default parameters
+- Search tools never run a request that the agent wrote. They catch `LLMProviderError` and `AgentExecutionError` when they ask the agent for a suggested fix, and return their result without one
 - The generic formatted provider/agent error remains a last-resort boundary for callers that do not implement a direct fallback
 
 ### Error Categories
@@ -384,8 +384,8 @@ When running in Cloudflare Workers:
 - **ApiClientError to Agent:** `{ error: "Input Error: {toUserMessage()}. You may be able to resolve this by addressing the concern and trying again." }`
 - **ApiServerError to Agent:** `{ error: "Server Error (5xx): {message}. Event ID: {eventId}. This is a system error that cannot be resolved by retrying." }`
 - **LLMProviderError to MCP User (stdio):** Formatted with "**AI Provider Error**" header + details; logged as warning only
-- **LLMProviderError in AI-powered search tools:** Not returned to the MCP user; logged at warning level, then the tool executes normally with the original query/default parameters
-- **AgentExecutionError in AI-powered search tools:** Not returned to the MCP user; issue already filed in `callEmbeddedAgent`, then the tool falls back to the original query/default parameters
+- **LLMProviderError in search tools:** Not returned to the MCP user; logged at warning level, and the result has no suggested fix
+- **AgentExecutionError in search tools:** Not returned to the MCP user; issue already filed in `callEmbeddedAgent`, and the result has no suggested fix
 - **Unhandled LLMProviderError to MCP User (http):** Generic "**Feature Unavailable**" AI-powered features message as a last-resort boundary
 - **Unhandled AgentExecutionError to MCP User:** "**AI Processing Error**" with optional Event ID; does not create a second Sentry issue
 - **ApiClientError to MCP User:** Formatted with "**Input Error**" header and toUserMessage()

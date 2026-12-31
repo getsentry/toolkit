@@ -428,7 +428,7 @@ All API endpoints support time range filtering using either relative or absolute
 
 ### Overview
 
-Before translating queries, the tool fetches available attributes/fields for the organization. This ensures the AI knows about custom attributes specific to the organization.
+When the embedded agent suggests a fix for a search, it can fetch the organization's available attributes/fields. This lets it suggest custom attributes specific to the organization.
 
 ### Tags Endpoint (Errors Dataset)
 
@@ -555,7 +555,7 @@ const allFields = {
 };
 ```
 
-This ensures the AI knows about all available fields when translating queries.
+This ensures the AI knows about all available fields when it suggests a fix.
 
 ### Error Handling
 
@@ -574,7 +574,7 @@ This graceful degradation ensures queries still work even if custom attributes c
 3. **Leverage aggregate functions**: For summaries and statistics
 4. **Include context fields**: Add fields like `project`, `environment` when grouping
 5. **Sort meaningfully**: Use `-count()` for popularity, `-timestamp` for recency
-6. **Handle custom attributes**: Tool automatically fetches org-specific attributes
+6. **Handle custom attributes**: Look up org-specific attributes with `search_attributes`; a search doesn't check them first
 7. **Understand dataset differences**: Each dataset has different capabilities and constraints
 
 ## Implementation Details
@@ -597,7 +597,7 @@ The search_events tool handles the complexity of multiple API patterns:
 
 2. **Field Handling**
    - Aggregate queries: Only includes aggregate functions and groupBy fields
-   - Non-aggregate queries: Uses default fields or AI-specified fields
+   - Non-aggregate queries: Uses the caller's fields, or default fields
    - Validates that sort fields are included in the field list
    - Detects aggregate queries by checking for function syntax in fields
 
