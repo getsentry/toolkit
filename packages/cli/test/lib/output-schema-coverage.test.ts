@@ -13,9 +13,15 @@ import { describe, expect, test } from "vitest";
 import { routes } from "../../src/app.js";
 import { extractAllRoutes, type RouteMap } from "../../src/lib/introspect.js";
 
+const EXPLORE_REASON = "rows hold the -F columns the query asks for";
+
 /** Commands whose JSON output has no fixed shape, with the reason. */
 const EXCEPTIONS: ReadonlyMap<string, string> = new Map([
-  ["sentry explore", "rows hold the -F columns the query asks for"],
+  ["sentry event explore", EXPLORE_REASON],
+  ["sentry log explore", EXPLORE_REASON],
+  ["sentry metric explore", EXPLORE_REASON],
+  ["sentry replay explore", EXPLORE_REASON],
+  ["sentry span explore", EXPLORE_REASON],
   ["sentry api", "returns the response of any Sentry API endpoint"],
   ["sentry schema", "returns any part of the Sentry API schema"],
 ]);

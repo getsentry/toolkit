@@ -102,7 +102,9 @@ describe("getCompletions: Local sessions", () => {
     expect(await values("@local/", ["issue", "view"])).toEqual(selectors);
     expect(await values("@local/w", ["issue", "view"])).toEqual([]);
     expect(await values("@local/w", ["issue", "list"])).toEqual(["@local/web"]);
-    expect(await values("@local/w", ["explore"])).toEqual(["@local/web"]);
+    expect(await values("@local/w", ["event", "explore"])).toEqual([
+      "@local/web",
+    ]);
     // The daemon doesn't serve what these read.
     expect(await values("@local/", ["issue", "resolve"])).toEqual([]);
     expect(await values("@", ["project", "view"])).toEqual([]);

@@ -1460,6 +1460,7 @@ check();`,
     const eventId = "e".repeat(32);
     await ingest(at(sessions, 0), eventId, "error of api");
     const errors = await rows(
+      "event",
       "explore",
       "@local/api",
       "-F",
@@ -1611,7 +1612,7 @@ check();`,
       const missing = await run("event", "view", `@local/web/${id}`);
       expect(missing.stderr).toContain("not found in @local/web");
       const anywhere = await run("event", "view", `@local/${id}`);
-      expect(anywhere.stderr).toContain("explore @local/<session>");
+      expect(anywhere.stderr).toContain("event explore @local/<session>");
       const noId = await run("event", "view", "@local/web");
       expect(noId.stderr).toContain("found no errors in session 'web'");
       const noIssue = await run("issue", "view", "@local/123456789012");

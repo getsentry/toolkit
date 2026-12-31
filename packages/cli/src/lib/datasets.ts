@@ -69,7 +69,7 @@ export function datasetDisplayName(dataset: string): string {
  *
  * @param allowed - API datasets the command supports, in help order
  * @param passthrough - Extra lowercase values accepted and returned as-is
- *   (e.g. explore's legacy `transactions`)
+ *   (e.g. `sentry explore`'s legacy `transactions`)
  * @returns The parser, the user-facing names for help and errors, and
  *   the API dataset of each name and alias (lowercase), without the
  *   passthrough values

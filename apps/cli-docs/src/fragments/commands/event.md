@@ -39,6 +39,10 @@ Event IDs can be found:
 2. In the output of `sentry issue view` commands
 3. In error reports sent to Sentry (as `event_id`)
 
+## Explore
+
+`sentry event explore` queries aggregate data, as tables or time series. See [Explore Queries](/explore-queries/) for the shared flags, time series, and target patterns. It queries error events.
+
 ## Sentry Local
 
 `event view @local/<event-id>` shows an event that Sentry Local captured, with

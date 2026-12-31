@@ -40,6 +40,8 @@ export const VERBS = [
   "edit",
   "enable",
   "explain",
+  // Queries a dataset the way Sentry's Explore page does (`span explore`).
+  "explore",
   "finalize",
   "find",
   "fix",
@@ -107,7 +109,6 @@ export const VERB_SYNONYMS: Readonly<Record<string, (typeof VERBS)[number]>> = {
 /** Commands that stay at the top level because they act on the CLI as a whole. */
 export const TOP_LEVEL_COMMANDS = [
   "help",
-  "explore",
   "mcp",
   "init",
   "wizard",

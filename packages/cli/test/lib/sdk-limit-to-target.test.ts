@@ -143,7 +143,7 @@ describe("createSentrySDK({ org, project })", () => {
       "log list",
       "trace list",
       "alert issues list",
-      "explore",
+      "span explore",
     ])("`%s` refuses another project", async (command) => {
       const sdk = sdkFor({});
       await expect(sdk.run(...command.split(" "), "acme/api")).rejects.toThrow(

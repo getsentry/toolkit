@@ -18,6 +18,7 @@ import { logger } from "./logger.js";
 
 export {
   __testing,
+  formatEnvironmentFilter,
   SEARCH_SYNTAX_REFERENCE,
   unscopedCountFilterKeys,
 } from "@sentry/toolkit-core/search-query";

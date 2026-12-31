@@ -139,13 +139,13 @@ const MANIFEST = {
   issue: group(() => import("./commands/issue/index.js"), "issueRoute"),
   event: group(() => import("./commands/event/index.js"), "eventRoute"),
   events: hidden(() => import("./commands/event/list.js"), "listCommand"),
-  explore: command(() => import("./commands/explore.js"), "exploreCommand"),
   feedback: group(
     () => import("./commands/feedback/index.js"),
     "feedbackRoute",
   ),
   games: hidden(() => import("./commands/games/index.js"), "gamesRoute"),
   log: group(() => import("./commands/log/index.js"), "logRoute"),
+  metric: group(() => import("./commands/metric/index.js"), "metricRoute"),
   mcp: command(() => import("./commands/mcp.js"), "mcpCommand"),
   monitor: group(() => import("./commands/monitor/index.js"), "monitorRoute"),
   snapshot: group(
@@ -201,6 +201,7 @@ const MANIFEST = {
     () => import("./commands/debug-file/wasm/split.js"),
     "wasmSplitCommand",
   ),
+  explore: hidden(() => import("./commands/explore.js"), "exploreCommand"),
   "agent-conversations": hidden(
     () => import("./commands/agent-conversation/list.js"),
     "listCommand",

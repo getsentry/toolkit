@@ -11,6 +11,7 @@ import type { MetricMeta } from "./api/explore.js";
 import { sentry } from "./app-identity.js";
 import { ResolutionError, ValidationError } from "./errors.js";
 import { fuzzyMatch } from "./fuzzy.js";
+import { shellQuote } from "./utils.js";
 
 /** Valid tracemetrics aggregation functions. */
 export const VALID_AGGS = new Set([
@@ -45,7 +46,7 @@ export function parseMetricAggregate(value: string): {
   const [name, ...rest] = call.arguments;
   if (!name || rest.length > 0 || call.filter !== undefined) {
     throw new ValidationError(
-      `--metric takes one metric name, as in -m "${call.name}(<metric>)". ` +
+      `A metric aggregation takes one metric name, as in "${call.name}(<metric>)". ` +
         "Pass a full tracemetrics aggregate with --field instead.",
       "metric",
     );
@@ -78,7 +79,7 @@ export function resolveMetricField(
     throw new ResolutionError(
       `Aggregation '${agg}'`,
       `not recognized. Valid aggregations: ${[...VALID_AGGS].join(", ")}`,
-      sentry`explore my-org/ -m "sum(${metricName})" --dataset metrics`,
+      sentry`metric explore my-org/ ${shellQuote(`sum(${metricName})`)}`,
     );
   }
 
@@ -94,7 +95,7 @@ export function resolveMetricField(
     throw new ResolutionError(
       `Metric '${metricName}'`,
       "not found in this project",
-      sentry`explore my-org/ -m ${metricName} --dataset metrics --period 7d`,
+      sentry`metric explore my-org/ ${shellQuote(metricName)} --period 7d`,
       suggestions.length > 0
         ? [`Similar metrics: ${suggestions.join(", ")}`]
         : ["Use a wider --period to search for older metrics"],

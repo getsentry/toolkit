@@ -41,7 +41,7 @@ function paramsType(name: string): string {
 
 describe("generated SDK flag types", () => {
   test("keeps optional Explore limits numeric alongside temporal flags", () => {
-    const explore = paramsType("ExploreParams");
+    const explore = paramsType("SpanExploreParams");
     expect(explore).toContain("limit?: number;");
     expect(explore).toContain("timeSeries?: string;");
     expect(explore).not.toContain("interval?:");

@@ -1,6 +1,6 @@
 /**
  * The shared `--time-series` flag and its interval selection, for commands
- * that query Sentry time series, such as `explore` and `event analytics`.
+ * that query Sentry time series, such as the `<noun> explore` commands and `event analytics`.
  */
 
 import { textParser } from "./completion-target.js";
@@ -47,7 +47,7 @@ export type TimeSeriesLimits = {
 };
 
 /**
- * Limits of the events-timeseries endpoint behind `explore`: Sentry's
+ * Limits of the events-timeseries endpoint behind the `<noun> explore` commands: Sentry's
  * ungrouped timeseries query budget, which includes boundary buckets.
  */
 const EVENTS_TIME_SERIES_LIMITS: TimeSeriesLimits = {
