@@ -1,4 +1,3 @@
-import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
 import { CAPTURING_OUTPUT_ENV } from "../../../src/commands/local/output-capture.js";
 /**
  * Tests for the `sentry local run` command.
@@ -19,35 +18,41 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import { once } from "node:events";
+import { get as httpGet, type IncomingMessage } from "node:http";
 import { dirname, join } from "node:path";
+import { text as readText } from "node:stream/consumers";
 import { run } from "@stricli/core";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   CLIENT_SPOTLIGHT_PREFIXES,
   runCommand,
-  shutdownServer,
   splitAppCommands,
 } from "../../../src/commands/local/run.js";
 import {
-  checkAppNames,
+  parseAppCwdFlag,
   parseAppFlag,
+  placeApps,
 } from "../../../src/commands/local/process-names.js";
 import {
-  buildApp,
   DEFAULT_PORT,
+  shutdownServer,
   tryListen,
 } from "../../../src/commands/local/server.js";
 import { app } from "../../../src/app.js";
 import type { SentryContext } from "../../../src/context.js";
 import { openBrowser } from "../../../src/lib/browser.js";
+import { readProcessCompose } from "../../../src/commands/local/process-compose.js";
+import { detectAgent } from "../../../src/lib/detect-agent.js";
+import { prompt } from "../../../src/lib/prompt.js";
+import { canShowSelectPrompt } from "../../../src/lib/select-prompt.js";
 import { logger } from "../../../src/lib/logger.js";
 import { whichSync } from "../../../src/lib/which.js";
 import {
   CliError,
   COMMAND_NOT_FOUND_FIELD,
   EXIT,
-  PORT_HELD_BY_DAEMON_FIELD,
   PORT_IN_USE_FIELD,
   ValidationError,
   VerifyFailedError,
@@ -57,6 +62,8 @@ import { SENTRY_CONTENT_TYPE } from "../../../src/lib/formatters/local.js";
 import * as childSignals from "../../../src/lib/child-signals.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
 import * as windowsSpawn from "../../../src/lib/windows-spawn.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
+import * as appPort from "../../../src/commands/local/app-port.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
 import * as daemon from "../../../src/commands/local/daemon.js";
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
@@ -75,6 +82,7 @@ import {
   useTestConfigDir,
 } from "../../helpers.js";
 import type { Writer } from "../../../src/types/index.js";
+import { allowLoopbackFetch, startSession } from "./session-server.js";
 
 /**
  * Records the env passed to the most recent `spawn` call so tests can assert
@@ -114,6 +122,20 @@ vi.mock("node:child_process", async (importOriginal) => {
   };
 });
 
+vi.mock("../../../src/lib/prompt.js", () => ({ prompt: vi.fn() }));
+vi.mock("../../../src/lib/select-prompt.js", () => ({
+  canShowSelectPrompt: vi.fn(() => false),
+}));
+vi.mock("../../../src/lib/detect-agent.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../src/lib/detect-agent.js")>();
+  return { ...actual, detectAgent: vi.fn(actual.detectAgent) };
+});
+vi.mock("../../../src/commands/local/daemon.js", async (importOriginal) => {
+  const { withoutDaemon } = await import("./session-server.js");
+  return withoutDaemon(await importOriginal<typeof daemon>());
+});
+
 vi.mock("../../../src/lib/browser.js", () => ({
   openBrowser: vi.fn().mockResolvedValue(true),
 }));
@@ -142,6 +164,7 @@ type RunFunc = (
 let tmpDir: string;
 
 refuseLocalHealthProbes();
+allowLoopbackFetch();
 
 beforeEach(async () => {
   tmpDir = await mkdtemp(join(TEST_TMP_DIR, "run-test-"));
@@ -149,6 +172,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   try {
     await rm(tmpDir, { recursive: true, force: true });
   } catch {
@@ -307,6 +331,125 @@ describe("sentry local run", () => {
     }
   });
 
+  test("suggests the apps in the project's folders, and starts none", async () => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    await mkdir(join(tmpDir, "web"));
+    await writeFile(
+      join(tmpDir, "web", "package.json"),
+      JSON.stringify({ scripts: { dev: "touch started" } }),
+    );
+    const flags = { port: 0, host: "localhost", verify: false, timeout: 0 };
+    await expect(func.call(makeContext(tmpDir), flags)).rejects.toThrow(
+      "sentry local run --app web='npm run dev'",
+    );
+    expect(existsSync(join(tmpDir, "web", "started"))).toBe(false);
+
+    await writeFile(
+      join(tmpDir, "compose.yaml"),
+      "services: { db: { image: postgres }, cache: { image: redis } }",
+    );
+    const error: unknown = await func
+      .call(makeContext(tmpDir), flags)
+      .catch((reason: unknown) => reason);
+    expect(String(error)).toContain("Found web/, compose.yaml (db, cache).");
+    expect(String(error)).toContain(
+      "--app web='npm run dev' --app containers='docker compose up'",
+    );
+    // With no app to start next to it, it says how to start the file.
+    await rm(join(tmpDir, "web"), { recursive: true });
+    await expect(func.call(makeContext(tmpDir), flags)).rejects.toThrow(
+      "  docker compose up -d\n",
+    );
+  });
+
+  describe("the offer of a process-compose file", () => {
+    const flags = { port: 0, host: "localhost", verify: false, timeout: 0 };
+    const file = () => join(tmpDir, "process-compose.yaml");
+
+    beforeEach(async () => {
+      vi.stubEnv("CI", "");
+      vi.mocked(detectAgent).mockReturnValue(undefined);
+      vi.mocked(canShowSelectPrompt).mockReturnValue(true);
+      vi.mocked(prompt).mockReset();
+      for (const name of ["api", "web"]) {
+        // oxlint-disable-next-line no-await-in-loop -- two small folders
+        await mkdir(join(tmpDir, name));
+        // oxlint-disable-next-line no-await-in-loop -- two small folders
+        await writeFile(
+          join(tmpDir, name, "package.json"),
+          JSON.stringify({ scripts: { dev: "touch started" } }),
+        );
+      }
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.mocked(detectAgent).mockReset();
+      vi.mocked(canShowSelectPrompt).mockReset();
+    });
+
+    const run = async () => {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await func.call(makeContext(tmpDir), flags);
+    };
+
+    test("writes it after a yes, and starts nothing", async () => {
+      // The type of the last overload, a text prompt.
+      vi.mocked(prompt).mockResolvedValue(true as never);
+      await run();
+      expect(prompt).toHaveBeenCalledWith(
+        "Write this to process-compose.yaml?",
+        { type: "confirm", initial: false },
+      );
+      expect((await readProcessCompose(tmpDir, {}))?.processes).toMatchObject([
+        { name: "api", command: "npm run dev", cwd: join(tmpDir, "api") },
+        { name: "web", command: "npm run dev", cwd: join(tmpDir, "web") },
+      ]);
+      expect(existsSync(join(tmpDir, "web", "started"))).toBe(false);
+    });
+
+    test("includes the containers that the apps may need", async () => {
+      await writeFile(
+        join(tmpDir, "compose.yaml"),
+        "services: { db: { image: postgres } }",
+      );
+      vi.mocked(prompt).mockResolvedValue(true as never);
+      await run();
+      expect(
+        (await readProcessCompose(tmpDir, {}))?.processes.at(-1),
+      ).toMatchObject({ command: "docker compose up", cwd: tmpDir });
+    });
+
+    test.each([false, Symbol("clack:cancel")])(
+      "writes nothing after %s",
+      async (answer) => {
+        vi.mocked(prompt).mockResolvedValue(answer as never);
+        await expect(run()).rejects.toThrow("--app api=");
+        expect(existsSync(file())).toBe(false);
+      },
+    );
+
+    test.each([
+      [
+        "without a terminal",
+        () => vi.mocked(canShowSelectPrompt).mockReturnValue(false),
+      ],
+      ["in CI", () => vi.stubEnv("CI", "true")],
+      [
+        "for an agent",
+        () => vi.mocked(detectAgent).mockReturnValue({ name: "claude" }),
+      ],
+      [
+        "next to an override file",
+        () => writeFile(join(tmpDir, "process-compose.override.yml"), ""),
+      ],
+      ["for one app", () => rm(join(tmpDir, "api"), { recursive: true })],
+    ])("doesn't ask %s", async (_, prepare) => {
+      await prepare();
+      await expect(run()).rejects.toThrow("--app web=");
+      expect(prompt).not.toHaveBeenCalled();
+    });
+  });
+
   test("auto-detects dev command from package.json", async () => {
     await writeFile(
       join(tmpDir, "package.json"),
@@ -388,7 +531,7 @@ describe("sentry local run", () => {
 
     expect(openBrowserMock).toHaveBeenCalledWith(
       expect.stringMatching(
-        /^http:\/\/localhost:5173\/\?url=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fstream$/,
+        /^http:\/\/localhost:5173\/\?url=http%3A%2F%2Flocalhost%3A\d+%2Fstream&session=[\w-]+$/,
       ),
     );
   });
@@ -675,6 +818,30 @@ describe("sentry local run", () => {
         expect(create.mock.calls[0]?.[0].port).toBe(port);
       },
     );
+
+    test("sends its events to a server that already runs on the port too", async () => {
+      const probe = vi
+        .spyOn(serverModule, "probeLocalHealth")
+        .mockResolvedValue("receiver");
+      const start = vi.spyOn(appPort, "startAppPort");
+      try {
+        const { info, result } = await runInSession(
+          [process.execPath, "-e", ""],
+          false,
+          { session: undefined },
+        );
+        await result;
+        const other = `http://127.0.0.1:${DEFAULT_PORT}`;
+        const messages = info.mock.calls.map((c) => String(c[0]));
+        expect(messages).toContainEqual(expect.stringContaining(other));
+        // The session, then the copy.
+        expect(start.mock.calls[0]?.[0]).toContain(base);
+        expect(start.mock.calls[0]?.[2]?.copyTo).toBe(`${other}/stream`);
+      } finally {
+        probe.mockRestore();
+        start.mockRestore();
+      }
+    });
 
     test("points both variables at the app's own port", async () => {
       const { result } = await runInSession([await fakeProgram("server")]);
@@ -1146,6 +1313,20 @@ processes:
           "Process exited before a trace linked two services: no spans arrived in session web",
         );
       });
+
+      test("names the session that several apps got without --session", async () => {
+        streamEnvelopes([]);
+        const { result } = await runInSession([], false, {
+          verify: true,
+          session: undefined,
+          app: ["web", "api"].map((name) =>
+            parseAppFlag(`${name}="${process.execPath}" -e ""`),
+          ),
+        });
+        await expect(result).rejects.toThrow(
+          "no spans arrived in session web. Turn on tracing in each service, run any others with --session web, and",
+        );
+      });
     });
 
     test("discards the empty session when the app cannot start", async () => {
@@ -1158,6 +1339,54 @@ processes:
       });
     });
   });
+
+  test("--verify visits the page an app prints, so it sends something", async () => {
+    const app = `
+      const http = require("node:http");
+      const server = http.createServer(async (request, response) => {
+        const body = '{}\\n{"type":"event"}\\n{"message":"hi"}';
+        const headers = { "content-type": "application/x-sentry-envelope" };
+        await fetch(process.env.SENTRY_SPOTLIGHT, { method: "POST", headers, body });
+        response.end();
+      });
+      server.listen(0, "127.0.0.1", () =>
+        console.log("On http://127.0.0.1:" + server.address().port));
+    `;
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    // The preload rejects a real fetch.
+    const reachSession = globalThis.fetch;
+    const fetched = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (url, init) => {
+        if (!(url instanceof URL)) return await reachSession(url, init);
+        const [response] = (await once(httpGet(url), "response")) as [
+          IncomingMessage,
+        ];
+        return new Response(await readText(response));
+      });
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await func.call(
+        makeContext(),
+        {
+          port: 0,
+          host: "127.0.0.1",
+          verify: true,
+          timeout: 20,
+          "capture-output": true,
+        },
+        process.execPath,
+        "-e",
+        app,
+      );
+      const messages = info.mock.calls.map(String).join("\n");
+      expect(messages).toMatch(/Requesting http:.*so your app sends something/);
+      expect(messages).toContain("Setup verified");
+    } finally {
+      fetched.mockRestore();
+      info.mockRestore();
+    }
+  }, 30_000);
 
   test("prints the Worker setup hint in --verify mode too", async () => {
     await writeFile(join(tmpDir, "wrangler.jsonc"), "{}");
@@ -1256,11 +1485,12 @@ processes:
         script,
         `const fs = require("node:fs");
 let n = 0;
-fs.writeFileSync(${JSON.stringify(count)}, "0");
 process.on("SIGINT", () => {
   fs.writeFileSync(${JSON.stringify(count)}, String(++n));
   if (n === 1) setTimeout(() => process.exit(0), 500);
 });
+// Last, as it tells the test that a signal can come.
+fs.writeFileSync(${JSON.stringify(count)}, "0");
 setInterval(() => {}, 1000);
 `,
       );
@@ -1900,161 +2130,36 @@ setInterval(() => {}, 1000);
     );
   });
 
-  test("tails events from a server it did not start", async () => {
-    // Reproduces the case where the Spotlight desktop app (or another
-    // `sentry local serve`) already owns the port: `run` must attach as an SSE
-    // consumer instead of going silent for the whole session.
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const { server, port } = await tryListen(buildApp(buffer), 0, "127.0.0.1");
-
-    // preload.ts mocks fetch to block external calls; this test talks to a
-    // loopback server it just started, so it needs the real implementation.
-    const savedFetch = globalThis.fetch;
-    const realFetch = (globalThis as { __originalFetch?: typeof fetch })
-      .__originalFetch;
-    if (realFetch) {
-      globalThis.fetch = realFetch;
-    }
-
-    const writes: string[] = [];
-    const spy = vi
-      .spyOn(process.stderr, "write")
-      .mockImplementation((chunk: string | Uint8Array) => {
-        writes.push(chunk.toString());
-        return true;
-      });
-
-    try {
-      // Buffered before we attach — SSE subscribers replay from the buffer
-      // head, so this arrives regardless of connection timing.
-      await fetch(`http://127.0.0.1:${port}/stream`, {
-        method: "POST",
-        headers: { "Content-Type": SENTRY_CONTENT_TYPE },
-        body: '{"sdk":{"name":"sentry.javascript.node"}}\n{"type":"log","item_count":1,"content_type":"application/vnd.sentry.items.log+json"}\n{"items":[{"timestamp":1750000000,"level":"info","body":"Hello from the server!","attributes":{}}]}',
-      });
-
-      const func = (await runCommand.loader()) as unknown as RunFunc;
-      await func.call(
-        makeContext(),
-        { port, host: "127.0.0.1", verify: false, timeout: 0 },
-        "sleep",
-        "1",
-      );
-    } finally {
-      spy.mockRestore();
-      globalThis.fetch = savedFetch;
-      await shutdownServer(server);
-    }
-
-    const output = writes.join("");
-    expect(output).toContain("Connected to existing server");
-    expect(output).toContain("Hello from the server!");
-    // A healthy attach must not emit the give-up warning.
-    expect(output).not.toContain("Could not attach to the event stream");
-  });
-
-  test("attaches to a Spotlight sidecar whose /health answers with a 5xx", async () => {
-    // Spotlight's sidecar sets X-Powered-By in middleware, so even an
-    // unhealthy /health identifies it as a receiver to attach to.
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const sidecar = new Hono();
-    sidecar.get("/health", (c) => {
-      c.header("X-Powered-By", serverModule.SERVER_IDENTIFIER);
-      return c.text("Internal Server Error", 500);
-    });
-    sidecar.route("/", buildApp(buffer));
-    const { server, port } = await tryListen(sidecar, 0, "127.0.0.1");
-    const savedFetch = globalThis.fetch;
-    const realFetch = (globalThis as { __originalFetch?: typeof fetch })
-      .__originalFetch;
-    if (realFetch) {
-      globalThis.fetch = realFetch;
-    }
-    const writes: string[] = [];
-    const spy = vi
-      .spyOn(process.stderr, "write")
-      .mockImplementation((chunk: string | Uint8Array) => {
-        writes.push(chunk.toString());
-        return true;
-      });
-
-    try {
-      await fetch(`http://127.0.0.1:${port}/stream`, {
-        method: "POST",
-        headers: { "Content-Type": SENTRY_CONTENT_TYPE },
-        body: '{"sdk":{"name":"sentry.javascript.node"}}\n{"type":"log","item_count":1,"content_type":"application/vnd.sentry.items.log+json"}\n{"items":[{"timestamp":1750000000,"level":"info","body":"Hello from the sidecar!","attributes":{}}]}',
-      });
-      const func = (await runCommand.loader()) as unknown as RunFunc;
-      await func.call(
-        makeContext(),
-        { port, host: "127.0.0.1", verify: false, timeout: 0 },
-        "sleep",
-        "1",
-      );
-    } finally {
-      spy.mockRestore();
-      globalThis.fetch = savedFetch;
-      await shutdownServer(server);
-    }
-
-    const output = writes.join("");
-    expect(output).toContain("Connected to existing server");
-    expect(output).toContain("Hello from the sidecar!");
-    expect(output).not.toContain("Could not attach to the event stream");
-  });
-
   test.each([
     { isTTY: false, written: `${JSON.stringify(TAIL_RECORD)}\n` },
     { isTTY: true, written: `${JSON.stringify(TAIL_RECORD, null, 2)}\n` },
   ])(
-    "writes the record when following an existing server (TTY: $isTTY)",
+    "writes a record of what the app sends (TTY: $isTTY)",
     async ({ isTTY, written }) => {
-      // A one-command agent workflow uses `local run --json`, including when
-      // another process already owns the local receiver. `--fields` trims each
-      // record; it is one line when piped, and pretty-printed on a terminal.
-      const buffer = createLocalRetentionBuffer(10).buffer;
-      const { server, port } = await tryListen(
-        buildApp(buffer),
-        0,
-        "127.0.0.1",
-      );
-      const savedFetch = globalThis.fetch;
-      const realFetch = (globalThis as { __originalFetch?: typeof fetch })
-        .__originalFetch;
-      if (realFetch) {
-        globalThis.fetch = realFetch;
-      }
-
+      // `--fields` trims each record; it is one line when piped, and
+      // pretty-printed on a terminal.
+      const envelope =
+        '{"sdk":{"name":"sentry.javascript.node"}}\n{"type":"session"}\n{"timestamp":"2026-09-07T00:00:00Z"}\n{"type":"event","event_id":"event-123"}\n{"event_id":"event-123","timestamp":1750000000,"message":"JSON tail failure"}';
       const ctx = makeContext();
       Object.assign(ctx.stdout, { isTTY });
-      try {
-        await fetch(`http://127.0.0.1:${port}/stream`, {
-          method: "POST",
-          headers: { "Content-Type": SENTRY_CONTENT_TYPE },
-          body: '{"sdk":{"name":"sentry.javascript.node"}}\n{"type":"session"}\n{"timestamp":"2026-09-07T00:00:00Z"}\n{"type":"event","event_id":"event-123"}\n{"event_id":"event-123","timestamp":1750000000,"message":"JSON tail failure"}',
-        });
-
-        const func = (await runCommand.loader()) as unknown as RunFunc;
-        await func.call(
-          ctx,
-          {
-            port,
-            host: "127.0.0.1",
-            verify: false,
-            timeout: 0,
-            json: true,
-            fields: ["type", "event_id", "message"],
-            format: "human",
-            attributes: false,
-            filter: ["error"],
-          },
-          "sleep",
-          "1",
-        );
-      } finally {
-        globalThis.fetch = savedFetch;
-        await shutdownServer(server);
-      }
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await func.call(
+        ctx,
+        {
+          port: 0,
+          host: "127.0.0.1",
+          verify: false,
+          timeout: 0,
+          json: true,
+          fields: ["type", "event_id", "message"],
+          format: "human",
+          attributes: false,
+          filter: ["error"],
+        },
+        process.execPath,
+        "-e",
+        `fetch(process.env.SENTRY_SPOTLIGHT, { method: "POST", body: ${JSON.stringify(envelope)} }).then(() => setTimeout(() => {}, 500))`,
+      );
 
       expect(ctx.stdout.write.mock.calls).toEqual([[written]]);
     },
@@ -2084,14 +2189,7 @@ setInterval(() => {}, 1000);
     });
 
     test("records each line as a log and prints it only once", async () => {
-      const buffer = createLocalRetentionBuffer(10).buffer;
-      const { server, port } = await tryListen(
-        buildApp(buffer),
-        0,
-        "127.0.0.1",
-      );
-      const savedFetch = globalThis.fetch;
-      globalThis.fetch = originalFetch();
+      const host = vi.spyOn(daemon, "hostLocalSessions");
       const written: string[] = [];
       const record = (chunk: string | Uint8Array) => {
         written.push(chunk.toString());
@@ -2108,7 +2206,7 @@ setInterval(() => {}, 1000);
         await func.call(
           makeContext(),
           {
-            port,
+            port: 0,
             host: "127.0.0.1",
             verify: false,
             timeout: 0,
@@ -2123,11 +2221,14 @@ setInterval(() => {}, 1000);
       } finally {
         stdoutSpy.mockRestore();
         stderrSpy.mockRestore();
-        globalThis.fetch = savedFetch;
-        await shutdownServer(server);
       }
 
-      const logs = buffer
+      const { sessionStore } = (await host.mock.results[0]!.value) as Awaited<
+        ReturnType<typeof daemon.hostLocalSessions>
+      >;
+      const [session] = sessionStore.list();
+      const logs = sessionStore
+        .getBuffer(session?.id ?? "")
         .read({ all: true })
         .flatMap(
           (container) => container.getParsedEnvelope()?.envelope[1] ?? [],
@@ -2398,7 +2499,13 @@ setTimeout(() => {}, 3000);
       const count = 25_000;
       const lines = await recordedLines({
         chatty: [flood("chatty", count, 0), print("chatty tail", 1)],
-        quiet: [print("quiet start", 0), print("quiet tail", 1500)],
+        quiet: [
+          print("quiet start", 0),
+          print("quiet tail", 1500),
+          // Keeps it up longer than the chatty app, as the first exit ends the
+          // run. A busy machine can need more than its usual 3 seconds.
+          print("never printed", 50_000),
+        ],
       });
       const linesOf = (app: string, prefix = "") =>
         lines
@@ -2468,18 +2575,9 @@ setTimeout(() => {}, 3000);
       });
     }
 
-    const receiver = () => buildApp(createLocalRetentionBuffer().buffer);
-
     test.each<[string, typeof recordedLines]>([
-      ["its own receiver", recordedLines],
-      [
-        "an existing receiver",
-        (apps, flags) =>
-          withServer(receiver(), (port) =>
-            recordedLines(apps, { ...flags, port }),
-          ),
-      ],
-      ["a session", sessionLines],
+      ["a session of its own", recordedLines],
+      ["a daemon session", sessionLines],
     ])(
       "stops recording only the app that logs its own lines, with %s",
       async (_name, linesOf) => {
@@ -2529,16 +2627,19 @@ setTimeout(() => {}, 3000);
     );
   });
 
-  test("warns when the existing server's stream cannot be attached", async () => {
-    // `/health` answers like a receiver but `/stream` does not. Attaching
-    // fails, and since `run` keeps the child alive the user would otherwise
-    // get no hint that events are missing.
+  test("warns when the session's stream cannot be attached", async () => {
+    // Since `run` keeps the child alive, the user would otherwise get no hint
+    // that events are missing.
     const brokenApp = new Hono();
-    brokenApp.get("/health", (c) => {
-      c.header("X-Powered-By", serverModule.SERVER_IDENTIFIER);
-      return c.text("OK");
-    });
     const { server, port } = await tryListen(brokenApp, 0, "127.0.0.1");
+    const url = `http://127.0.0.1:${port}/stream/id`;
+    vi.spyOn(daemon, "createLocalDaemonSession").mockResolvedValue({
+      id: "id",
+      cwd: tmpDir,
+      label: "test",
+      ingestUrl: url,
+      streamUrl: url,
+    });
 
     const savedFetch = globalThis.fetch;
     const realFetch = (globalThis as { __originalFetch?: typeof fetch })
@@ -2561,7 +2662,7 @@ setTimeout(() => {}, 3000);
       // instant-exit command would abort the tail before it ever reports.
       await func.call(
         makeContext(),
-        { port, host: "127.0.0.1", verify: false, timeout: 0 },
+        { port: 0, host: "127.0.0.1", verify: false, timeout: 0 },
         "sleep",
         "1",
       );
@@ -2582,59 +2683,50 @@ setTimeout(() => {}, 3000);
     const func = (await runCommand.loader()) as unknown as RunFunc;
     const ctx = makeContext();
 
-    const port = 19_881;
-    const host = "127.0.0.1";
-    const expectedUrl = `http://${host}:${port}/stream`;
-
     // `node:child_process` is mocked at module scope (see vi.mock below). The
     // mock records the env handed to spawn so we can assert against it.
-    await func.call(ctx, { port, host, verify: false, timeout: 0 }, "true");
+    await func.call(
+      ctx,
+      { port: 19_881, host: "127.0.0.1", verify: false, timeout: 0 },
+      "true",
+    );
 
     const capturedEnv = spawnCapture.env;
     expect(capturedEnv).toBeDefined();
     // Base name read by server-side SDKs, on the app's own port.
     expect(capturedEnv?.["SENTRY_SPOTLIGHT"]).toMatch(APP_URL_RE);
-    // Every framework client variant points at the same URL.
+    // Every framework client variant points at the app's URL in the session.
+    const expectedUrl = capturedEnv?.["VITE_SENTRY_SPOTLIGHT"];
+    expect(expectedUrl).toMatch(
+      /^http:\/\/localhost:\d+\/stream\/[\w-]+\/process\/1$/,
+    );
     for (const prefix of CLIENT_SPOTLIGHT_PREFIXES) {
       expect(capturedEnv?.[`${prefix}SENTRY_SPOTLIGHT`]).toBe(expectedUrl);
     }
   });
 
-  test("lets --allowed-origin origins reach the receiver it starts", async () => {
+  test("lets pages of an --allowed-origin origin reach the session", async () => {
     const func = (await runCommand.loader()) as unknown as RunFunc;
-    const realTryListen = serverModule.tryListen;
-    let receiver: Hono | undefined;
-    const listen = vi
-      .spyOn(serverModule, "tryListen")
-      .mockImplementation((listenApp, ...rest) => {
-        receiver = listenApp;
-        return realTryListen(listenApp, ...rest);
-      });
-    try {
-      await func.call(
-        makeContext(),
-        {
-          port: 19_882,
-          host: "127.0.0.1",
-          verify: false,
-          timeout: 0,
-          "allowed-origin": ["https://myapp.local"],
-        },
-        "true",
-      );
-    } finally {
-      listen.mockRestore();
-    }
-
-    const res = await receiver?.request("/api/1/envelope/", {
-      method: "OPTIONS",
-      headers: {
-        Origin: "https://myapp.local",
-        "Access-Control-Request-Method": "POST",
+    // The run fails with the app's exit code when the origin isn't allowed.
+    await func.call(
+      makeContext(),
+      {
+        port: 0,
+        host: "127.0.0.1",
+        verify: false,
+        timeout: 0,
+        "allowed-origin": ["https://myapp.local"],
       },
-    });
-    expect(res?.headers.get("access-control-allow-origin")).toBe(
-      "https://myapp.local",
+      process.execPath,
+      "-e",
+      `const headers = { Origin: "https://myapp.local", "Access-Control-Request-Method": "POST" };
+       const url = new URL("/stream", process.env.VITE_SENTRY_SPOTLIGHT);
+       require("node:http").request(url, { method: "OPTIONS", headers }, (res) => {
+         process.exit(res.headers["access-control-allow-origin"] === headers.Origin ? 0 : 7);
+       }).end();`,
+    );
+    expect(spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"]).toMatch(
+      /^http:\/\/127\.0\.0\.1:\d+\/stream\/[\w-]+\/process\/1$/,
     );
   });
 });
@@ -2908,17 +3000,19 @@ setInterval(() => {}, 1000);
     }
   }, 30_000);
 
-  test("--verify ignores a linked trace that an existing receiver already held", async () => {
-    // An earlier run left a crossing trace in the receiver this run attaches
-    // to; the stream replays it, but it says nothing about these apps.
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const { server, port } = await tryListen(buildApp(buffer), 0, "127.0.0.1");
-    const savedFetch = globalThis.fetch;
-    const realFetch = (globalThis as { __originalFetch?: typeof fetch })
-      .__originalFetch;
-    if (realFetch) {
-      globalThis.fetch = realFetch;
-    }
+  test("--verify ignores a linked trace that the session already held", async () => {
+    // An earlier run left a crossing trace in the session this run joins; the
+    // stream replays it, but it says nothing about these apps.
+    const session = await startSession();
+    vi.spyOn(daemon, "createLocalDaemonSession").mockResolvedValue({
+      id: session.id,
+      cwd: tmpDir,
+      label: "shop",
+      ingestUrl: session.streamUrl,
+      streamUrl: session.streamUrl,
+      reused: true,
+    });
+    vi.spyOn(daemon, "releaseLocalDaemonSession").mockResolvedValue();
     vi.spyOn(logger, "info").mockImplementation(() => {});
     try {
       await Promise.all(
@@ -2929,29 +3023,28 @@ setInterval(() => {}, 1000);
             apiTransaction("b2c3d4e5f6a7b8c9"),
           ),
         ].map((body) =>
-          fetch(`http://127.0.0.1:${port}/stream`, {
+          fetch(session.streamUrl, {
             method: "POST",
             headers: { "Content-Type": SENTRY_CONTENT_TYPE },
             body,
           }),
         ),
       );
-      // The receiver dates envelopes in milliseconds; start the run after.
+      // The session dates envelopes in milliseconds; start the run after.
       await new Promise((resolve) => setTimeout(resolve, 10));
       const idle = `"${process.execPath}" -e "setInterval(() => {}, 1000)"`;
       const func = (await runCommand.loader()) as unknown as RunFunc;
       await expect(
         func.call(
           makeContext(),
-          { port, host: "127.0.0.1", verify: true, timeout: 2 },
+          { host: "127.0.0.1", verify: true, timeout: 2, session: "shop" },
           idle,
           idle,
         ),
       ).rejects.toThrow("Verification timed out after 2s: no spans arrived");
     } finally {
       vi.restoreAllMocks();
-      globalThis.fetch = savedFetch;
-      await shutdownServer(server);
+      await session.close();
     }
   }, 30_000);
 
@@ -3120,7 +3213,10 @@ describe("sentry local run with a process-compose file", () => {
           () => undefined,
           (err: unknown) => err,
         );
-      return { error, warnings: warn.mock.calls.map((c) => String(c[0])) };
+      const warnings = warn.mock.calls
+        .map((c) => String(c[0]))
+        .filter((line) => !line.includes("no daemon in this test"));
+      return { error, warnings };
     } finally {
       vi.restoreAllMocks();
     }
@@ -3402,17 +3498,98 @@ describe("--app", () => {
     ["web="],
     ["=npm run dev"],
     ["my app=npm start"],
+    ["web@api=npm start"],
   ])("refuses %j, which has no name or no command", (value) => {
     expect(() => parseAppFlag(value)).toThrow("Write --app as name=command");
   });
 
+  test("runs an app in its --app-cwd, or else in the folder with its name", async () => {
+    await mkdir(join(tmpDir, "web"));
+    await mkdir(join(tmpDir, "services", "api"), { recursive: true });
+    await writeFile(join(tmpDir, "docs"), "a file");
+    const apps = ["web", "api", "docs", "jobs"].map((name) =>
+      parseAppFlag(`${name}=npm run dev`),
+    );
+    const folders = (...values: string[]) =>
+      placeApps(apps, values.map(parseAppCwdFlag), tmpDir).map(
+        ({ cwd }) => cwd,
+      );
+    expect(folders("api=services/api")).toEqual([
+      join(tmpDir, "web"),
+      join(tmpDir, "services", "api"),
+      tmpDir,
+      tmpDir,
+    ]);
+    expect(folders("web=.")[0]).toBe(tmpDir);
+  });
+
+  test("runs an app in the run's own directory with @root or that directory's name", async () => {
+    const cwd = join(tmpDir, "my.site");
+    await mkdir(join(cwd, "web"), { recursive: true });
+    await mkdir(join(cwd, "my-site"));
+    const place = (...names: string[]) =>
+      placeApps(
+        names.map((name) => parseAppFlag(`${name}=npm run dev`)),
+        [],
+        cwd,
+      ).map((app) => [app.name, app.cwd]);
+    expect(place("web@root", "@root")).toEqual([
+      ["web", cwd],
+      ["my-site", cwd],
+    ]);
+    expect(place("web", "my-site")).toEqual([
+      ["web", join(cwd, "web")],
+      ["my-site", cwd],
+    ]);
+    expect(() => place("@root", "my-site")).toThrow(
+      'Two --app commands are named "my-site"',
+    );
+    expect(() =>
+      placeApps(
+        [parseAppFlag("web@root=npm run dev")],
+        [parseAppCwdFlag("web=web")],
+        cwd,
+      ),
+    ).toThrow('"web" has two folders');
+  });
+
+  test.each([
+    [["services/api"], "Write --app-cwd as name=folder"],
+    [["api="], "Write --app-cwd as name=folder"],
+    [["ap=."], 'names "ap", but no --app has that name'],
+    [["api=.", "api=."], '"api" has two folders'],
+    [["api=missing"], "is not a directory"],
+  ])("refuses --app-cwd %j", (values, message) => {
+    expect(() =>
+      placeApps(
+        [parseAppFlag("api=npm run dev")],
+        values.map(parseAppCwdFlag),
+        tmpDir,
+      ),
+    ).toThrow(message);
+  });
+
   test("refuses two apps with one name", () => {
     expect(() =>
-      checkAppNames([
-        parseAppFlag("web=npm run dev"),
-        parseAppFlag("web=npm start"),
-      ]),
+      placeApps(
+        [parseAppFlag("web=npm run dev"), parseAppFlag("web=npm start")],
+        [],
+        tmpDir,
+      ),
     ).toThrow('Two --app commands are named "web"');
+  });
+
+  test("refuses --app-cwd without --app", async () => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    const flags = { port: 0, host: "127.0.0.1", verify: false, timeout: 0 };
+    await expect(
+      func.call(
+        makeContext(),
+        { ...flags, "app-cwd": [parseAppCwdFlag("web=.")] },
+        "--",
+        "npm start",
+      ),
+    ).rejects.toThrow("no --app has that name");
   });
 
   test("refuses commands after -- as well", async () => {
@@ -3674,7 +3851,6 @@ describe("sentry local run --verify receiver", () => {
       const receiver = new URL(
         spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"] ?? "",
       );
-      expect(receiver.pathname).toBe("/stream");
       expect(Number(receiver.port)).not.toBe(DEFAULT_PORT);
       expect(Number(receiver.port)).toBeGreaterThan(0);
       // Client-side variants get the fallback port too, not the default.
@@ -3720,10 +3896,12 @@ describe("sentry local run --verify receiver", () => {
       expect(context.process.exitCode).toBe(EXIT.VERIFY_FAILED);
       const port = new URL(spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"] ?? "")
         .port;
-      const notice = `Port ${DEFAULT_PORT} is held by another process, so this run listens on port ${port} instead. SDKs that hard-code ${DEFAULT_PORT} won't reach it; make sure they read SENTRY_SPOTLIGHT.`;
-      // Once when it binds, and again when nothing arrived.
-      expect(info).toHaveBeenCalledWith(notice);
-      expect(warn).toHaveBeenCalledWith(notice);
+      expect(info).toHaveBeenCalledWith(
+        expect.stringContaining(`so this command listens on port ${port}`),
+      );
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(`This run listens on port ${port}`),
+      );
     } finally {
       info.mockRestore();
       warn.mockRestore();
@@ -3754,7 +3932,6 @@ describe("sentry local run --verify receiver", () => {
           `Port ${address.port} is already in use`,
         ),
       });
-      expect((error as Error).message).toContain("omit --port");
       expect(Date.now() - started).toBeLessThan(5000);
       expect(spawnCapture.env).toBeUndefined();
     } finally {
@@ -3766,108 +3943,46 @@ describe("sentry local run --verify receiver", () => {
 describe("sentry local run messages", () => {
   useTestConfigDir("local-run-messages-");
 
-  /** Answer like `isServerRunning` does when the daemon holds `port`. */
-  function makeDaemonHoldPort(port: number) {
-    const realIsServerRunning = serverModule.isServerRunning;
+  /** Answer as if `holder` held the default port. */
+  function holdDefaultPort(holder: "daemon" | "foreign") {
+    const probe = serverModule.probeLocalHealth;
     return vi
-      .spyOn(serverModule, "isServerRunning")
-      .mockImplementation((url) =>
-        new URL(url).port === String(port)
-          ? Promise.reject(
-              new ValidationError(
-                "A Sentry Local daemon is using this port. Add --session <name> or choose another --port.",
-                PORT_HELD_BY_DAEMON_FIELD,
-              ),
-            )
-          : realIsServerRunning(url),
+      .spyOn(serverModule, "probeLocalHealth")
+      .mockImplementation(async (url, timeoutMs) =>
+        new URL(url).port === String(DEFAULT_PORT)
+          ? holder
+          : await probe(url, timeoutMs),
       );
   }
 
-  test("plain run captures on a free port while the daemon holds the default port", async () => {
-    const daemonPort = makeDaemonHoldPort(DEFAULT_PORT);
-    const busy = makeDefaultPortBusy();
-    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
-    const context = makeParsedRunContext();
-    try {
-      await run(
-        app,
-        [
-          "local",
-          "run",
-          "--host",
-          "127.0.0.1",
-          "--",
-          process.execPath,
-          "-e",
-          "",
-        ],
-        context,
-      );
-      expect(context.process.exitCode ?? 0).toBe(0);
-      const receiver = new URL(
-        spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"] ?? "",
-      );
-      expect(Number(receiver.port)).not.toBe(DEFAULT_PORT);
-      expect(Number(receiver.port)).toBeGreaterThan(0);
-      expect(info).toHaveBeenCalledWith(
-        `Port ${DEFAULT_PORT} is held by the Local daemon, so this run listens on port ${receiver.port} instead. SDKs that hard-code ${DEFAULT_PORT} won't reach it; make sure they read SENTRY_SPOTLIGHT. Add --session <name> to capture into the daemon instead.`,
-      );
-    } finally {
-      info.mockRestore();
-      busy.mockRestore();
-      daemonPort.mockRestore();
-    }
-  }, 30_000);
-
-  test("plain run captures on a free port while another process holds the default port", async () => {
-    // Something that isn't a receiver, such as `python -m http.server 8969`,
-    // answers /health without the receiver header.
-    const realFetch = (globalThis as { __originalFetch?: typeof fetch })
-      .__originalFetch;
-    if (!realFetch) throw new Error("Expected the native fetch");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-        const url = new URL(input instanceof Request ? input.url : input);
-        return url.port === String(DEFAULT_PORT)
-          ? new Response("Not Found", { status: 404 })
-          : await realFetch(input, init);
-      }),
-    );
-    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
-    const context = makeParsedRunContext();
-    try {
-      await run(
-        app,
-        [
-          "local",
-          "run",
-          "--host",
-          "127.0.0.1",
-          "--",
-          process.execPath,
-          "-e",
-          "",
-        ],
-        context,
-      );
-      expect(context.process.exitCode ?? 0).toBe(0);
-      const receiver = new URL(
-        spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"] ?? "",
-      );
-      expect(Number(receiver.port)).not.toBe(DEFAULT_PORT);
-      expect(Number(receiver.port)).toBeGreaterThan(0);
-      expect(info).toHaveBeenCalledWith(
-        `Port ${DEFAULT_PORT} is held by another process, so this run listens on port ${receiver.port} instead. SDKs that hard-code ${DEFAULT_PORT} won't reach it; make sure they read SENTRY_SPOTLIGHT.`,
-      );
-      expect(info).not.toHaveBeenCalledWith(
-        expect.stringContaining("Connected to existing server"),
-      );
-    } finally {
-      info.mockRestore();
-      vi.unstubAllGlobals();
-    }
-  }, 30_000);
+  test.each([
+    ["daemon", "the Local daemon"],
+    ["foreign", "another process"],
+  ] as const)(
+    "plain run captures on a free port while a %s holds the default port",
+    async (holder, name) => {
+      const probe = holdDefaultPort(holder);
+      const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+      const context = makeParsedRunContext();
+      const args = `local run --host 127.0.0.1 -- ${process.execPath} -e 0`;
+      try {
+        await run(app, args.split(" "), context);
+        expect(context.process.exitCode ?? 0).toBe(0);
+        const { port } = new URL(
+          spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"] ?? "",
+        );
+        expect(Number(port)).not.toBe(DEFAULT_PORT);
+        expect(Number(port)).toBeGreaterThan(0);
+        expect(info).toHaveBeenCalledWith(
+          `Port ${DEFAULT_PORT} is held by ${name}, so this command listens on port ${port} instead. SDKs that hard-code ${DEFAULT_PORT} won't reach it; make sure they read SENTRY_SPOTLIGHT.`,
+        );
+      } finally {
+        info.mockRestore();
+        probe.mockRestore();
+      }
+    },
+    30_000,
+  );
 
   test("plain run fails when another process holds an explicit --port", async () => {
     const holder = await holdPort(0, "127.0.0.1");
@@ -3901,80 +4016,6 @@ describe("sentry local run messages", () => {
     } finally {
       globalThis.fetch = savedFetch;
       await closeServer(holder);
-    }
-  });
-
-  test("plain run probes again when another process takes the port before the bind", async () => {
-    // Nothing answered the first probe, but by the bind something that is not
-    // a receiver holds the port; attaching to it would lose every event.
-    const realIsServerRunning = serverModule.isServerRunning;
-    let defaultPortProbes = 0;
-    const probe = vi
-      .spyOn(serverModule, "isServerRunning")
-      .mockImplementation((url) => {
-        if (new URL(url).port !== String(DEFAULT_PORT)) {
-          return realIsServerRunning(url);
-        }
-        defaultPortProbes += 1;
-        return defaultPortProbes === 1
-          ? Promise.resolve(false)
-          : Promise.reject(serverModule.portInUseError(DEFAULT_PORT));
-      });
-    const busy = makeDefaultPortBusy();
-    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
-    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const context = makeParsedRunContext();
-    try {
-      await run(
-        app,
-        [
-          "local",
-          "run",
-          "--host",
-          "127.0.0.1",
-          "--",
-          process.execPath,
-          "-e",
-          "",
-        ],
-        context,
-      );
-      expect(context.process.exitCode ?? 0).toBe(0);
-      expect(defaultPortProbes).toBe(2);
-      const receiver = new URL(
-        spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"] ?? "",
-      );
-      expect(Number(receiver.port)).not.toBe(DEFAULT_PORT);
-      expect(info).toHaveBeenCalledWith(
-        `Port ${DEFAULT_PORT} is held by another process, so this run listens on port ${receiver.port} instead. SDKs that hard-code ${DEFAULT_PORT} won't reach it; make sure they read SENTRY_SPOTLIGHT.`,
-      );
-      expect(warn).not.toHaveBeenCalledWith(
-        expect.stringContaining("attaching to it instead"),
-      );
-    } finally {
-      info.mockRestore();
-      warn.mockRestore();
-      busy.mockRestore();
-      probe.mockRestore();
-    }
-  }, 30_000);
-
-  test("plain run still fails when the daemon holds an explicit --port", async () => {
-    const daemonPort = makeDaemonHoldPort(45_678);
-    spawnCapture.env = undefined;
-    try {
-      const func = (await runCommand.loader()) as unknown as RunFunc;
-      const error = await func
-        .call(
-          makeContext(),
-          { port: 45_678, host: "127.0.0.1", verify: false, timeout: 0 },
-          "true",
-        )
-        .catch((err: unknown) => err);
-      expect(error).toMatchObject({ field: PORT_HELD_BY_DAEMON_FIELD });
-      expect(spawnCapture.env).toBeUndefined();
-    } finally {
-      daemonPort.mockRestore();
     }
   });
 

@@ -12,8 +12,6 @@ import {
   envelopeHasTelemetry,
   extractTraceId,
   formatAttributeTable,
-  formatEnvelopeLines,
-  formatEnvelopeLinesJson,
   formatErrorItem,
   formatItem,
   formatItemJson,
@@ -30,6 +28,10 @@ import {
 import { createReceiverEnvelope } from "../../../src/commands/local/envelope.js";
 import { parseEventTimestamp } from "../../../src/commands/local/timestamp.js";
 import { stripAnsi } from "../../../src/lib/formatters/plain-detect.js";
+import {
+  formatEnvelopeLines,
+  formatEnvelopeLinesJson,
+} from "./envelope-lines.js";
 import { at } from "../../helpers.js";
 import {
   goPanicEvent,
@@ -1579,20 +1581,10 @@ test("an event item that is not JSON never shows as an error", () => {
   const [line] = formatEnvelopeLines(container, new Set());
   expect(stripAnsi(line ?? "")).not.toMatch(/ERROR|Unknown error/);
   expect(stripAnsi(line ?? "")).toContain("[INVALID]");
-  const [json] = formatEnvelopeLinesJson(container, new Set());
+  const [json] = formatEnvelopeLinesJson(container);
   expect(JSON.parse(json ?? "{}")).toMatchObject({ type: "invalid" });
   // The tail keeps it under -f error.
   expect(formatEnvelopeLines(container, new Set(["error"]))).toHaveLength(1);
-});
-
-test("an envelope with a cut-off item says it could not be decoded", () => {
-  const container = createReceiverEnvelope({
-    body: Buffer.from('{}\n{"type":"attachment","length":10}\nshort'),
-  });
-  const [line] = formatEnvelopeLines(container, new Set());
-  expect(stripAnsi(line ?? "")).toMatch(
-    /\[INVALID\] +envelope could not be decoded: an item is cut off or malformed$/,
-  );
 });
 
 describe("envelopeHasTelemetry", () => {

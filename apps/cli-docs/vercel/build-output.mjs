@@ -42,15 +42,15 @@ const routes = [
     src: `^/(install|install\\.ps1)/(${HANDOFF_CODE.source.slice(1, -1)})$`,
     dest: `/${HANDOFF_FUNCTION}?script=$1&code=$2`,
   },
-  // `Accept: text/markdown` gets the page's prebuilt .md file, which is
-  // served as text/markdown. Pages without one 404. Moved pages redirect
-  // instead of serving Astro's HTML redirect page.
+  // Moved pages redirect here instead of serving Astro's HTML redirect page:
+  // browsers keep the #section and Vercel keeps the query only on a real redirect.
   ...Object.entries(redirects).map(([from, to]) => ({
     src: `^${from}/?$`,
-    has: WANTS_MARKDOWN,
     status: 308,
-    headers: { Location: to, Vary: "Accept" },
+    headers: { Location: to },
   })),
+  // `Accept: text/markdown` gets the page's prebuilt .md file, which is
+  // served as text/markdown. Pages without one 404.
   { src: `${PAGE}.*$`, headers: { Vary: "Accept" }, continue: true },
   { src: "^/$", has: WANTS_MARKDOWN, dest: "/index.md", check: true },
   {

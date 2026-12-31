@@ -80,6 +80,16 @@ const savedDashboard: DashboardDetail = {
   ],
 };
 
+const FILTER_FIELDS = [
+  "projects",
+  "environment",
+  "period",
+  "start",
+  "end",
+  "utc",
+  "filters",
+];
+
 let stored: DashboardDetail;
 let originalFetch: typeof globalThis.fetch;
 const getConfigDir = useTestConfigDir("dashboard-preservation-");
@@ -104,7 +114,7 @@ const server = createMockServer(
       method: "PUT",
       path: endpoint,
       response: async (req: Request) => {
-        const update: DashboardDetail = { ...(await req.json()), id: "123" };
+        const update: DashboardDetail = await req.json();
         for (const widget of update.widgets ?? []) {
           const existingWidget = stored.widgets?.find(
             (saved) => widget.id !== undefined && saved.id === widget.id,
@@ -127,7 +137,14 @@ const server = createMockServer(
             }
           }
         }
-        stored = update;
+        // Like Sentry, replace every saved filter when any of them is sent.
+        const saved = { ...stored };
+        if (FILTER_FIELDS.some((field) => field in update)) {
+          for (const field of FILTER_FIELDS) {
+            delete saved[field];
+          }
+        }
+        stored = { ...saved, ...update };
         return { body: stored };
       },
     },
@@ -227,6 +244,45 @@ test.each([
           ]
         : expected.widgets,
   });
+});
+
+test.each([
+  ["add", ["New widget", "--display", "line", "--query", "count"]],
+  ["edit", ["--index", "0", "--new-title", "Renamed"]],
+  ["delete", ["--index", "1", "--yes"]],
+])("keeps the dashboard's saved filters after %s", async (command, args) => {
+  const savedFilters = {
+    // -1 selects all projects
+    projects: [-1],
+    environment: ["production"],
+    start: "2026-12-01T00:00:00Z",
+    end: "2026-12-08T00:00:00Z",
+    utc: true,
+    filters: {
+      release: ["latest"],
+      globalFilter: [
+        {
+          dataset: "spans",
+          tag: { key: "browser.name", name: "browser.name", kind: "tag" },
+          value: "browser.name:[Chrome]",
+        },
+      ],
+    },
+  };
+  const { title, widgets } = savedDashboard;
+  stored = structuredClone({ id: "123", title, widgets, ...savedFilters });
+
+  const result = await runCli([
+    "dashboard",
+    "widget",
+    command,
+    "test-org/123",
+    ...args,
+  ]);
+
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(stored.widgets).not.toEqual(widgets);
+  expect(stored).toMatchObject(savedFilters);
 });
 
 test("describes saved transformations after an edit", async () => {

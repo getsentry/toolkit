@@ -1,0 +1,114 @@
+import { z } from "zod";
+import type { InvestigationBlock } from "../../api-client/investigations";
+import { apiServiceFromContext } from "../../internal/tool-helpers/api";
+import { defineTool } from "../../internal/tool-helpers/define";
+import { structuredResult } from "../../internal/tool-helpers/results";
+import { ParamOrganizationSlug, ParamRegionUrl } from "../../schema";
+import { setTargetTagsAndAttributes } from "../../telem/scope";
+import type { ServerContext } from "../../types";
+import {
+  clip,
+  investigationSummaryOutputSchema,
+  mapInvestigationSummary,
+} from "../support/investigations";
+
+export const MAX_INVESTIGATION_BLOCKS = 32;
+
+const blockOutputSchema = z.object({
+  kind: z.string().optional(),
+  title: z.string().optional(),
+  generationPrompt: z.string().optional(),
+  staleAt: z
+    .string()
+    .optional()
+    .describe("When inputs changed, making any saved output stale."),
+  content: z.string().optional(),
+  output: z
+    .object({
+      markdown: z.string().optional(),
+      tableMarkdown: z.string().optional(),
+    })
+    .optional(),
+  outputStatus: z.string().optional(),
+  embedSource: z.string().optional(),
+  embedSummary: z.string().optional(),
+});
+
+export const getInvestigationOutputSchema = z.object({
+  investigation: investigationSummaryOutputSchema.extend({
+    summaryDescription: z.string().optional(),
+    source: z.object({ prompt: z.string() }).optional(),
+    blocks: z
+      .array(blockOutputSchema)
+      .describe(`First ${MAX_INVESTIGATION_BLOCKS} blocks in notebook order.`),
+  }),
+});
+
+function mapBlock(
+  block: InvestigationBlock,
+): z.infer<typeof blockOutputSchema> {
+  const markdown = clip(block.output?.markdown);
+  const tableMarkdown = clip(block.output?.tableMarkdown);
+  return {
+    kind: block.kind ?? undefined,
+    title: block.title || undefined,
+    content: clip(block.content),
+    generationPrompt: clip(block.generationPrompt),
+    staleAt: block.staleAt ?? undefined,
+    output: markdown || tableMarkdown ? { markdown, tableMarkdown } : undefined,
+    outputStatus: block.outputStatus ?? undefined,
+    embedSource: clip(block.embedSource),
+    embedSummary: clip(block.embedSummary),
+  };
+}
+
+export default defineTool({
+  name: "get_investigation",
+  title: "Get Seer Investigation",
+  access: ["inspect", "seer"],
+  experimental: true,
+  requiredScopes: ["org:read"],
+  description: `Read a Seer investigation's summary, trigger, and first ${MAX_INVESTIGATION_BLOCKS} blocks, including findings, saved queries, and results.`,
+  inputSchema: {
+    organizationSlug: ParamOrganizationSlug,
+    regionUrl: ParamRegionUrl.nullable().default(null),
+    investigationId: z
+      .string()
+      .trim()
+      .regex(/^\d+$/)
+      .describe("The numeric ID in /seer/investigations/{id}/."),
+  },
+  outputSchema: getInvestigationOutputSchema,
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: true,
+  },
+  async handler(
+    { organizationSlug, investigationId, regionUrl },
+    context: ServerContext,
+  ) {
+    setTargetTagsAndAttributes({ organizationSlug });
+    const api = apiServiceFromContext(context, {
+      regionUrl: regionUrl ?? undefined,
+    });
+    const investigation = await api.getInvestigation({
+      organizationSlug,
+      investigationId,
+    });
+    const prompt = clip(investigation.source?.prompt);
+    return structuredResult({
+      investigation: {
+        ...mapInvestigationSummary(
+          investigation,
+          api.getInvestigationUrl(organizationSlug, investigation.id),
+        ),
+        summaryDescription: clip(investigation.summaryDescription),
+        source: prompt ? { prompt } : undefined,
+        blocks: investigation.blocks
+          .slice(0, MAX_INVESTIGATION_BLOCKS)
+          .map(mapBlock),
+      },
+    });
+  },
+});

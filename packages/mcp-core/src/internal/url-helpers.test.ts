@@ -610,6 +610,38 @@ describe("parseSentryUrl", () => {
     );
   });
 
+  describe("investigation URLs", () => {
+    it.each([
+      "https://my-org.sentry.io/seer/investigations/42/?referrer=slack",
+      "https://sentry.io/organizations/my-org/seer/investigations/42",
+      "https://sentry.example.com/organizations/my-org/seer/investigations/42/",
+    ])("parses %s", (url) => {
+      expect(parseSentryUrl(url)).toEqual({
+        type: "investigation",
+        organizationSlug: "my-org",
+        investigationId: "42",
+      });
+    });
+
+    it.each([
+      "/seer/investigations/",
+      "/seer/investigations/new/",
+      "/seer/investigations/42/edit/",
+      "/my-org/seer/investigations/42/",
+      "/settings/team/seer/investigations/42/",
+    ])("ignores unrelated paths such as %s", (path) => {
+      expect(parseSentryUrl("https://my-org.sentry.io" + path).type).toBe(
+        "unknown",
+      );
+    });
+
+    it("preserves seer as an organization slug on other routes", () => {
+      expect(
+        parseSentryUrl("https://sentry.io/seer/issues/123/").organizationSlug,
+      ).toBe("seer");
+    });
+  });
+
   describe("dashboard URLs", () => {
     it("parses dashboard URL with numeric ID (subdomain)", () => {
       expect(parseSentryUrl("https://my-org.sentry.io/dashboard/542438/"))

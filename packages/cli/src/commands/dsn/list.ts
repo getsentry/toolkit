@@ -51,9 +51,9 @@ import {
 } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
 import {
+  nameTargets,
   type ResolvedTarget,
   resolveProjectBoundTargets,
-  resolveTargetSlugs,
 } from "../../lib/resolve-target.js";
 import type { ListCommandTarget } from "../../lib/target-positional.js";
 
@@ -202,11 +202,9 @@ async function listForResolvedProjects<
 
   const limitRequests = pLimit(ORG_FANOUT_CONCURRENCY);
   // Canonical slugs keep both output and cursor identity stable as caches warm.
-  const targets = await Promise.all(
-    resolution.targets.map((target) =>
-      limitRequests(() => resolveTargetSlugs(target)),
-    ),
-  );
+  // A target that can't be named, such as a DSN of a deleted project, keeps its
+  // IDs, and fetching its DSNs then reports why.
+  const targets = resolution.targets.map(await nameTargets(resolution.targets));
   const { flags } = ctx;
   const firstTarget = targets[0];
   const contextKey =
@@ -269,7 +267,12 @@ async function listForResolvedProjects<
     nextHint: "-c next",
   });
   const footer = resolution.detectedDsns
-    ? formatMultipleProjectsFooter(targets)
+    ? formatMultipleProjectsFooter(
+        targets.filter(
+          (target) =>
+            !failures.some(({ project }) => project === targetKey(target)),
+        ),
+      )
     : resolution.footer;
   const higherLimit = Math.min(flags.limit * 2, LIST_MAX_LIMIT);
   return {

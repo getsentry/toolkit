@@ -30,11 +30,14 @@ function getProjectManagementContext(
   });
 }
 
-function getSearchableToolNames(context: ServerContext): string[] {
+function getSearchableToolNames(
+  context: ServerContext,
+  experimentalMode = false,
+): string[] {
   return getSearchableTools({
     tools: catalogTools,
     context,
-    experimentalMode: false,
+    experimentalMode,
     useDefaultSurfacePolicy: true,
   }).map(({ tool }) => tool.name);
 }
@@ -138,37 +141,38 @@ describe("catalog availability", () => {
     expect(getSearchableToolNames(context)).not.toContain("create_project");
   });
 
-  it("lists the inbox tools only in experimental, org-wide sessions", () => {
-    const toolNames = (
-      constraints: Partial<ServerContext["constraints"]>,
-      experimentalMode: boolean,
-    ) =>
-      getSearchableTools({
-        tools: catalogTools,
-        context: getServerContext({
-          grantedAccess: new Set<Access>(["triage"]),
-          constraints,
-        }),
-        experimentalMode,
-        useDefaultSurfacePolicy: true,
-      }).map(({ tool }) => tool.name);
-    const inboxTools = ["find_inbox_items"];
-
-    expect(toolNames({ organizationSlug: "my-org" }, true)).toEqual(
-      expect.arrayContaining(inboxTools),
-    );
-    for (const name of inboxTools) {
-      expect(toolNames({ organizationSlug: "my-org" }, false)).not.toContain(
-        name,
-      );
-      // The inbox spans every project, so a project scope cannot hold it.
+  it.each([
+    { name: "find_inbox_items", access: "triage" },
+    { name: "find_investigations", access: "inspect" },
+    { name: "find_investigations", access: "seer" },
+    { name: "get_investigation", access: "inspect" },
+    { name: "get_investigation", access: "seer" },
+  ] as const)(
+    "limits $name with $access access to experimental sessions without a project",
+    ({ name, access }) => {
+      const grantedAccess = new Set<Access>([access]);
+      const org = { organizationSlug: "my-org" };
+      const scoped = getServerContext({ grantedAccess, constraints: org });
+      const project = getServerContext({
+        grantedAccess,
+        constraints: { ...org, projectSlug: "my-project" },
+      });
       expect(
-        toolNames(
-          { organizationSlug: "my-org", projectSlug: "my-project" },
-          true,
-        ),
-      ).not.toContain(name);
-    }
+        getSearchableToolNames(getServerContext({ grantedAccess }), true),
+      ).toContain(name);
+      expect(getSearchableToolNames(scoped, true)).toContain(name);
+      expect(getSearchableToolNames(scoped)).not.toContain(name);
+      expect(getSearchableToolNames(project, true)).not.toContain(name);
+    },
+  );
+
+  it("keeps investigation reads out of triage-only sessions", () => {
+    const context = getServerContext({
+      grantedAccess: new Set<Access>(["triage"]),
+    });
+    const names = getSearchableToolNames(context, true);
+    expect(names).not.toContain("find_investigations");
+    expect(names).not.toContain("get_investigation");
   });
 
   it("injects organization constraints for project creation", () => {

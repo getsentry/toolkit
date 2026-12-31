@@ -275,6 +275,24 @@ const TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET: Record<
 
 const MOCK_ATTRIBUTE_LAST_SEEN = "2025-07-15T09:30:00+00:00";
 
+const investigation = {
+  id: "73",
+  title: "Slow checkout",
+  summary: "Cart queries account for most of the delay.",
+  dateUpdated: "2026-06-08T12:00:00Z",
+  status: "active",
+  workflowStatus: "succeeded",
+  trigger: {
+    type: "automation",
+    automation: {
+      id: "9",
+      name: "Checkout latency",
+      strategy: "scheduled_investigation",
+    },
+    runId: "18",
+  },
+};
+
 const savedExploreQueries = new Map<string, Record<string, unknown>>();
 const savedExplorePath = "/api/0/organizations/sentry-mcp-evals/explore/saved/";
 
@@ -514,6 +532,38 @@ export const restHandlers: HttpHandler[] = buildHandlers([
         ],
       });
     },
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/notebooks/",
+    fetch: ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const query = params.get("query")?.toLowerCase();
+      const trigger = params.get("trigger");
+      const status = params.get("status") ?? "active";
+      // The single fixture fits on the first page for every valid page size.
+      const matches =
+        !params.get("cursor") &&
+        status === investigation.status &&
+        (!trigger || trigger === investigation.trigger.type) &&
+        (!query || investigation.title.toLowerCase().includes(query));
+      return HttpResponse.json(matches ? [investigation] : []);
+    },
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/notebooks/73/",
+    fetch: () =>
+      HttpResponse.json({
+        ...investigation,
+        blocks: [
+          {
+            kind: "text",
+            title: "Finding",
+            content: "Checkout fetches each cart item separately.",
+          },
+        ],
+      }),
   },
   {
     method: "get",

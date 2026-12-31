@@ -45,7 +45,7 @@ function buildStatusCommand(active: boolean) {
           description: active
             ? "Enable a key, naming it by its DSN"
             : "Disable a key, naming it by its DSN",
-          run: `dsn ${verb} https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/42`,
+          run: `dsn ${verb} https://examplePublicKey@o0.ingest.sentry.io/0`,
         },
       ],
     },

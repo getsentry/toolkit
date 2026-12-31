@@ -16,3 +16,14 @@ import RedirectBanner from "./RedirectBanner.astro";
 <Analytics />
 <SpeedInsights />
 <RedirectBanner />
+
+<script>
+  import { currentAnchor } from "../legacy-anchor.mjs";
+
+  // Links from other sites can use an anchor from before a command changed.
+  const anchor = location.hash.slice(1);
+  if (anchor && !document.getElementById(anchor)) {
+    const id = currentAnchor(anchor, [...document.querySelectorAll("main h3[id]")]);
+    if (id) location.replace(`#${id}`);
+  }
+</script>

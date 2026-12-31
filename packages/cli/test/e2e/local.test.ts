@@ -3,7 +3,7 @@ import { execFile, spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { type AddressInfo, createServer } from "node:net";
 import { createServer as createHttpServer } from "node:http";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -16,7 +16,7 @@ import {
 import { delimiter, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { runCli } from "../fixture.js";
 import { at, must, useTestConfigDir } from "../helpers.js";
 
@@ -415,6 +415,228 @@ describe("Local daemon E2E", () => {
     expect((await run).exitCode).toBe(0);
   }, 90_000);
 
+  // Only Linux runners have a Docker that runs Linux containers.
+  const hasDocker =
+    process.platform === "linux" &&
+    spawnSync("docker", ["compose", "version"]).status === 0 &&
+    spawnSync("docker", ["info"]).status === 0;
+  test.skipIf(!hasDocker)(
+    "docker compose services send to the run by name",
+    { timeout: 120_000 },
+    async () => {
+      const cwd = join(getConfigDir(), `compose-${process.pid}`);
+      await mkdir(cwd, { recursive: true });
+      const send = (service: string) =>
+        [
+          "{}",
+          '{"type":"event"}',
+          JSON.stringify({
+            event_id: service.padEnd(32, "0"),
+            message: `from ${service}`,
+          }),
+        ].join("\n");
+      const service = (name: string, more: object = {}) => ({
+        image: "busybox:1.37",
+        command: [
+          "sh",
+          "-c",
+          `wget -q -O- --header 'Content-Type: application/x-sentry-envelope' --post-data '${send(name)}' $$SENTRY_SPOTLIGHT`,
+        ],
+        ...more,
+      });
+      await writeFile(
+        join(cwd, "compose.yaml"),
+        JSON.stringify({
+          services: {
+            aa: service("aa"),
+            // Docker takes no extra_hosts with it.
+            bb: service("bb", { network_mode: "host" }),
+          },
+        }),
+      );
+      const options = {
+        cwd,
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+        },
+      };
+      try {
+        const port = String(await availablePort());
+        const run = await runCli(
+          // Typed, as a file with only ready-made images isn't started by itself.
+          [
+            "local",
+            "run",
+            "stack",
+            "--port",
+            port,
+            "--",
+            "docker",
+            "compose",
+            "up",
+          ],
+          options,
+        );
+        expect(run).toMatchObject({ exitCode: 0 });
+        for (const name of ["aa", "bb"]) {
+          // oxlint-disable-next-line no-await-in-loop -- one query per service
+          const { stdout } = await runCli(
+            [
+              "issue",
+              "list",
+              "@local/stack",
+              "-q",
+              `process:${name}`,
+              "--json",
+            ],
+            options,
+          );
+          const titles = (
+            JSON.parse(stdout) as { data: { title: string }[] }
+          ).data.map(({ title }) => title);
+          expect(titles).toEqual([`from ${name}`]);
+        }
+      } finally {
+        spawnSync("docker", ["compose", "down", "-t", "0"], { cwd });
+      }
+    },
+  );
+
+  test.skipIf(!hasDocker).each([
+    { how: "when the other app ends", session: "app-ends", exitCode: 0 },
+    // The other app stops at once, which must not stop Compose a second time.
+    { how: "on Ctrl-C", session: "ctrl-c", exitCode: 130 },
+  ])(
+    "docker compose given with --app sends to the run and gets time to stop $how",
+    { timeout: 120_000 },
+    async ({ session, exitCode }) => {
+      const cwd = join(getConfigDir(), `compose-${session}-${process.pid}`);
+      await mkdir(cwd, { recursive: true });
+      const event = '{}\\n{"type":"event"}\\n{"message":"from the image"}';
+      await writeFile(
+        join(cwd, "compose.yaml"),
+        JSON.stringify({
+          services: {
+            db: {
+              image: "busybox:1.37",
+              stop_grace_period: "30s",
+              command: [
+                "sh",
+                "-c",
+                // Other apps get 5 seconds to stop.
+                `trap 'sleep 7; exit 3' TERM; printf '${event}' > /tmp/e; wget -q -O- --header 'Content-Type: application/x-sentry-envelope' --post-file /tmp/e $$SENTRY_SPOTLIGHT; touch /ready; while :; do sleep 0.2; done`,
+              ],
+            },
+          },
+        }),
+      );
+      // Ends the run once the container has sent its event: by itself, or by
+      // interrupting the CLI, which started this app's process group.
+      const end =
+        session === "ctrl-c"
+          ? 'process.kill(Number(execSync(`ps -o ppid= -p $(ps -o pgid= -p ${process.pid})`)), "SIGINT")'
+          : "process.exit(0)";
+      await writeFile(
+        join(cwd, "app.cjs"),
+        `const { execSync, spawnSync } = require("child_process");
+const check = () => spawnSync("docker", ["compose", "exec", "-T", "db", "test", "-f", "/ready"]).status === 0 ? ${end} : setTimeout(check, 500);
+check();`,
+      );
+      const options = { cwd, env: { SENTRY_CONFIG_DIR: getConfigDir() } };
+      try {
+        const run = await runCli(
+          [
+            "local",
+            "run",
+            `--session=${session}`,
+            `--port=${await availablePort()}`,
+            "--app",
+            "app=node app.cjs",
+            "--app",
+            "containers=docker compose up",
+          ],
+          options,
+        );
+        expect(run.exitCode, run.stderr).toBe(exitCode);
+        const state = spawnSync(
+          "docker",
+          ["compose", "ps", "-a", "--format", "{{.State}} {{.ExitCode}}"],
+          { cwd, encoding: "utf-8" },
+        );
+        expect(state.stdout.trim()).toBe("exited 3");
+        const { stdout } = await runCli(
+          ["issue", "list", `@local/${session}`, "-q", "process:db", "--json"],
+          options,
+        );
+        expect(stdout).toContain("from the image");
+      } finally {
+        spawnSync("docker", ["compose", "down", "-t", "0"], { cwd });
+      }
+    },
+  );
+
+  test.skipIf(!hasDocker)(
+    "--verify waits for each docker compose service that mentions Sentry",
+    { timeout: 120_000 },
+    async () => {
+      const cwd = join(getConfigDir(), `compose-verify-${process.pid}`);
+      const service = async (name: string, script: string) => {
+        await mkdir(join(cwd, name), { recursive: true });
+        await writeFile(join(cwd, name, "main.sh"), script);
+        return {
+          image: "busybox:1.37",
+          command: ["sh", "/app/main.sh"],
+          volumes: [`./${name}:/app`],
+          stop_grace_period: "5s",
+        };
+      };
+      const event = '{}\\n{"type":"event"}\\n{"message":"hi"}';
+      const send = `printf '${event}' > /tmp/e; wget -q -O- --header 'Content-Type: application/x-sentry-envelope' --post-file /tmp/e $SENTRY_SPOTLIGHT`;
+      const run = (onStop: string) =>
+        `trap "${onStop}exit" TERM; sleep 60 & wait`;
+      const services = {
+        aa: await service("aa", `${send}; ${run("")}`),
+        // What it sends while it stops comes too late to count.
+        bb: await service(
+          "bb",
+          `late() { ${send}; }; ${run("late; ")} # sentry`,
+        ),
+        cc: await service("cc", run("")),
+      };
+      await writeFile(join(cwd, "compose.yaml"), JSON.stringify({ services }));
+      const verify = async (...names: string[]) =>
+        await runCli(
+          [
+            "local",
+            "run",
+            "--verify",
+            "--timeout=15",
+            `--port=${await availablePort()}`,
+            "--",
+            "docker",
+            "compose",
+            "up",
+            ...names,
+          ],
+          { cwd, env: { SENTRY_CONFIG_DIR: getConfigDir() } },
+        );
+      try {
+        const failed = await verify();
+        expect(failed.stderr).toContain(
+          "aa sent events, but nothing arrived from bb",
+        );
+        expect(failed.stderr).toContain("Didn't wait for cc (./cc)");
+        expect(failed.exitCode).not.toBe(0);
+        expect(await verify("aa")).toMatchObject({ exitCode: 0 });
+      } finally {
+        spawnSync("docker", ["compose", "down", "-t", "0"], { cwd });
+      }
+    },
+  );
+
   describe("run --detach and --wait", () => {
     /** Run `local run --json` in a new directory with these process-compose processes. */
     async function detach(
@@ -589,6 +811,50 @@ describe("Local daemon E2E", () => {
       expect((await cli("session", "close", "apps")).exitCode).toBe(0);
     }, 90_000);
 
+    test("runs each app in its own folder", async () => {
+      const cwd = join(getConfigDir(), "apps");
+      const folders = [join(cwd, "web"), join(cwd, "services", "my api")];
+      await Promise.all(
+        folders.map((folder) => mkdir(folder, { recursive: true })),
+      );
+      const command = await node(
+        'require("fs").writeFileSync("ran", ""); setInterval(() => {}, 1000)',
+      );
+      const port = String(await availablePort());
+      const { exitCode, stderr } = await runCli(
+        [
+          "local",
+          "run",
+          "folders",
+          "-d",
+          "--port",
+          port,
+          "--app",
+          `web=${command}`,
+          "--app",
+          `api=${command}`,
+          "--app-cwd",
+          "api=services/my api",
+        ],
+        {
+          cwd,
+          env: {
+            SENTRY_CONFIG_DIR: getConfigDir(),
+            SENTRY_CLI_NO_TELEMETRY: "1",
+            SENTRY_AUTH_TOKEN: "",
+            SENTRY_TOKEN: "",
+          },
+        },
+      );
+      expect(exitCode, stderr).toBe(0);
+      await expect
+        .poll(() => folders.map((folder) => existsSync(join(folder, "ran"))), {
+          timeout: 10_000,
+        })
+        .toEqual([true, true]);
+      expect((await cli("session", "close", "folders")).exitCode).toBe(0);
+    }, 90_000);
+
     test("runs in a directory with a space in its name", async () => {
       const cwd = join(getConfigDir(), "my app");
       await mkdir(cwd, { recursive: true });
@@ -723,7 +989,9 @@ describe("Local daemon E2E", () => {
       const { exitCode, stderr } = await detach(
         {
           api: {
-            command: await node("process.exit(3)"),
+            command: await node(
+              'console.error("Error: no database"); process.exit(3)',
+            ),
             availability: { restart: "exit_on_failure" },
           },
           web: await neverReady(),
@@ -732,6 +1000,10 @@ describe("Local daemon E2E", () => {
       );
       expect(exitCode).toBe(3);
       expect(stderr).toContain("The run ended with code 3");
+      // One error for the crash, and none for web, which the run stopped.
+      const { stdout } = await cli("tail", "project", "--once", "-f", "error");
+      expect(stdout).toContain("api exited with code 3: Error: no database");
+      expect(stdout).not.toContain("web");
     }, 90_000);
   });
 
@@ -1218,10 +1490,18 @@ describe("Local daemon E2E", () => {
       Sentry.init({ dsn: process.env.SENTRY_DSN, spotlight: process.env.SENTRY_SPOTLIGHT });
       function pay(order) { return order.card.number; }
       function reserve(id) { throw new RangeError("item " + id + " is out of stock"); }
+      // The latest event names its issue. Events of the same millisecond count
+      // in the order they arrive, which can differ from the order sent.
+      let time = Date.now() / 1000;
+      function capture(error) {
+        const timestamp = (time += 0.001);
+        Sentry.captureException(error, (scope) =>
+          scope.addEventProcessor((event) => ({ ...event, timestamp })));
+      }
       for (const id of [1001, 1002, 1003]) {
-        try { pay({}); } catch (error) { Sentry.captureException(error); }
+        try { pay({}); } catch (error) { capture(error); }
         if (id === 1003) continue;
-        try { reserve(id); } catch (error) { Sentry.captureException(error); }
+        try { reserve(id); } catch (error) { capture(error); }
       }
       Sentry.flush(5000);`,
     );
@@ -1510,6 +1790,62 @@ fetch(dsn.origin + path + "/api/0/envelope/", {
       expect.stringContaining("dsn only app"),
     ]);
   }, 30_000);
+
+  test.each([[], ["--host", "0.0.0.0"]])(
+    "takes events that a page on another origin sends to its run's URLs (%s %s)",
+    async (...flags: string[]) => {
+      const app = join(getConfigDir(), "page.cjs");
+      // What an SDK in a page at https://myapp.local sends: with a DSN, a plain
+      // POST; with `spotlightBrowserIntegration`, one after a preflight.
+      await writeFile(
+        app,
+        `const { SENTRY_DSN, VITE_SENTRY_SPOTLIGHT } = process.env;
+const Origin = "https://myapp.local";
+const event = (message) => '{}\\n{"type":"event"}\\n' + JSON.stringify({ message });
+const dsn = SENTRY_DSN.replace("key@", "").replace(/\\/0$/, "/api/0/envelope/");
+const send = async (url, method, headers, body) => {
+  const { status, headers: answered } = await fetch(url, { method, headers: { Origin, ...headers }, body });
+  return [status, answered.get("access-control-allow-origin")];
+};
+(async () => {
+  const plain = { "Content-Type": "text/plain" };
+  console.log(JSON.stringify({
+    dsn: await send(dsn, "POST", plain, event("by DSN")),
+    preflight: await send(VITE_SENTRY_SPOTLIGHT, "OPTIONS", { "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type" }),
+    url: await send(VITE_SENTRY_SPOTLIGHT, "POST", { "Content-Type": "application/x-sentry-envelope" }, event("by URL")),
+    guessed: await send(new URL("/stream", VITE_SENTRY_SPOTLIGHT), "POST", plain, event("guessed")),
+    read: await send(VITE_SENTRY_SPOTLIGHT, "GET"),
+  }));
+})();`,
+      );
+      const port = String(await availablePort());
+      const result = await runCli(
+        ["local", "run", "--port", port, ...flags, "--", process.execPath, app],
+        {
+          env: {
+            SENTRY_CONFIG_DIR: getConfigDir(),
+            SENTRY_CLI_NO_TELEMETRY: "1",
+            SENTRY_DSN: "",
+          },
+        },
+      );
+      expect(result.exitCode, result.stderr).toBe(0);
+      const sent = /^\{"dsn".*$/m.exec(result.stdout)?.[0] ?? "{}";
+      const taken = "https://myapp.local";
+      expect(JSON.parse(sent)).toEqual({
+        dsn: [200, taken],
+        preflight: [204, taken],
+        url: [200, taken],
+        guessed: [403, null],
+        // `run --host` serves no events at all.
+        read: [flags.length > 0 ? 404 : 403, null],
+      });
+      expect(result.stderr).toContain("by DSN");
+      expect(result.stderr).toContain("by URL");
+      expect(result.stderr).not.toContain("guessed");
+    },
+    30_000,
+  );
 
   test("leaves no session behind when the app cannot start", async () => {
     const result = await runCli(
@@ -1851,7 +2187,7 @@ setInterval(() => {}, 1000);
     }
   }, 30_000);
 
-  test("rejects legacy commands before running an app against the managed daemon", async () => {
+  test("captures into a session when --port is the daemon's own", async () => {
     const port = await availablePort();
     await createSession("managed", port);
     const result = await runCli(
@@ -1865,7 +2201,7 @@ setInterval(() => {}, 1000);
         "--",
         process.execPath,
         "-e",
-        "console.error('LEGACY_CHILD_RAN')",
+        "console.log(process.env.VITE_SENTRY_SPOTLIGHT)",
       ],
       {
         env: {
@@ -1874,22 +2210,11 @@ setInterval(() => {}, 1000);
         },
       },
     );
-    expect(result.exitCode).not.toBe(0);
-    expect(result.stderr).toContain("--session");
-    expect(result.stderr).not.toContain("LEGACY_CHILD_RAN");
-    const serve = await runCli(
-      ["local", "serve", "--host", "127.0.0.1", "--port", String(port)],
-      {
-        env: {
-          SENTRY_CONFIG_DIR: getConfigDir(),
-          SENTRY_CLI_NO_TELEMETRY: "1",
-          SENTRY_AUTH_TOKEN: "",
-          SENTRY_TOKEN: "",
-        },
-      },
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(
+      new RegExp(`:${port}/stream/[\\w-]+/process/`),
     );
-    expect(serve.exitCode).not.toBe(0);
-    expect(serve.stderr).toContain("--session");
+    expect(result.stderr).toContain("See its events later with");
   }, 30_000);
 
   test("rejects a non-loopback daemon --host as a bad argument", async () => {
@@ -2432,87 +2757,45 @@ setInterval(() => {}, 1000);
     );
   }, 30_000);
 
-  test("run configures a plain receiver and explicit attachment preserves retained envelopes", async () => {
-    const { createLocalRetentionBuffer } =
-      await import("../../src/commands/local/retention-buffer.js");
-    const { buildApp, tryListen } =
-      await import("../../src/commands/local/server.js");
-    const retention = createLocalRetentionBuffer(2);
-    const receiver = await tryListen(
-      buildApp(retention.buffer, { uiActions: true, retention }),
-      0,
-      "127.0.0.1",
-    );
-    const script = join(getConfigDir(), "legacy-app.cjs");
-    await writeFile(
-      script,
-      `fetch(new URL('/capabilities',process.env.SENTRY_SPOTLIGHT)).then(r=>r.json()).then(settings=>{console.log('limit='+settings.maxEnvelopes);if(settings.maxEnvelopes!==1000)process.exitCode=2;});`,
+  test("serves a session on 0.0.0.0, as in a container, to clients on the host", async () => {
+    const { spawn } = await import("node:child_process");
+    const { getCliCommand } = await import("../fixture.js");
+    const port = await availablePort();
+    const [executable, ...prefix] = getCliCommand();
+    if (!executable) throw new Error("Missing CLI executable");
+    const env = {
+      ...process.env,
+      SENTRY_CONFIG_DIR: getConfigDir(),
+      SENTRY_CLI_NO_TELEMETRY: "1",
+    };
+    const args = ["local", "serve", "--host", "0.0.0.0", "--port"];
+    const child = spawn(
+      executable,
+      [...prefix, ...args, String(port), "--quiet"],
+      { env, stdio: "ignore" },
     );
     try {
-      await fetch(`http://127.0.0.1:${receiver.port}/stream`, {
+      const url = `http://127.0.0.1:${port}`;
+      await vi.waitFor(async () => {
+        expect((await fetch(`${url}/health`)).status).toBe(200);
+      }, 15_000);
+      const sent = await fetch(`${url}/stream`, {
         method: "POST",
         headers: { "Content-Type": "application/x-sentry-envelope" },
-        body: '{}\n{"type":"event"}\n{"message":"preserved"}',
+        body: '{}\n{"type":"event"}\n{"event_id":"e1","message":"from a container"}',
       });
-      const before = retention.buffer.read({ all: true });
-      for (const explicit of [true, false]) {
-        // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
-        const result = await runCli(
-          [
-            "local",
-            "run",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            String(receiver.port),
-            ...(explicit ? ["--max-envelopes", "1000"] : []),
-            // Captured output would add envelopes to the retained ones.
-            "--no-capture-output",
-            "--",
-            process.execPath,
-            script,
-          ],
-          {
-            env: {
-              SENTRY_CONFIG_DIR: getConfigDir(),
-              SENTRY_CLI_NO_TELEMETRY: "1",
-            },
-          },
-        );
-        expect(result.exitCode, result.stderr).toBe(0);
-        expect(result.stdout).toContain("limit=1000");
-        expect(retention.buffer.read({ all: true })).toEqual(before);
-      }
-      const created = await runCli(
-        [
-          "local",
-          "run",
-          "--host",
-          "127.0.0.1",
-          "--port",
-          String(await availablePort()),
-          "--max-envelopes",
-          "1000",
-          "--",
-          process.execPath,
-          script,
-        ],
-        {
-          env: {
-            SENTRY_CONFIG_DIR: getConfigDir(),
-            SENTRY_CLI_NO_TELEMETRY: "1",
-          },
-        },
-      );
-      expect(created.exitCode, created.stderr).toBe(0);
-      expect(created.stdout).toContain("limit=1000");
+      expect(sent.status).toBe(200);
+      const issues = await fetch(`${url}/api/0/organizations/@local/issues/`);
+      expect(await issues.json()).toMatchObject([
+        { title: "from a container" },
+      ]);
+      expect((await fetch(`${url}/_local/v1/sessions`)).status).toBe(404);
     } finally {
-      receiver.server.closeAllConnections();
-      await new Promise<void>((resolve) =>
-        receiver.server.close(() => resolve()),
-      );
+      const exited = new Promise((resolve) => child.once("exit", resolve));
+      child.kill("SIGINT");
+      await exited;
     }
-  }, 30000);
+  }, 30_000);
 
   test("serve consumes the scoped stream and a second foreground daemon cannot replace discovery", async () => {
     const { spawn } = await import("node:child_process");

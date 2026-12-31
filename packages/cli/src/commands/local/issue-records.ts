@@ -113,7 +113,8 @@ function countUsers(events: readonly LocalEventRecord[]): number | undefined {
   return users.length > 0 ? new Set(users).size : undefined;
 }
 
-function isUnhandled({ payload }: LocalEventRecord): boolean {
+/** Whether an event has an exception that the app did not handle. */
+export function isUnhandled(payload: Record<string, unknown>): boolean {
   return exceptionValues(payload["exception"]).some(
     (value) => record(record(value)["mechanism"])["handled"] === false,
   );
@@ -178,7 +179,7 @@ export function toIssue(
     subscriptionDetails: null,
     hasSeen: false,
     annotations: [],
-    isUnhandled: issue.events.some(isUnhandled),
+    isUnhandled: issue.events.some(({ payload }) => isUnhandled(payload)),
     count: String(counted.length),
     ...omitUndefined({ userCount: countUsers(counted) }),
     firstSeen: new Date(first * 1000).toISOString(),

@@ -50,7 +50,7 @@ vi.mock("../../../src/lib/region.js", async (importOriginal) => {
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as region from "../../../src/lib/region.js";
-import { ContextError } from "../../../src/lib/errors.js";
+import { ApiError, ContextError } from "../../../src/lib/errors.js";
 import {
   type IssueArgument,
   parseIssueArgument,
@@ -162,6 +162,224 @@ describe("issue view context", () => {
     );
 
     expect(apiClient.getAutofixState).not.toHaveBeenCalled();
+  });
+});
+
+describe("issue view related issues", () => {
+  const DUPLICATE = {
+    id: "101",
+    shortId: "CLI-124",
+    title: "TypeError: a | b",
+    status: "resolved",
+    lastSeen: "2026-01-01T00:00:00Z",
+    permalink: "https://sentry.io/organizations/test-org/issues/101/",
+    project: { id: "1", slug: "cli", name: "CLI" },
+  } as SentryIssue;
+  const NOT_METRIC = {
+    type: "contributing",
+    status: "not_applicable",
+    detail: "Only metric issues have contributing issues.",
+  };
+  const RELATED = {
+    data: [
+      {
+        issue: DUPLICATE,
+        relations: [
+          { type: "similar_stacktrace", score: 0.93 },
+          { type: "same_title" },
+        ],
+      },
+    ],
+    meta: {
+      types: [{ type: "similar_stacktrace", status: "ok" }, NOT_METRIC],
+    },
+  };
+
+  beforeEach(() => {
+    vi.spyOn(issueUtils, "resolveIssue").mockResolvedValue({
+      org: "test-org",
+      issue: sampleIssue(),
+    });
+    vi.spyOn(apiClient, "getLatestEvent").mockResolvedValue(sampleEvent());
+    vi.spyOn(apiClient, "listReplayIdsForIssue").mockResolvedValue([]);
+    vi.spyOn(apiClient, "getRelatedIssues").mockResolvedValue(RELATED);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function view(flags: Record<string, unknown>, ...issues: string[]) {
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(viewCommand);
+    await func.call(
+      context,
+      { ...VIEW_FLAGS, ...flags },
+      ...(issues.length > 0 ? issues : ["CLI-123"]),
+    );
+    return stdoutWrite.mock.calls.map((call) => call[0]).join("");
+  }
+
+  test("makes no request without the flag or the field", async () => {
+    expect(JSON.parse(await view({}))).not.toHaveProperty("relatedIssues");
+    expect(await view({ json: false })).not.toContain("Related Issues");
+    expect(apiClient.getRelatedIssues).not.toHaveBeenCalled();
+  });
+
+  test("shows how each issue is related", async () => {
+    const output = await view({
+      json: false,
+      related: apiClient.ISSUE_RELATION_TYPES,
+    });
+
+    expect(output).toContain("Latest Event");
+    expect(output).toContain("Related Issues");
+    expect(output).toContain("CLI-124");
+    expect(output).toMatch(/similar stack trace\s.*\(93%\), same title/s);
+    expect(output).not.toContain("Not checked");
+  });
+
+  test("adds the related issues to JSON, with the given types", async () => {
+    const parsed = JSON.parse(await view({ related: ["same_title"] }));
+
+    expect(parsed.shortId).toBe("CLI-123");
+    expect(parsed.relatedIssues).toEqual({
+      issues: [
+        {
+          id: "101",
+          shortId: "CLI-124",
+          title: "TypeError: a | b",
+          project: "cli",
+          status: "resolved",
+          lastSeen: "2026-01-01T00:00:00Z",
+          permalink: DUPLICATE.permalink,
+          relations: [
+            { type: "similar_stacktrace", score: 0.93 },
+            { type: "same_title" },
+          ],
+        },
+      ],
+      types: [{ type: "similar_stacktrace", status: "ok" }, NOT_METRIC],
+    });
+    expect(apiClient.getRelatedIssues).toHaveBeenCalledExactlyOnceWith(
+      "test-org",
+      "12345",
+      { types: ["same_title"], limit: 10 },
+    );
+  });
+
+  test("--fields relatedIssues checks every type", async () => {
+    const parsed = JSON.parse(
+      await view({ fields: ["relatedIssues.issues.shortId"] }),
+    );
+
+    expect(parsed).toEqual({
+      relatedIssues: { issues: [{ shortId: "CLI-124" }] },
+    });
+    expect(apiClient.getRelatedIssues).toHaveBeenCalledWith(
+      "test-org",
+      "12345",
+      { types: apiClient.ISSUE_RELATION_TYPES, limit: 10 },
+    );
+  });
+
+  test("an empty --fields keeps the issues --related asks for", async () => {
+    const parsed = JSON.parse(
+      await view({ related: ["same_title"], fields: [] }),
+    );
+
+    expect(parsed.relatedIssues.issues).toHaveLength(1);
+  });
+
+  test("looks up each of several issues", async () => {
+    vi.spyOn(issueUtils, "resolveIssue").mockImplementation(
+      async ({ issueArg }) => {
+        const text = typeof issueArg === "string" ? issueArg : issueArg.text;
+        return {
+          org: "test-org",
+          issue: sampleIssue({ id: text, shortId: text }),
+        };
+      },
+    );
+    const parsed = JSON.parse(
+      await view({ related: ["same_title"] }, "CLI-1", "CLI-2"),
+    );
+
+    expect(parsed).toHaveLength(2);
+    for (const { relatedIssues } of parsed) {
+      expect(relatedIssues.issues[0].shortId).toBe("CLI-124");
+    }
+    expect(apiClient.getRelatedIssues).toHaveBeenCalledTimes(2);
+  });
+
+  test("says which types failed next to the issues that were found", async () => {
+    vi.spyOn(apiClient, "getRelatedIssues").mockResolvedValue({
+      data: RELATED.data,
+      meta: {
+        types: [
+          {
+            type: "same_trace",
+            status: "unavailable",
+            detail: "Trace search is temporarily unavailable.",
+          },
+        ],
+      },
+    });
+    const output = await view({ json: false, related: ["same_trace"] });
+
+    expect(output).toContain("CLI-124");
+    expect(output).toContain(
+      "Not checked: same trace. Trace search is temporarily unavailable.",
+    );
+  });
+
+  test("explains an empty result", async () => {
+    vi.spyOn(apiClient, "getRelatedIssues").mockResolvedValue({
+      data: [],
+      meta: { types: [NOT_METRIC] },
+    });
+    const output = await view({ json: false, related: ["contributing"] });
+
+    expect(output).toContain("No related issues found.");
+    expect(output).toContain(
+      "Not checked: contributing. Only metric issues have contributing issues.",
+    );
+  });
+
+  test.each([
+    [404, "Not found", "This Sentry server doesn't support them."],
+    [503, "Try again later.", "Try again later."],
+  ])("still shows the issue after a %i", async (status, detail, reason) => {
+    vi.spyOn(apiClient, "getRelatedIssues").mockRejectedValue(
+      new ApiError("Failed to find related issues", status, detail),
+    );
+    const related = ["same_title"];
+
+    const output = await view({ json: false, related });
+    expect(output).toContain("Replay-linked issue");
+    expect(output).toContain(`Could not load related issues: ${reason}`);
+
+    const parsed = JSON.parse(await view({ related }));
+    expect(parsed.shortId).toBe("CLI-123");
+    expect(parsed.relatedIssues).toBeNull();
+    expect(parsed).not.toHaveProperty("relatedIssuesError");
+  });
+});
+
+describe("parseIssueRelationTypes", () => {
+  test("reads a comma-separated list, and every type without a value", () => {
+    expect(
+      apiClient.parseIssueRelationTypes("same_title, similar_stacktrace"),
+    ).toEqual(["same_title", "similar_stacktrace"]);
+    expect(apiClient.parseIssueRelationTypes("")).toEqual(
+      apiClient.ISSUE_RELATION_TYPES,
+    );
+  });
+
+  test("rejects an unknown type with the valid ones", () => {
+    expect(() => apiClient.parseIssueRelationTypes("same_title,dupe")).toThrow(
+      'Invalid relation type "dupe". Must be one of: similar_stacktrace, same_trace, contributing, same_title, same_supergroup',
+    );
   });
 });
 

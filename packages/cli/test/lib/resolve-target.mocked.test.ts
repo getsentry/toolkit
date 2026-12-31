@@ -71,7 +71,7 @@ const {
   mockGetWorkTreePrefix,
   mockGetCachedRepoProjects,
   mockSetCachedRepoProjects,
-  mockSaveRepositoryLinks,
+  mockSaveRepositoryLink,
 } = vi.hoisted(() => ({
   mockGetDefaultOrganization: vi.fn<typeof getDefaultOrganization>(() => null),
   mockGetDefaultProject: vi.fn<typeof getDefaultProject>(() => null),
@@ -132,13 +132,13 @@ const {
   mockSetCachedRepoProjects: vi.fn(() => {
     /* no-op */
   }),
-  mockSaveRepositoryLinks: vi.fn(async () => {
+  mockSaveRepositoryLink: vi.fn(async () => {
     /* no-op */
   }),
 }));
 
 vi.mock("../../src/lib/repository-link.js", () => ({
-  saveRepositoryLinks: mockSaveRepositoryLinks,
+  saveRepositoryLink: mockSaveRepositoryLink,
 }));
 
 vi.mock("../../src/lib/db/repo-project-cache.js", () => ({
@@ -259,7 +259,7 @@ function resetAllMocks() {
   mockGetWorkTreePrefix.mockReset();
   mockGetCachedRepoProjects.mockReset();
   mockSetCachedRepoProjects.mockReset();
-  mockSaveRepositoryLinks.mockClear();
+  mockSaveRepositoryLink.mockClear();
 
   // Set sensible defaults
   mockGetDefaultOrganization.mockReturnValue(null);
@@ -289,6 +289,25 @@ function resetAllMocks() {
   mockInferRepositoryName.mockReturnValue(undefined);
   mockGetWorkTreePrefix.mockReturnValue(undefined);
   mockGetCachedRepoProjects.mockReturnValue(undefined);
+}
+
+/** A DSN found in the checkout's code, already resolved to its project. */
+function checkoutDsn(projectId: string) {
+  return {
+    raw: `https://abc@o123.ingest.sentry.io/${projectId}`,
+    protocol: "https",
+    publicKey: "abc",
+    host: "o123.ingest.sentry.io",
+    projectId,
+    orgId: "123",
+    source: "code" as const,
+    resolved: {
+      orgSlug: "acme",
+      orgName: "Acme",
+      projectSlug: `project-${projectId}`,
+      projectName: `Project ${projectId}`,
+    },
+  };
 }
 
 /** Links `acme/web` to projects in two organizations. */
@@ -832,7 +851,6 @@ describe("resolveOrgAndProject", () => {
       projectName: "DSN Project",
       cachedAt: Date.now(),
     });
-    mockSaveRepositoryLinks.mockReturnValueOnce(new Promise(() => {}));
 
     const result = await resolveOrgAndProject({ cwd: "/test" });
 
@@ -859,17 +877,22 @@ describe("resolveOrgAndProject", () => {
       projectName: "DSN Project",
       cachedAt: Date.now(),
     });
-    // Linking never settles here: resolution must not wait for it.
-    mockSaveRepositoryLinks.mockReturnValueOnce(new Promise(() => {}));
 
     const result = await resolveOrgAndProject({ cwd: "/test" });
 
     expect(result).not.toBeNull();
     expect(result?.org).toBe("dsn-org");
     expect(result?.project).toBe("dsn-project");
-    expect(mockSaveRepositoryLinks).toHaveBeenCalledWith("/test", [
-      expect.objectContaining({ org: "dsn-org", project: "dsn-project" }),
-    ]);
+  });
+
+  test("links the project of a DSN in the checkout, without waiting for it", async () => {
+    mockDetectDsn.mockResolvedValue(checkoutDsn("456"));
+    mockSaveRepositoryLink.mockReturnValueOnce(new Promise(() => {}));
+
+    const result = await resolveOrgAndProject({ cwd: "/test" });
+
+    expect(result?.projectId).toBe(456);
+    expect(mockSaveRepositoryLink.mock.calls).toEqual([["/test", result]]);
   });
 
   test("falls back to directory inference when DSN detection fails", async () => {
@@ -895,7 +918,7 @@ describe("resolveOrgAndProject", () => {
     expect(result).not.toBeNull();
     expect(result?.org).toBe("inferred-org");
     expect(result?.project).toBe("my-project");
-    expect(mockSaveRepositoryLinks).not.toHaveBeenCalled();
+    expect(mockSaveRepositoryLink).not.toHaveBeenCalled();
   });
 
   test("uses the strongest project linked to the git remote's repository", async () => {
@@ -967,6 +990,27 @@ describe("resolveAllTargets", () => {
     resetAllMocks();
   });
 
+  test.each([
+    { name: "links a sole project", all: [checkoutDsn("456")], links: 1 },
+    {
+      name: "links none of several",
+      all: [checkoutDsn("456"), checkoutDsn("789")],
+      links: 0,
+    },
+  ])("$name", async ({ all, links }) => {
+    mockDetectAllDsns.mockResolvedValue({
+      primary: at(all, 0),
+      all,
+      hasMultiple: all.length > 1,
+      fingerprint: "",
+    });
+
+    const { targets } = await resolveAllTargets({ cwd: "/test" });
+
+    expect(targets).toHaveLength(all.length);
+    expect(mockSaveRepositoryLink).toHaveBeenCalledTimes(links);
+  });
+
   test("returns single target from CLI flags", async () => {
     const result = await resolveAllTargets({
       org: "my-org",
@@ -1023,7 +1067,6 @@ describe("resolveAllTargets", () => {
       projectName: "DSN Project",
       cachedAt: Date.now(),
     });
-    mockSaveRepositoryLinks.mockReturnValueOnce(new Promise(() => {}));
 
     const result = await resolveAllTargets({ cwd: "/test" });
 
@@ -1089,7 +1132,6 @@ describe("resolveAllTargets", () => {
     mockGetDsnSourceDescription
       .mockReturnValueOnce("packages/frontend/.env")
       .mockReturnValueOnce("packages/backend/.env");
-    mockSaveRepositoryLinks.mockReturnValueOnce(new Promise(() => {}));
 
     const result = await resolveAllTargets({ cwd: "/test/monorepo" });
 
@@ -1098,10 +1140,6 @@ describe("resolveAllTargets", () => {
     expect(at(result.targets, 0).project).toBe("frontend");
     expect(at(result.targets, 1).org).toBe("my-org");
     expect(at(result.targets, 1).project).toBe("backend");
-    expect(mockSaveRepositoryLinks).toHaveBeenCalledWith(
-      "/test/monorepo",
-      result.targets,
-    );
   });
 
   test("deduplicates targets with same org+project", async () => {
@@ -1201,14 +1239,6 @@ describe("resolveAllTargets", () => {
       'Found 3 projects linked to repository "acme/web"',
     );
     expect(mockFindProjectsByPattern).not.toHaveBeenCalled();
-  });
-
-  test("does not save a project found from the repository as a link", async () => {
-    linkRepositoryToProjects();
-
-    await resolveAllTargets({ cwd: "/home/user/my-app" });
-
-    expect(mockSaveRepositoryLinks).not.toHaveBeenCalled();
   });
 
   test("caches the linked projects of every organization, strongest link first", async () => {

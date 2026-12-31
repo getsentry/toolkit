@@ -99,7 +99,7 @@ function contextFeedback(
   return isRecord(contexts["feedback"]) ? contexts["feedback"] : {};
 }
 
-/** An event's title as the Local tail prints it; undefined when it has neither kind. */
+/** An event's title, a message's first line as in Sentry; undefined when it has neither kind. */
 function describedEventTitle(
   event: Record<string, unknown>,
 ): string | undefined {
@@ -107,7 +107,7 @@ function describedEventTitle(
   if (kind === "exception") {
     return `${errorType ?? "Error"}: ${text ?? "Unknown error"}`;
   }
-  return kind === "message" ? text : undefined;
+  return kind === "message" ? text?.trim().split("\n", 1)[0] : undefined;
 }
 
 /** Derive display metadata from this payload without inheriting its parent event. */

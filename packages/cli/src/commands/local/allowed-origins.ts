@@ -1,6 +1,6 @@
 /**
  * Browser origins that `--allowed-origin` (`-A`) lets reach a foreground
- * receiver, in addition to loopback origins and the hosted viewer.
+ * command, in addition to loopback origins and the hosted viewer.
  *
  * Entries follow Spotlight's `-A`: a full origin such as
  * `https://myapp.local:3000` matches only that origin, and a bare hostname
@@ -10,7 +10,6 @@
 
 import { textParser } from "../../lib/completion-target.js";
 import { ValidationError } from "../../lib/errors.js";
-import { logger } from "../../lib/logger.js";
 
 const FLAG = "allowed-origin";
 
@@ -114,20 +113,8 @@ export function validateAllowedOriginsScope(
 ): void {
   if (entries?.length && session !== undefined) {
     throw new ValidationError(
-      "--allowed-origin cannot be used with --session. Daemon sessions accept browser pages only from loopback origins and the hosted viewer.",
+      "--allowed-origin cannot be used with --session. Pages of any origin can already send events to the URLs that a run gives your app.",
       FLAG,
-    );
-  }
-}
-
-/** Say that `--allowed-origin` does not change a receiver this command attached to. */
-export function warnAllowedOriginsIgnored(
-  entries: readonly string[] | undefined,
-  url: string,
-): void {
-  if (entries?.length) {
-    logger.warn(
-      `--allowed-origin applies only to a receiver this command starts. The server at ${url} keeps its own allowed origins.`,
     );
   }
 }
@@ -137,7 +124,7 @@ export const ALLOWED_ORIGIN_FLAG = {
   kind: "parsed",
   parse: textParser(parseAllowedOrigin),
   brief:
-    "Also let browser pages from this origin or hostname reach the receiver (repeatable)",
+    "Also let browser pages from this origin or hostname reach the session (repeatable)",
   variadic: ",",
   optional: true,
 } as const;

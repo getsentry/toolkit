@@ -1,4 +1,5 @@
 import { API_MAX_PER_PAGE } from "@sentry/api/client";
+import { readDashboardFilters } from "@sentry/toolkit-core/dashboard-filters";
 import { listSavedAggregateTransformations } from "@sentry/toolkit-core/dashboard-transformations";
 import {
   dashboardDroppedEventsDatasets,
@@ -196,12 +197,6 @@ function formatCreator(createdBy: unknown): string | null {
   return name === "unknown" ? null : name;
 }
 
-function readStringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-}
-
 function withTransformations(
   query: DashboardWidget["queries"][number],
 ): Pick<
@@ -248,25 +243,6 @@ function toWidget(
   };
 }
 
-function toFilters(
-  filters: Record<string, unknown>,
-): DashboardDetails["filters"] {
-  const globalFilters = Array.isArray(filters["globalFilter"])
-    ? filters["globalFilter"].filter(isPlainObject).map((filter) => ({
-        dataset: readString(filter, "dataset"),
-        tagKey: isPlainObject(filter["tag"])
-          ? readString(filter["tag"], "key")
-          : null,
-        value: readString(filter, "value"),
-      }))
-    : [];
-  return {
-    releases: readStringArray(filters["release"]),
-    releaseIds: readStringArray(filters["releaseId"]),
-    globalFilters,
-  };
-}
-
 /** Maps saved dashboard metadata, filters, widgets, and query definitions. */
 export function toDashboardDetails({
   dashboard,
@@ -299,7 +275,7 @@ export function toDashboardDetails({
         ? null
         : String(dashboard.prebuiltId),
     isFavorited: dashboard.isFavorited ?? false,
-    filters: toFilters(dashboard.filters),
+    filters: readDashboardFilters(dashboard.filters),
     widgets: dashboard.widgets.map(toWidget),
   };
 }

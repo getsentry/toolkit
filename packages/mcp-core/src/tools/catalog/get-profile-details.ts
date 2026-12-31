@@ -187,7 +187,7 @@ export default defineTool({
   hideInExperimentalMode: true,
 
   description:
-    "Inspect one Sentry profile by profile ID, profiler ID, or URL: transaction, trace, release, and runtime details, sample and thread structure, and top frames. Handles transaction and continuous profiles. For aggregated hot paths across a transaction, use get_profile.",
+    "Inspect one Sentry profile by profile ID, profiler ID, or URL: transaction, trace, release, and runtime details, sample and thread structure, and top frames. Handles transaction and continuous profiles. For aggregated hot paths across a transaction, use get_transaction_profile.",
 
   inputSchema: {
     profileUrl: z
@@ -328,11 +328,12 @@ export default defineTool({
         });
         // Legacy profiles have no sample data, so the aggregated flamegraph is
         // the next step. Profile URLs also reach this handler through
-        // get_sentry_resource, so only suggest it when get_profile is callable.
+        // get_sentry_resource, so only suggest it when get_transaction_profile
+        // is callable.
         const transactionName = details.profile.transactionName;
         const flamegraphAction = transactionName
           ? buildSuggestedToolAction({
-              toolName: "get_profile",
+              toolName: "get_transaction_profile",
               arguments: {
                 organizationSlug: resolved.organizationSlug,
                 projectSlugOrId: projectSlug,

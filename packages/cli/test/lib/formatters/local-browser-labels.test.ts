@@ -11,13 +11,15 @@ import { describe, expect, test } from "vitest";
 import { createReceiverEnvelope } from "../../../src/commands/local/envelope.js";
 import {
   createReplayTracker,
-  formatEnvelopeLines,
-  formatEnvelopeLinesJson,
   formatErrorItem,
   formatItem,
   formatItemJson,
 } from "../../../src/lib/formatters/local.js";
 import { stripAnsi } from "../../../src/lib/formatters/plain-detect.js";
+import {
+  formatEnvelopeLines,
+  formatEnvelopeLinesJson,
+} from "./envelope-lines.js";
 
 const TRACE_ID = "3deb203c4ee144c8bb6104076eabc7f4";
 const USER_AGENT =
@@ -486,9 +488,6 @@ describe("session replays", () => {
   test("the first segment prints one line with the replay ID and page", () => {
     const lines = formatEnvelopeLines(
       replayEnvelope(0, ["http://localhost:3000/client"]),
-      new Set(),
-      false,
-      createReplayTracker(),
     ).map((line) => stripAnsi(line));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("[REPLAY]");
@@ -500,25 +499,23 @@ describe("session replays", () => {
 
   test("later segments of a replay already shown print nothing", () => {
     const replays = createReplayTracker();
-    formatEnvelopeLines(replayEnvelope(0, []), new Set(), false, replays);
+    formatEnvelopeLines(replayEnvelope(0, []), new Set(), replays);
     expect(
-      formatEnvelopeLines(replayEnvelope(1, []), new Set(), false, replays),
+      formatEnvelopeLines(replayEnvelope(1, []), new Set(), replays),
     ).toEqual([]);
   });
 
   test("a tail that starts mid-replay prints the first segment it sees", () => {
     const replays = createReplayTracker();
     const envelope = replayEnvelope(7, ["http://localhost:3000/cart"]);
-    const lines = formatEnvelopeLines(envelope, new Set(), false, replays).map(
+    const lines = formatEnvelopeLines(envelope, new Set(), replays).map(
       (line) => stripAnsi(line),
     );
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(
       "replay 4d1c5b0e http://localhost:3000/cart [from segment 7]",
     );
-    expect(formatEnvelopeLines(envelope, new Set(), false, replays)).toEqual(
-      [],
-    );
+    expect(formatEnvelopeLines(envelope, new Set(), replays)).toEqual([]);
   });
 
   /**
@@ -560,7 +557,7 @@ describe("session replays", () => {
 
   test("JSON has one record per segment item with its replay and segment", () => {
     const records = [0, 1, 2].flatMap((segment) =>
-      formatEnvelopeLinesJson(receivedSegment(segment), new Set()).map(
+      formatEnvelopeLinesJson(receivedSegment(segment)).map(
         (line) => JSON.parse(line) as Record<string, unknown>,
       ),
     );
@@ -601,7 +598,7 @@ describe("session replays", () => {
         ].join("\n"),
       ),
     });
-    const [line] = formatEnvelopeLinesJson(envelope, new Set());
+    const [line] = formatEnvelopeLinesJson(envelope);
     expect(JSON.parse(line ?? "{}")).toMatchObject({
       type: "replay_recording",
       replay_id: replayId,
@@ -612,9 +609,7 @@ describe("session replays", () => {
   test("each tail tracks its own replays", () => {
     const envelope = replayEnvelope(3, []);
     for (const replays of [createReplayTracker(), createReplayTracker()]) {
-      expect(
-        formatEnvelopeLines(envelope, new Set(), false, replays),
-      ).toHaveLength(1);
+      expect(formatEnvelopeLines(envelope, new Set(), replays)).toHaveLength(1);
     }
   });
 });

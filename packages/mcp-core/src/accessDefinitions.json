@@ -5,7 +5,7 @@
     "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, saved Explore queries, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
     "defaultEnabled": true,
     "order": 1,
-    "toolCount": 54,
+    "toolCount": 56,
     "tools": [
       {
         "name": "find_alert_rules",
@@ -26,6 +26,11 @@
         "name": "find_inbox_items",
         "description": "List the user's Sentry inbox: issues and investigations where they or their team were assigned or mentioned, a Seer pull request is ready for review, or an investigation finished. Returns each item's title, issue short ID, latest activity, and read state. Start here when asked what needs attention or what to work on next in Sentry.",
         "requiredScopes": ["inbox:read"]
+      },
+      {
+        "name": "find_investigations",
+        "description": "List Seer investigations by most recent update, optionally filtering by title and trigger. Pass a result's id as investigationId to get_investigation to read the findings.",
+        "requiredScopes": ["org:read"]
       },
       {
         "name": "find_metric_monitors",
@@ -113,6 +118,11 @@
         "requiredScopes": ["project:read", "saved_query:read"]
       },
       {
+        "name": "get_investigation",
+        "description": "Read a Seer investigation's summary, trigger, and first 32 blocks, including findings, saved queries, and results.",
+        "requiredScopes": ["org:read"]
+      },
+      {
         "name": "get_issue_activity",
         "description": "Get the activity feed and comments of a Sentry issue: who resolved, ignored, assigned, or commented on it, and when.",
         "requiredScopes": ["event:read"]
@@ -153,13 +163,8 @@
         "requiredScopes": ["project:read"]
       },
       {
-        "name": "get_profile",
-        "description": "Analyze aggregated CPU profiles (flamegraph) for one Sentry transaction: hot paths, per-function p75/p95/p99, user versus library code, and regressions against a baseline period. For one profile by ID or URL, use get_profile_details.",
-        "requiredScopes": ["event:read"]
-      },
-      {
         "name": "get_profile_details",
-        "description": "Inspect one Sentry profile by profile ID, profiler ID, or URL: transaction, trace, release, and runtime details, sample and thread structure, and top frames. Handles transaction and continuous profiles. For aggregated hot paths across a transaction, use get_profile.",
+        "description": "Inspect one Sentry profile by profile ID, profiler ID, or URL: transaction, trace, release, and runtime details, sample and thread structure, and top frames. Handles transaction and continuous profiles. For aggregated hot paths across a transaction, use get_transaction_profile.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -179,7 +184,7 @@
       },
       {
         "name": "get_sentry_resource",
-        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, alerts, metric alerts, dashboards, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
+        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, alerts, metric alerts, dashboards, Seer investigations (first 32 blocks), preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -200,6 +205,11 @@
       {
         "name": "get_trace_details",
         "description": "Get an overview of one Sentry trace by trace ID: trace statistics, a span breakdown, and a link to the trace in Sentry. Shows a condensed subset of spans, not every span; to list all spans in a trace, use search_traces.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_transaction_profile",
+        "description": "Analyze aggregated CPU profiles (flamegraph) for one Sentry transaction: hot paths, per-function p75/p95/p99, user versus library code, and regressions against a baseline period. For one profile by ID or URL, use get_profile_details.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -254,7 +264,7 @@
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_transaction_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -285,12 +295,17 @@
     "description": "Sentry's AI debugger that helps you analyze, root cause, and fix issues",
     "defaultEnabled": true,
     "order": 2,
-    "toolCount": 20,
+    "toolCount": 22,
     "tools": [
       {
         "name": "analyze_issue_with_seer",
         "description": "Run Seer AI root cause analysis on a Sentry issue and return the root cause, affected code locations, and a suggested code fix. Returns an existing analysis at once; a new one takes minutes, so call it only when the user asks for Seer or a fix, or the issue details do not show the cause. Does not support metric alert issues.",
         "requiredScopes": []
+      },
+      {
+        "name": "find_investigations",
+        "description": "List Seer investigations by most recent update, optionally filtering by title and trigger. Pass a result's id as investigationId to get_investigation to read the findings.",
+        "requiredScopes": ["org:read"]
       },
       {
         "name": "find_organizations",
@@ -318,6 +333,11 @@
         "requiredScopes": ["event:read"]
       },
       {
+        "name": "get_investigation",
+        "description": "Read a Seer investigation's summary, trigger, and first 32 blocks, including findings, saved queries, and results.",
+        "requiredScopes": ["org:read"]
+      },
+      {
         "name": "get_issue_details",
         "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, and replays. Can also return installed package versions for one event. Use search_issues to list issues.",
         "requiredScopes": ["event:read"]
@@ -329,7 +349,7 @@
       },
       {
         "name": "get_sentry_resource",
-        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
+        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, Seer investigations (first 32 blocks), preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -364,7 +384,7 @@
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_transaction_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -560,7 +580,7 @@
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_transaction_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {

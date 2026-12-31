@@ -74,7 +74,8 @@ export function collectEventRecords(
         const title =
           summary.kind === "error"
             ? `${summary.errorType}: ${summary.text}`
-            : summary.text;
+            : // Its first line, as in Sentry
+              (summary.text.trim().split("\n", 1)[0] ?? "");
         return {
           id: canonicalId(
             eventIdFrom(payload) ??

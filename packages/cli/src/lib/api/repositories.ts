@@ -4,7 +4,13 @@
  * Functions for listing and finding Sentry repositories in an organization.
  */
 
-import { linkProjectRepository, listOrganizationRepos } from "@sentry/api";
+import {
+  type ListProjectRepositoriesResponse,
+  linkProjectRepository,
+  listOrganizationRepos,
+  listProjectRepositories,
+  unlinkProjectRepository,
+} from "@sentry/api";
 import {
   array,
   type InferOutput,
@@ -300,6 +306,60 @@ export async function linkProjectToRepository(
 }
 
 /**
+ * Remove the link between a project and a repository. The repository stays
+ * in the organization.
+ *
+ * @param orgSlug - Organization slug or ID
+ * @param project - Project slug or ID
+ * @param repositoryId - Sentry repository ID
+ * @throws {ApiError} When the request fails, such as with a 409 while the
+ *   link has code mappings or Seer settings
+ */
+export async function unlinkProjectFromRepository(
+  orgSlug: string,
+  project: string,
+  repositoryId: string,
+): Promise<void> {
+  const result = await unlinkProjectRepository({
+    ...getOrgSdkConfig(),
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: project,
+      repo_id: Number(repositoryId),
+    },
+  });
+  unwrapResult(result, "Failed to unlink the repository from the project");
+}
+
+/**
+ * List the repositories linked to a project.
+ *
+ * Reads one page of links, which is enough: a project has few of them.
+ *
+ * @param orgSlug - Organization slug or ID
+ * @param project - Project slug or ID
+ * @param signal - Aborts the request
+ */
+export async function listRepositoryLinks(
+  orgSlug: string,
+  project: string,
+  signal?: AbortSignal,
+): Promise<ListProjectRepositoriesResponse> {
+  const result = await listProjectRepositories({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug, project_id_or_slug: project },
+    ...(signal && { signal }),
+  });
+  return unwrapResult<ListProjectRepositoriesResponse>(
+    result,
+    "Failed to list the repositories of the project",
+  );
+}
+
+/** How strong a link that the CLI made is. */
+const CLI_LINK_PRIORITY = 300;
+
+/**
  * How strong each kind of link is, from Sentry's `SOURCE_PRIORITY`. The
  * server sorts the projects of one organization by it; this sorts the
  * projects of several organizations together.
@@ -308,10 +368,29 @@ const LINK_PRIORITY: Record<string, number> = {
   manual: 500,
   scm_onboarding: 500,
   seer_preference: 500,
-  cli: 300,
+  cli: CLI_LINK_PRIORITY,
   auto_event: 200,
   auto_name_match: 100,
 };
+
+/**
+ * Whether a project is linked to a repository by a person or by the CLI,
+ * rather than by one of Sentry's guesses.
+ *
+ * @param orgSlug - Organization slug or ID
+ * @param project - Project slug or ID
+ * @param signal - Aborts the request
+ */
+export async function hasTrustedRepositoryLink(
+  orgSlug: string,
+  project: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const links = await listRepositoryLinks(orgSlug, project, signal);
+  return links.some(
+    ({ source }) => (LINK_PRIORITY[source] ?? 0) >= CLI_LINK_PRIORITY,
+  );
+}
 
 /**
  * Sort linked projects strongest link first. Projects with equally strong
