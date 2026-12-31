@@ -36,6 +36,7 @@ import { CommandOutput } from "../../lib/formatters/output.js";
 import {
   parseTraceFields,
   projectTraceFields,
+  selectsSpanData,
   type TraceFieldSelection,
 } from "../../lib/formatters/trace.js";
 import {
@@ -238,6 +239,9 @@ const LARGE_TRACE_WARN_THRESHOLD = 500;
 
 /** Span count threshold for showing progress indicator */
 const PROGRESS_THRESHOLD = 20;
+
+/** How many progress lines a detail fetch logs, however many spans it has */
+const PROGRESS_STEPS = 10;
 
 /**
  * Flatten a nested span tree into an array in depth-first order.
@@ -447,11 +451,12 @@ async function resolveTraceFromIssue(
 }
 
 /**
- * Fetch per-span details when --full or --json is active.
+ * Fetch per-span details, one request per span.
  *
  * Extracted from func() to keep cognitive complexity manageable.
- * Logs a warning for large traces and reports progress
- * on stderr for traces with more than {@link PROGRESS_THRESHOLD} spans.
+ * Logs a warning for large traces and reports progress on stderr, in about
+ * {@link PROGRESS_STEPS} lines, for traces with more than
+ * {@link PROGRESS_THRESHOLD} spans.
  */
 function fetchTraceSpanDetails(
   spans: TraceSpan[],
@@ -472,12 +477,15 @@ function fetchTraceSpanDetails(
     );
   }
 
+  const step = Math.ceil(flat.length / PROGRESS_STEPS);
   return fetchMultiSpanDetails(flat, {
     ...options,
     onProgress:
       flat.length > PROGRESS_THRESHOLD
         ? (done, total) => {
-            log.info(`Fetching span data (${done}/${total})...`);
+            if (done % step === 0 || done === total) {
+              log.info(`Fetching span data (${done}/${total})...`);
+            }
           }
         : undefined,
   });
@@ -561,7 +569,8 @@ export const viewCommand = buildCommand({
       },
       full: {
         kind: "boolean",
-        brief: "Fetch full span attributes (auto-enabled with --json)",
+        brief:
+          "Fetch full span attributes, one request per span (auto-enabled with --json, unless --fields leaves them out)",
         default: false,
       },
       ...spansFlag,
@@ -625,8 +634,9 @@ export const viewCommand = buildCommand({
           })
         : undefined;
 
-    // Fetch per-span details when --full is set or --json auto-enables it
-    const shouldFetchDetails = flags.full || flags.json;
+    // JSON includes per-span details unless --fields leaves them out
+    const shouldFetchDetails =
+      flags.full || (flags.json && selectsSpanData(fieldSelection));
     const spanDetails = shouldFetchDetails
       ? await fetchTraceSpanDetails(spans, summary.spanCount, {
           org,

@@ -193,6 +193,27 @@ const TRACE_FIELD_ROOTS = new Set([
 const TRACE_ATTRIBUTE_PATH =
   /^spans\.(?:\d+\.)?(?:children\.(?:\d+\.)?)*additional_attributes\.(.+)$/;
 
+// A path into the span tree that stops at a span field other than `data`.
+const TRACE_SPAN_FIELD_WITHOUT_DATA =
+  /^spans(?:\.\d+)?(?:\.children(?:\.\d+)?)*\.(?!data\b|children\b|\d)/;
+
+/**
+ * Whether the selected JSON includes the spans' `data`, which costs one
+ * request per span. It does without `--fields`, and for a path to whole spans.
+ */
+export function selectsSpanData(
+  selection: TraceFieldSelection | undefined,
+): boolean {
+  return (
+    !selection ||
+    selection.paths.some(
+      (path) =>
+        path.split(".", 1)[0] === "spans" &&
+        !TRACE_SPAN_FIELD_WITHOUT_DATA.test(path),
+    )
+  );
+}
+
 /** Interpret selectors once for both fetching attributes and projecting JSON. */
 export function parseTraceFields(
   fields: string[] | undefined,
