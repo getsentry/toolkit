@@ -30,7 +30,14 @@ import * as dbUser from "../../src/lib/db/user.js";
 import {
   buildDeviceFlowDisplay,
   runInteractiveLogin,
+  showApprovalLink,
 } from "../../src/lib/interactive-login.js";
+import {
+  logger,
+  type LogLevelName,
+  parseLogLevel,
+  setLogLevel,
+} from "../../src/lib/logger.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as oauth from "../../src/lib/oauth.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
@@ -54,9 +61,20 @@ afterAll(() => {
 describe("buildDeviceFlowDisplay", () => {
   const CODE = "ABCD-EFGH";
   const URL = "https://sentry.io/auth/device/?user_code=ABCD-EFGH";
+  const link = {
+    userCode: CODE,
+    url: URL,
+    browserOpened: true,
+    isTTY: false,
+    purpose: "sign in",
+  };
 
   test("includes complete URL as plain text for copy-paste", () => {
-    const lines = buildDeviceFlowDisplay(CODE, URL, true, false);
+    const lines = buildDeviceFlowDisplay({
+      ...link,
+      browserOpened: true,
+      isTTY: false,
+    });
     const joined = lines.join("\n");
     // URL must be literal (no markdown escaping) so it's copyable
     expect(joined).toContain(URL);
@@ -65,12 +83,11 @@ describe("buildDeviceFlowDisplay", () => {
   test("preserves underscores in URLs (no markdown escaping)", () => {
     const urlWithUnderscores =
       "https://self_hosted.example.com/auth/device/?user_code=AB_CD";
-    const lines = buildDeviceFlowDisplay(
-      "AB_CD",
-      urlWithUnderscores,
-      true,
-      false,
-    );
+    const lines = buildDeviceFlowDisplay({
+      ...link,
+      userCode: "AB_CD",
+      url: urlWithUnderscores,
+    });
     const joined = lines.join("\n");
     // URL must not be escaped — underscores stay as-is for copy-paste
     expect(joined).toContain(urlWithUnderscores);
@@ -78,39 +95,109 @@ describe("buildDeviceFlowDisplay", () => {
   });
 
   test("includes user code in output", () => {
-    const lines = buildDeviceFlowDisplay(CODE, URL, true, false);
+    const lines = buildDeviceFlowDisplay({
+      ...link,
+      browserOpened: true,
+      isTTY: false,
+    });
     const joined = lines.join("\n");
     // Plain mode strips backtick code spans — check for bare code
     expect(joined).toContain(CODE);
   });
 
   test("omits copy hint when browser opened", () => {
-    const lines = buildDeviceFlowDisplay(CODE, URL, true, true);
+    const lines = buildDeviceFlowDisplay({
+      ...link,
+      browserOpened: true,
+      isTTY: true,
+    });
     const joined = lines.join("\n");
     expect(joined).not.toContain("Copy the URL above");
     expect(joined).not.toContain("to copy URL");
   });
 
   test("shows copy hint when browser did not open (TTY)", () => {
-    const lines = buildDeviceFlowDisplay(CODE, URL, false, true);
+    const lines = buildDeviceFlowDisplay({
+      ...link,
+      browserOpened: false,
+      isTTY: true,
+    });
     const joined = lines.join("\n");
     expect(joined).toContain("Copy the URL above to sign in.");
     expect(joined).toContain("to copy URL");
   });
 
   test("shows copy hint without keyboard shortcut in non-TTY", () => {
-    const lines = buildDeviceFlowDisplay(CODE, URL, false, false);
+    const lines = buildDeviceFlowDisplay({
+      ...link,
+      browserOpened: false,
+      isTTY: false,
+    });
     const joined = lines.join("\n");
     expect(joined).toContain("Copy the URL above to sign in.");
     expect(joined).not.toContain("to copy URL");
   });
 
   test("returns more lines when browser did not open", () => {
-    const withBrowser = buildDeviceFlowDisplay(CODE, URL, true, false);
-    const withoutBrowser = buildDeviceFlowDisplay(CODE, URL, false, false);
+    const withBrowser = buildDeviceFlowDisplay({
+      ...link,
+      browserOpened: true,
+      isTTY: false,
+    });
+    const withoutBrowser = buildDeviceFlowDisplay({
+      ...link,
+      browserOpened: false,
+      isTTY: false,
+    });
     // Without browser: extra copy-hint line + blank line
     expect(withoutBrowser.length).toBeGreaterThan(withBrowser.length);
   });
+});
+
+describe("showApprovalLink", () => {
+  const url = "https://sentry.io/auth/device/?user_code=ABCD-EFGH";
+  const previousLevel = logger.level;
+  let stderr: string;
+
+  beforeEach(() => {
+    stderr = "";
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      stderr += String(chunk);
+      return true;
+    });
+  });
+
+  afterEach(() => {
+    setLogLevel(previousLevel);
+    vi.restoreAllMocks();
+  });
+
+  test.each<LogLevelName>(["error", "warn", "info"])(
+    "prints the link, code and notes once at log level %s",
+    async (level) => {
+      setLogLevel(parseLogLevel(level));
+
+      const stopListening = await showApprovalLink({
+        url,
+        userCode: "ABCD-EFGH",
+        purpose: "sign in",
+        relayMessage: "Ask the user to open the URL below.",
+        notes: ["Only approve if the code matches."],
+        waitingMessage: "Waiting...",
+        log: logger,
+      });
+      stopListening();
+
+      for (const shown of [
+        `URL:  ${url}`,
+        "Code: ABCD-EFGH",
+        "Ask the user to open the URL below.",
+        "Only approve if the code matches.",
+      ]) {
+        expect(stderr.split(shown)).toHaveLength(2);
+      }
+    },
+  );
 });
 
 describe("runInteractiveLogin", () => {
