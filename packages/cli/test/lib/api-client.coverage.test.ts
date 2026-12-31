@@ -43,7 +43,6 @@ import {
   listProjectsAllPages,
   listProjectsPaginated,
   listProjectTeams,
-  listRepositories,
   listRepositoriesPaginated,
   listTeams,
   listTeamsPaginated,
@@ -1250,33 +1249,6 @@ describe("traces.ts", () => {
 // =============================================================================
 
 describe("repositories.ts", () => {
-  describe("listRepositories", () => {
-    test("lists repositories in organization", async () => {
-      const repos = [
-        {
-          id: "1",
-          name: "getsentry/sentry",
-          url: "https://github.com/getsentry/sentry",
-          provider: { id: "github", name: "GitHub" },
-          status: "active",
-        },
-      ];
-
-      globalThis.fetch = mockFetch(async (input, init) => {
-        const req = new Request(input, init);
-        expect(req.url).toContain("/organizations/test-org/repos/");
-        return new Response(JSON.stringify(repos), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      });
-
-      const result = await listRepositories("test-org");
-      expect(result).toHaveLength(1);
-      expect(at(result, 0).name).toBe("getsentry/sentry");
-    });
-  });
-
   describe("listAllRepositories", () => {
     test("walks pagination and concatenates pages", async () => {
       const pages: Array<Array<{ id: string; name: string }>> = [
@@ -1309,7 +1281,7 @@ describe("repositories.ts", () => {
         });
       });
 
-      // Dynamic import to avoid circular issue with already-imported listRepositories
+      // Dynamic import
       const { listAllRepositories } =
         await import("../../src/lib/api/repositories.js");
       const result = await listAllRepositories("test-org");

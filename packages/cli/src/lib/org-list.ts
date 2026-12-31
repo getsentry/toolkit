@@ -451,12 +451,6 @@ export type OrgListConfig<
   TSchema extends OutputSchemaFields = OutputSchemaFields,
 > = ListCommandMeta & {
   /**
-   * Fetch all entities for one org (non-paginated).
-   * @returns Raw entities from the API
-   */
-  listForOrg: (orgSlug: string) => Promise<TEntity[]>;
-
-  /**
    * Fetch one page of entities for an org (paginated).
    * @returns Paginated response with cursor info
    */
@@ -530,6 +524,12 @@ export type OrgListConfig<
    * can't hide a better one from a later fetch.
    */
   rankMerged?: (items: TWithOrg[]) => TWithOrg[];
+
+  /**
+   * Every entity of one org that matches the name filter, best match first.
+   * Set by the name filter, which has to see the whole set before `--limit`.
+   */
+  listMatches?: (orgSlug: string) => Promise<TEntity[]>;
 
   /**
    * Search and flags of this run as the user would type them after the
@@ -613,41 +613,93 @@ export type ModeOverrides = {
 
 /**
  * Narrows `ListCommandMeta | OrgListConfig` to a full `OrgListConfig`.
- * Checks for the presence of `listForOrg` which only the full config has.
+ * Checks for the presence of `listPaginated` which only the full config has.
  */
 export function isOrgListConfig<TEntity, TWithOrg>(
   config: ListCommandMeta | OrgListConfig<TEntity, TWithOrg>,
 ): config is OrgListConfig<TEntity, TWithOrg> {
-  return "listForOrg" in config;
+  return "listPaginated" in config;
+}
+
+/** Entities fetched for a listing, before `--limit` applies to the merged set. */
+type FetchedItems<TWithOrg> = {
+  items: TWithOrg[];
+  /** Whether an org has entities beyond the ones fetched. */
+  hasMore: boolean;
+};
+
+/** Merge what several orgs returned, in order. */
+function mergeFetched<TWithOrg>(
+  results: FetchedItems<TWithOrg>[],
+): FetchedItems<TWithOrg> {
+  return {
+    items: results.flatMap((result) => result.items),
+    hasMore: results.some((result) => result.hasMore),
+  };
 }
 
 /**
- * Fetch entities for a single org, returning empty array on non-auth errors.
- * Auth errors propagate so the user sees "please log in".
+ * Fetch up to `limit` entities of a single org, or every match when a name
+ * filter is set. Errors propagate.
+ */
+async function fetchOrg<TEntity, TWithOrg>(
+  config: OrgListConfig<TEntity, TWithOrg>,
+  orgSlug: string,
+  limit: number,
+): Promise<FetchedItems<TWithOrg>> {
+  const { data, nextCursor } = config.listMatches
+    ? { data: await config.listMatches(orgSlug), nextCursor: undefined }
+    : await paginate({ limit }, (perPage, cursor) =>
+        config.listPaginated(orgSlug, { cursor, perPage }),
+      );
+  return {
+    items: data.map((item) => config.withOrg(item, orgSlug)),
+    hasMore: Boolean(nextCursor),
+  };
+}
+
+/**
+ * {@link fetchOrg}, returning nothing on non-auth errors. Auth errors
+ * propagate so the user sees "please log in".
  */
 export async function fetchOrgSafe<TEntity, TWithOrg>(
   config: OrgListConfig<TEntity, TWithOrg>,
   orgSlug: string,
-): Promise<TWithOrg[]> {
-  const result = await withAuthGuard(async () => {
-    const items = await config.listForOrg(orgSlug);
-    return items.map((item) => config.withOrg(item, orgSlug));
-  });
-  return result.ok ? result.value : [];
+  limit: number,
+): Promise<FetchedItems<TWithOrg>> {
+  const result = await withAuthGuard(() => fetchOrg(config, orgSlug, limit));
+  return result.ok ? result.value : { items: [], hasMore: false };
 }
 
 /**
- * Fetch entities from all accessible organisations.
+ * Fetch up to `limit` entities from each accessible organisation.
  * Skips orgs where the user lacks access (non-auth errors are swallowed).
  */
 export async function fetchAllOrgs<TEntity, TWithOrg>(
   config: OrgListConfig<TEntity, TWithOrg>,
-): Promise<TWithOrg[]> {
+  limit: number,
+): Promise<FetchedItems<TWithOrg>> {
   const orgs = await listOrganizations();
-  const results = await Promise.all(
-    orgs.map((org) => fetchOrgSafe(config, org.slug)),
+  return mergeFetched(
+    await Promise.all(orgs.map((org) => fetchOrgSafe(config, org.slug, limit))),
   );
-  return results.flat();
+}
+
+/**
+ * `Showing 3 of 17 teams`, or `Showing 3 teams (more available)` when the
+ * total is unknown because fetching stopped at `--limit`.
+ */
+function countHint(
+  shown: number,
+  fetched: FetchedItems<unknown>,
+  entityPlural: string,
+): string {
+  if (fetched.hasMore) {
+    return `Showing ${shown} ${entityPlural} (more available)`;
+  }
+  return fetched.items.length > shown
+    ? `Showing ${shown} of ${fetched.items.length} ${entityPlural}`
+    : `Showing ${shown} ${entityPlural}`;
 }
 
 /** Options for {@link handleOrgAll}. */
@@ -783,24 +835,25 @@ export async function handleAutoDetect<TEntity, TWithOrg>(
     skippedSelfHosted,
   } = await resolveOrgsForListing(undefined, cwd);
 
-  const fetchedItems = await withProgress(
+  const fetched = await withProgress(
     {
       message: `Fetching ${config.entityPlural} (up to ${flags.limit})...`,
       json: flags.json,
     },
     async () => {
       if (orgsToFetch.length > 0) {
-        const results = await Promise.all(
-          orgsToFetch.map((org) => fetchOrgSafe(config, org)),
+        return mergeFetched(
+          await Promise.all(
+            orgsToFetch.map((org) => fetchOrgSafe(config, org, flags.limit)),
+          ),
         );
-        return results.flat();
       }
-      return await fetchAllOrgs(config);
+      return await fetchAllOrgs(config, flags.limit);
     },
   );
   const allItems = config.rankMerged
-    ? config.rankMerged(fetchedItems)
-    : fetchedItems;
+    ? config.rankMerged(fetched.items)
+    : fetched.items;
 
   const limitCount =
     orgsToFetch.length > 1 ? flags.limit * orgsToFetch.length : flags.limit;
@@ -816,10 +869,8 @@ export async function handleAutoDetect<TEntity, TWithOrg>(
     hintParts.push(msg);
   }
 
-  if (allItems.length > limited.length) {
-    hintParts.push(
-      `Showing ${limited.length} of ${allItems.length} ${config.entityPlural}`,
-    );
+  if (fetched.hasMore || allItems.length > limited.length) {
+    hintParts.push(countHint(limited.length, fetched, config.entityPlural));
   }
 
   if (footer) {
@@ -848,16 +899,10 @@ export async function handleAutoDetect<TEntity, TWithOrg>(
 /** Options for {@link buildFetchedItemsResult}. */
 type FetchedItemsOptions<TEntity, TWithOrg> = {
   config: OrgListConfig<TEntity, TWithOrg>;
-  items: TWithOrg[];
+  fetched: FetchedItems<TWithOrg>;
   flags: BaseListFlags;
   /** Human-readable context for "No X found in <label>" messages. */
   contextLabel: string;
-  /**
-   * Raw org slug for the pagination hint command (e.g. "my-org").
-   * When provided and results are truncated, emits a hint like
-   * `sentry team list my-org/ for paginated results`.
-   */
-  orgSlugForHint?: string;
 };
 
 /**
@@ -867,8 +912,8 @@ type FetchedItemsOptions<TEntity, TWithOrg> = {
 function buildFetchedItemsResult<TEntity, TWithOrg>(
   opts: FetchedItemsOptions<TEntity, TWithOrg>,
 ): ListResult<TWithOrg> {
-  const { config, items, flags, contextLabel, orgSlugForHint } = opts;
-  const limited = items.slice(0, flags.limit);
+  const { config, fetched, flags, contextLabel } = opts;
+  const limited = fetched.items.slice(0, flags.limit);
 
   if (limited.length === 0) {
     return {
@@ -877,21 +922,9 @@ function buildFetchedItemsResult<TEntity, TWithOrg>(
     };
   }
 
-  const hintParts: string[] = [];
-  if (items.length > limited.length) {
-    const paginateTip = orgSlugForHint
-      ? ` Use '${config.commandPrefix()} ${orgSlugForHint}/' for paginated results.`
-      : "";
-    hintParts.push(
-      `Showing ${limited.length} of ${items.length} ${config.entityPlural}.${paginateTip}`,
-    );
-  } else {
-    hintParts.push(`Showing ${limited.length} ${config.entityPlural}`);
-  }
-
   return {
     items: limited,
-    hint: hintParts.join("\n"),
+    hint: countHint(limited.length, fetched, config.entityPlural),
   };
 }
 
@@ -910,7 +943,7 @@ type ExplicitOrgOptions<TEntity, TWithOrg> = {
 };
 
 /**
- * Handle a single explicit org (non-paginated fetch).
+ * Handle a single explicit org, up to `--limit` and without a cursor.
  *
  * When the config has no `listForProject`, this is also the fallback for
  * explicit `org/project` mode — a note is included to inform the user
@@ -922,17 +955,17 @@ export async function handleExplicitOrg<TEntity, TWithOrg>(
   options: ExplicitOrgOptions<TEntity, TWithOrg>,
 ): Promise<ListResult<TWithOrg>> {
   const { config, org, flags, noteOrgScoped = false, filtered } = options;
-  const items = await withProgress(
+  const fetched = await withProgress(
     {
       message: `Fetching ${config.entityPlural} (up to ${flags.limit})...`,
       json: flags.json,
     },
-    () => fetchOrgSafe(config, org),
+    () => fetchOrgSafe(config, org, flags.limit),
   );
 
   const result = buildFetchedItemsResult({
     config,
-    items,
+    fetched,
     flags,
     contextLabel: `organization '${org}'`,
   });
@@ -943,7 +976,7 @@ export async function handleExplicitOrg<TEntity, TWithOrg>(
     result.header = result.header ? `${note}\n${result.header}` : note;
   }
 
-  if (items.length > 0 && !filtered) {
+  if (result.items.length > 0 && !filtered) {
     const tip = `Tip: Use '${config.commandPrefix()} ${org}/' for paginated results`;
     result.hint = result.hint ? `${result.hint}\n${tip}` : tip;
   }
@@ -990,7 +1023,7 @@ export async function handleExplicitProject<TEntity, TWithOrg>(
 
   const result = buildFetchedItemsResult({
     config,
-    items,
+    fetched: { items, hasMore: false },
     flags,
     contextLabel: `project '${org}/${project}'`,
   });
@@ -1109,7 +1142,7 @@ export async function handleProjectSearch<TEntity, TWithOrg>(
       : resolution.projects;
   const resolvedProjectSlug =
     resolution.kind === "fuzzy-project" ? resolution.project : projectSlug;
-  let allItems: TWithOrg[];
+  let fetched: FetchedItems<TWithOrg>;
 
   if (config.listForProject) {
     const listForProject = config.listForProject;
@@ -1129,19 +1162,21 @@ export async function handleProjectSearch<TEntity, TWithOrg>(
     if (rejected && !rejected.ok) {
       throw rejected.error;
     }
-    allItems = results
+    const items = results
       .filter((r): r is AuthGuardSuccess<TWithOrg[]> => r.ok)
       .flatMap((r) => r.value);
+    fetched = { items, hasMore: false };
   } else {
     const uniqueOrgs = [...new Set(matches.map((m) => m.orgSlug))];
-    const results = await Promise.all(
-      uniqueOrgs.map((org) => fetchOrgSafe(config, org)),
+    fetched = mergeFetched(
+      await Promise.all(
+        uniqueOrgs.map((org) => fetchOrgSafe(config, org, flags.limit)),
+      ),
     );
-    allItems = results.flat();
   }
-  if (config.rankMerged) {
-    allItems = config.rankMerged(allItems);
-  }
+  const allItems = config.rankMerged
+    ? config.rankMerged(fetched.items)
+    : fetched.items;
 
   const limited = allItems.slice(0, flags.limit);
 
@@ -1152,14 +1187,9 @@ export async function handleProjectSearch<TEntity, TWithOrg>(
     };
   }
 
-  const hintParts: string[] = [];
-  if (allItems.length > limited.length) {
-    hintParts.push(
-      `Showing ${limited.length} of ${allItems.length} ${config.entityPlural}. Use --limit to show more.`,
-    );
-  } else {
-    hintParts.push(`Showing ${limited.length} ${config.entityPlural}`);
-  }
+  const truncated = fetched.hasMore || allItems.length > limited.length;
+  const count = countHint(limited.length, fetched, config.entityPlural);
+  const hintParts = [truncated ? `${count}. Use --limit to show more.` : count];
 
   if (matches.length > 1) {
     hintParts.push(
@@ -1175,9 +1205,7 @@ export async function handleProjectSearch<TEntity, TWithOrg>(
 
 /**
  * Every entity in `org` (or every one matching the server-side `query`),
- * walking all pages of `listPaginated`. Some `listForOrg` implementations
- * return only the first page, which a name filter can't rely on. Errors
- * propagate.
+ * walking all pages of `listPaginated`. Errors propagate.
  */
 async function listEveryPage<TEntity, TWithOrg>(
   config: OrgListConfig<TEntity, TWithOrg>,
@@ -1204,13 +1232,13 @@ async function handleOrgAllFiltered<TEntity, TWithOrg>(
   org: string,
   flags: BaseListFlags,
 ): Promise<ListResult<TWithOrg>> {
-  const entities = await withProgress(
+  const fetched = await withProgress(
     { message: `Fetching ${config.entityPlural}...`, json: flags.json },
-    () => config.listForOrg(org),
+    () => fetchOrg(config, org, flags.limit),
   );
   return buildFetchedItemsResult({
     config,
-    items: entities.map((entity) => config.withOrg(entity, org)),
+    fetched,
     flags,
     contextLabel: `organization '${org}'`,
   });
@@ -1332,7 +1360,7 @@ function withNameFilter<TEntity, TWithOrg>(
         const entity = entityOf.get(item);
         return entity === undefined ? [] : namesOf(entity);
       }),
-    listForOrg: (org) =>
+    listMatches: (org) =>
       fetchByName({
         filter,
         namesOf,

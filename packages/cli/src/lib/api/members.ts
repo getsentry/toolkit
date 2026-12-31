@@ -57,11 +57,6 @@ export async function listMembersPaginated(
   );
 }
 
-/** List the first page of an organization's members and pending invites. */
-export async function listMembers(orgSlug: string): Promise<SentryMember[]> {
-  return (await listMembersPaginated(orgSlug)).data;
-}
-
 /**
  * List the org members on the teams with access to a project. Sentry
  * returns them all in one response.

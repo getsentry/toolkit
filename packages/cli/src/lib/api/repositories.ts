@@ -40,29 +40,6 @@ import { omitUndefined } from "../omit-undefined.js";
 const log = logger.withTag("api.repositories");
 
 /**
- * List repositories in an organization.
- * Uses region-aware routing for multi-region support.
- *
- * Returns a single unpaginated page (typically 25 items). For the full
- * list, use {@link listAllRepositories} — it walks every page.
- */
-export async function listRepositories(
-  orgSlug: string,
-): Promise<SentryRepository[]> {
-  const config = getOrgSdkConfig();
-
-  const result = await listOrganizationRepos({
-    ...config,
-    path: { organization_id_or_slug: orgSlug },
-  });
-
-  return unwrapResult<SentryRepository[]>(
-    result,
-    "Failed to list repositories",
-  );
-}
-
-/**
  * List repositories in an organization with pagination control.
  * Returns a single page of results with cursor metadata.
  *

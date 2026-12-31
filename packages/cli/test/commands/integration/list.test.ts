@@ -69,7 +69,6 @@ function createMockContext(cwd = "/tmp") {
 
 describe("integration list", () => {
   const listPaginatedSpy = vi.mocked(apiClient.listIntegrationsPaginated);
-  const listSpy = vi.mocked(apiClient.listIntegrations);
 
   beforeEach(() => {
     vi.mocked(paginationDb.advancePaginationState).mockReturnValue(undefined);
@@ -79,7 +78,6 @@ describe("integration list", () => {
 
   afterEach(() => {
     listPaginatedSpy.mockReset();
-    listSpy.mockReset();
     vi.mocked(paginationDb.advancePaginationState).mockReset();
     vi.mocked(paginationDb.hasPreviousPage).mockReset();
   });
@@ -122,7 +120,7 @@ describe("integration list", () => {
   });
 
   test("explicit org lists that org's integrations", async () => {
-    listSpy.mockResolvedValue(sampleIntegrations);
+    listPaginatedSpy.mockResolvedValue({ data: sampleIntegrations });
     listPaginatedSpy.mockResolvedValue({
       data: sampleIntegrations,
     });
@@ -132,7 +130,10 @@ describe("integration list", () => {
     // No integration is named like `my-project`, so it reads as a project.
     await func.call(context, { limit: 30, json: true }, "my-org/my-project");
 
-    expect(listSpy).toHaveBeenCalledWith("my-org");
+    expect(listPaginatedSpy).toHaveBeenCalledWith("my-org", {
+      cursor: undefined,
+      perPage: 30,
+    });
   });
 
   test("<org>/<name> keeps integrations named like it, fuzzily", async () => {
@@ -147,7 +148,6 @@ describe("integration list", () => {
     const parsed = JSON.parse(stdoutWrite.mock.calls.map((c) => c[0]).join(""));
     const items = Array.isArray(parsed) ? parsed : parsed.data;
     expect(items.map((i: { name: string }) => i.name)).toEqual(["Sentry"]);
-    expect(listSpy).not.toHaveBeenCalled();
   });
 
   test.each(["my-org/githb", "my-org/git*"])(
@@ -167,7 +167,6 @@ describe("integration list", () => {
       const items = Array.isArray(parsed) ? parsed : parsed.data;
       // The GitHub install is labeled with its GitHub org, `getsentry`.
       expect(items.map((i: { name: string }) => i.name)).toEqual(["getsentry"]);
-      expect(listSpy).not.toHaveBeenCalled();
     },
   );
 });

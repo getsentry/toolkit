@@ -339,7 +339,7 @@ describe("listCommand.func — explicit org/project", () => {
 });
 
 describe("listCommand.func — auto-detect mode", () => {
-  const listTeamsSpy = vi.mocked(apiClient.listTeams);
+  const listTeamsPaginatedSpy = vi.mocked(apiClient.listTeamsPaginated);
   const listOrganizationsSpy = vi.mocked(apiClient.listOrganizations);
   // resolveOrgsForListing is the entry point org-list.ts calls for auto-detect.
   // Mocking resolveAllTargets doesn't work because resolveOrgsForListing calls
@@ -353,31 +353,37 @@ describe("listCommand.func — auto-detect mode", () => {
   });
 
   afterEach(() => {
-    listTeamsSpy.mockReset();
+    listTeamsPaginatedSpy.mockReset();
     listOrganizationsSpy.mockReset();
     resolveOrgsForListingSpy.mockReset();
   });
 
   test("uses default organization when no org provided", async () => {
     resolveOrgsForListingSpy.mockResolvedValue({ orgs: ["default-org"] });
-    listTeamsSpy.mockResolvedValue(sampleTeams);
+    listTeamsPaginatedSpy.mockResolvedValue({ data: sampleTeams });
 
     const { context } = createMockContext();
     const func = await loadCommand(listCommand);
     await func.call(context, { limit: 30, json: false }, undefined);
 
-    expect(listTeamsSpy).toHaveBeenCalledWith("default-org");
+    expect(listTeamsPaginatedSpy).toHaveBeenCalledWith("default-org", {
+      cursor: undefined,
+      perPage: 30,
+    });
   });
 
   test("uses DSN auto-detection when no org and no default", async () => {
     resolveOrgsForListingSpy.mockResolvedValue({ orgs: ["detected-org"] });
-    listTeamsSpy.mockResolvedValue(sampleTeams);
+    listTeamsPaginatedSpy.mockResolvedValue({ data: sampleTeams });
 
     const { context } = createMockContext();
     const func = await loadCommand(listCommand);
     await func.call(context, { limit: 30, json: false }, undefined);
 
-    expect(listTeamsSpy).toHaveBeenCalledWith("detected-org");
+    expect(listTeamsPaginatedSpy).toHaveBeenCalledWith("detected-org", {
+      cursor: undefined,
+      perPage: 30,
+    });
   });
 
   test("falls back to all orgs when no org specified and no detection", async () => {
@@ -386,7 +392,7 @@ describe("listCommand.func — auto-detect mode", () => {
       { id: "1", slug: "org-a", name: "Org A" },
       { id: "2", slug: "org-b", name: "Org B" },
     ]);
-    listTeamsSpy.mockResolvedValue(sampleTeams);
+    listTeamsPaginatedSpy.mockResolvedValue({ data: sampleTeams });
 
     const { context } = createMockContext();
     const func = await loadCommand(listCommand);
@@ -397,7 +403,7 @@ describe("listCommand.func — auto-detect mode", () => {
 
   test("outputs JSON in auto-detect mode", async () => {
     resolveOrgsForListingSpy.mockResolvedValue({ orgs: ["auto-org"] });
-    listTeamsSpy.mockResolvedValue(sampleTeams);
+    listTeamsPaginatedSpy.mockResolvedValue({ data: sampleTeams });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(listCommand);
@@ -411,7 +417,7 @@ describe("listCommand.func — auto-detect mode", () => {
 
   test("shows 'No teams found' in auto-detect when empty and single org", async () => {
     resolveOrgsForListingSpy.mockResolvedValue({ orgs: ["empty-org"] });
-    listTeamsSpy.mockResolvedValue([]);
+    listTeamsPaginatedSpy.mockResolvedValue({ data: [] });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(listCommand);
@@ -424,7 +430,7 @@ describe("listCommand.func — auto-detect mode", () => {
   test("shows 'No teams found.' fallback when no orgs at all", async () => {
     resolveOrgsForListingSpy.mockResolvedValue({ orgs: [] });
     listOrganizationsSpy.mockResolvedValue([]);
-    listTeamsSpy.mockResolvedValue([]);
+    listTeamsPaginatedSpy.mockResolvedValue({ data: [] });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(listCommand);
@@ -626,7 +632,6 @@ describe("listCommand.func — org-all mode (cursor pagination)", () => {
 });
 
 describe("listCommand.func — name filter", () => {
-  const listTeamsSpy = vi.mocked(apiClient.listTeams);
   const listTeamsPaginatedSpy = vi.mocked(apiClient.listTeamsPaginated);
   const resolveOrgsForListingSpy = vi.mocked(
     resolveTarget.resolveOrgsForListing,
@@ -640,7 +645,6 @@ describe("listCommand.func — name filter", () => {
   });
 
   afterEach(() => {
-    listTeamsSpy.mockReset();
     listTeamsPaginatedSpy.mockReset();
     resolveOrgsForListingSpy.mockReset();
   });
@@ -657,14 +661,12 @@ describe("listCommand.func — name filter", () => {
 
   test("<org>/<glob> reads every page and keeps matching teams", async () => {
     expect(await runJson("test-org/front*")).toEqual(["frontend"]);
-    // listTeams returns only the first page, so a filter walks the pages,
-    // letting the server narrow them to names containing the glob's text.
+    // A filter walks the pages, letting the server narrow them to names containing the glob's text.
     expect(listTeamsPaginatedSpy).toHaveBeenCalledWith("test-org", {
       cursor: undefined,
       perPage: 100,
       query: "front",
     });
-    expect(listTeamsSpy).not.toHaveBeenCalled();
   });
 
   test("a bare name that is no project matches team names", async () => {

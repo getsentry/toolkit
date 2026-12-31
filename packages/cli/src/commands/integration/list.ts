@@ -6,10 +6,7 @@
  */
 
 import { tableCell } from "@sentry/toolkit-core/markdown";
-import {
-  listIntegrations,
-  listIntegrationsPaginated,
-} from "../../lib/api-client.js";
+import { listIntegrationsPaginated } from "../../lib/api-client.js";
 import { type Column, formatTable } from "../../lib/formatters/table.js";
 import {
   buildOrgListCommand,
@@ -45,7 +42,6 @@ const integrationListConfig: OrgListConfig<
   paginationKey: PAGINATION_KEY,
   entityPlural: "integrations",
   commandPrefix: () => sentry`integration list`,
-  listForOrg: (org) => listIntegrations(org),
   listPaginated: (org, opts) => listIntegrationsPaginated(org, opts),
   withOrg: (integration, orgSlug) => ({ ...integration, orgSlug }),
   // The install label (e.g. a GitHub org) and the product (`GitHub`), so

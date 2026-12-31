@@ -94,7 +94,6 @@ function makeFakeConfig(
     paginationKey: "fake-list",
     entityPlural: "widgets",
     commandPrefix: () => "sentry widget list",
-    listForOrg: vi.fn(() => Promise.resolve([])),
     listPaginated: vi.fn(() => Promise.resolve({ data: [] as FakeEntity[] })),
     withOrg: (entity, orgSlug) => ({ ...entity, orgSlug }),
     displayTable: vi.fn(() => ""),

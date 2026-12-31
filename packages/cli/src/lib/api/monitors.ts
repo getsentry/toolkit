@@ -13,43 +13,11 @@ import type { SentryMonitor } from "../../types/index.js";
 
 import {
   API_MAX_PER_PAGE,
-  autoPaginate,
   getOrgSdkConfig,
-  MAX_PAGINATION_PAGES,
   type PaginatedResponse,
   unwrapPaginatedResult,
   unwrapResult,
 } from "./infrastructure.js";
-
-/**
- * List all cron monitors in an organization.
- *
- * Transparently fetches multiple pages when the org has more monitors than
- * the API page size (100). Matches the `listProjects` pattern.
- *
- * @param orgSlug - Organization slug
- * @returns Monitors, including nested monitor environments
- */
-export async function listMonitors(orgSlug: string): Promise<SentryMonitor[]> {
-  const config = getOrgSdkConfig();
-
-  const { data: allResults } = await autoPaginate(async (cursor) => {
-    const result = await listOrganizationMonitors({
-      ...config,
-      path: { organization_id_or_slug: orgSlug },
-      query: { cursor, per_page: API_MAX_PER_PAGE } as {
-        cursor?: string;
-        per_page?: number;
-      },
-    });
-    return unwrapPaginatedResult<SentryMonitor[]>(
-      result,
-      "Failed to list monitors",
-    );
-  }, MAX_PAGINATION_PAGES * API_MAX_PER_PAGE);
-
-  return allResults;
-}
 
 /**
  * List cron monitors in an organization with pagination control.

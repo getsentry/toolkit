@@ -13,7 +13,7 @@
  */
 
 import { tableCell } from "@sentry/toolkit-core/markdown";
-import { listMonitors, listMonitorsPaginated } from "../../lib/api-client.js";
+import { listMonitorsPaginated } from "../../lib/api-client.js";
 import { type Column, formatTable } from "../../lib/formatters/table.js";
 import {
   buildOrgListCommand,
@@ -69,7 +69,6 @@ const monitorListConfig: OrgListConfig<
   paginationKey: PAGINATION_KEY,
   entityPlural: "monitors",
   commandPrefix: () => sentry`monitor list`,
-  listForOrg: (org) => listMonitors(org),
   listPaginated: (org, opts) => listMonitorsPaginated(org, opts),
   withOrg: (monitor, orgSlug) => ({ ...monitor, orgSlug }),
   namesOf: (monitor) => [monitor.slug, monitor.name],

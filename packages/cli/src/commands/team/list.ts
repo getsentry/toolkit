@@ -11,11 +11,7 @@
  */
 
 import { tableCell } from "@sentry/toolkit-core/markdown";
-import {
-  listProjectTeams,
-  listTeams,
-  listTeamsPaginated,
-} from "../../lib/api-client.js";
+import { listProjectTeams, listTeamsPaginated } from "../../lib/api-client.js";
 import { type Column, formatTable } from "../../lib/formatters/table.js";
 import {
   buildOrgListCommand,
@@ -53,7 +49,6 @@ const teamListConfig: OrgListConfig<
   paginationKey: PAGINATION_KEY,
   entityPlural: "teams",
   commandPrefix: () => sentry`team list`,
-  listForOrg: (org) => listTeams(org),
   listPaginated: (org, opts) => listTeamsPaginated(org, opts),
   withOrg: (team, orgSlug) => ({ ...team, orgSlug }),
   namesOf: (team) => [team.slug, team.name],

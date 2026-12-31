@@ -10,7 +10,6 @@ import type { SentryContext } from "../../context.js";
 import { MemberListItemSchema } from "../../generated/output-schemas/member.js";
 import {
   getMemberTeams,
-  listMembers,
   listMembersPaginated,
   listProjectMembers,
   type SentryMember,
@@ -72,7 +71,6 @@ const memberListConfig: OrgListConfig<
   paginationKey: PAGINATION_KEY,
   entityPlural: "members",
   commandPrefix: () => sentry`member list`,
-  listForOrg: (org) => listMembers(org),
   listPaginated: (org, opts) => listMembersPaginated(org, opts),
   withOrg: (member, orgSlug) => ({ ...member, orgSlug }),
   namesOf: (member) => [member.name, member.email],
