@@ -1,6 +1,7 @@
 import { mswServer } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { UserInputError } from "../../errors";
 import { getServerContext } from "../../test-setup.js";
 import {
   assertStructuredOnlyResult,
@@ -199,5 +200,103 @@ describe("search_logs structured output", () => {
       "No results found. Try being more specific or using different terms in your search.",
     ]);
     expect(structuredContent.suggestedActions).toEqual([]);
+  });
+
+  it("names the closest existing attributes when one is unknown", async () => {
+    const substringMatches: (string | null)[] = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/validate/",
+        () =>
+          HttpResponse.json({
+            valid: false,
+            projects: [],
+            dataset: [],
+            environment: [],
+            field: [],
+            query: {
+              valid: false,
+              error: "Unknown attribute",
+              fields: [
+                {
+                  name: "server_name",
+                  valid: false,
+                  attrType: null,
+                  error: "Unknown attribute",
+                },
+                {
+                  name: "level",
+                  valid: false,
+                  attrType: null,
+                  error: "Unknown attribute",
+                },
+              ],
+            },
+            orderby: [],
+          }),
+      ),
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/trace-items/attributes/",
+        ({ request }) => {
+          const url = new URL(request.url);
+          expect(url.searchParams.get("itemType")).toBe("logs");
+          expect(url.searchParams.get("statsPeriod")).toBe("24h");
+          substringMatches.push(url.searchParams.get("substringMatch"));
+          return HttpResponse.json([
+            {
+              key: "server.address",
+              name: "server.address",
+              attributeType: "string",
+              attributeSource: { source_type: "sentry" },
+            },
+            {
+              key: "tags[server_name,number]",
+              name: "server_name",
+              attributeType: "number",
+              attributeSource: { source_type: "user" },
+            },
+            {
+              key: "observer.id",
+              name: "observer.id",
+              attributeType: "string",
+              attributeSource: { source_type: "user" },
+            },
+          ]);
+        },
+      ),
+      http.get("https://sentry.io/api/0/organizations/test-org/events/", () => {
+        throw new Error("searchEvents should not be called");
+      }),
+    );
+
+    const error = await searchLogs
+      .handler(
+        { ...baseParams, query: "server_name:api-1 level:error" },
+        getServerContext({
+          availableToolNames: new Set(["search_logs", "search_attributes"]),
+          directToolNames: new Set(["search_logs", "search_attributes"]),
+        }),
+      )
+      .then(
+        () => null,
+        (reason: unknown) => reason,
+      );
+
+    expect(error).toBeInstanceOf(UserInputError);
+    // `level` maps to `severity` without a lookup.
+    expect(substringMatches).toEqual(["server"]);
+    expect((error as Error).message).toMatchInlineSnapshot(`
+      "Search validation failed:
+      Validation Result: invalid
+      Validated Query:
+      - INVALID query — Unknown attribute
+        - INVALID server_name — Unknown attribute
+        - INVALID level — Unknown attribute
+
+
+      No logs in the searched projects and time range have \`server_name\`. Closest attributes that do: \`tags[server_name,number]\`, \`server.address\`.
+      No logs in the searched projects and time range have \`level\`. Closest attributes that do: \`severity\`.
+      Use the Sentry tool \`search_attributes\` with \`dataset: logs\` and the same project and period to find the exact key, including custom attributes. Then retry with that key."
+    `);
   });
 });
