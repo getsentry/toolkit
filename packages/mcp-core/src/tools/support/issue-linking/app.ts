@@ -22,6 +22,7 @@ type AppIssueLinkApi = Pick<
   | "getSentryAppExternalRequestOptions"
   | "linkSentryAppExternalIssue"
   | "unlinkSentryAppExternalIssue"
+  | "getOrganizationSettingsUrl"
 >;
 
 const FieldSchema = z.object({
@@ -84,7 +85,9 @@ function parseTarget(raw: string) {
   }
   const linear =
     url.hostname === "linear.app"
-      ? /^\/([^/]+)\/issue\/([a-z][a-z0-9]*-\d+)(?:\/|$)/i.exec(url.pathname)
+      ? /^\/([^/]+)\/issue\/([a-z][a-z0-9]*-\d+)(?:\/([^/]*)|$)/i.exec(
+          url.pathname,
+        )
       : null;
   const shortcut = ["app.shortcut.com", "shortcut.com"].includes(url.hostname)
     ? /^\/([^/]+)\/story\/(\d+)(?:\/|$)/.exec(url.pathname)
@@ -98,6 +101,11 @@ function parseTarget(raw: string) {
     identity: match
       ? `${url.origin}/${match[1]}/${match[2]?.toUpperCase()}`
       : url.href,
+    // Linear's canonical webUrl always ends in a title slug.
+    untitledLinearUrl:
+      linear && !linear[3]
+        ? `${url.origin}/${linear[1]}/issue/${linear[2]?.toUpperCase()}`
+        : undefined,
   };
 }
 
@@ -245,6 +253,11 @@ async function resolveFields(
               (value === undefined || String(choiceValue) === String(value))),
         );
         const [match] = matches;
+        if (isTarget && field.uri && !match) {
+          throw new UserInputError(
+            `The installed App's issue search found no issue matching '${String(wanted)}'. Check that the issue exists and that the App's installation is connected to the workspace that owns it. Repeating this call will not help.`,
+          );
+        }
         if (matches.length !== 1 || !match) {
           throw new UserInputError(
             `Provide an unambiguous value for App link field '${name}' in fields.`,
@@ -328,7 +341,16 @@ export async function linkAppIssue(
       installation.app.slug === appSlug && installation.status === "installed",
   );
   const [installation] = installed;
-  if (installed.length !== 1 || !installation)
+  if (!installation) {
+    const settingsUrl = api.getOrganizationSettingsUrl(
+      params.organizationSlug,
+      `sentry-apps/${encodeURIComponent(appSlug)}/`,
+    );
+    throw new UserInputError(
+      `The '${appSlug}' Sentry App is not installed in organization '${params.organizationSlug}', so Sentry cannot link this issue. Someone who can manage integrations in the organization can install it at ${settingsUrl}. Retrying will fail until it is installed.`,
+    );
+  }
+  if (installed.length > 1)
     throw new UserInputError(`Expected one installed Sentry App '${appSlug}'.`);
   const matchingComponents = components.filter(
     (component) =>
@@ -355,6 +377,14 @@ export async function linkAppIssue(
   ) {
     throw new UserInputError(
       `This Sentry issue is already linked to another '${appSlug}' issue. Unlink it explicitly before linking a replacement.`,
+    );
+  }
+  // Sentry rejects a callback whose webUrl differs from the guard, after the
+  // App has already acted, so refuse a URL that can never match.
+  const { untitledLinearUrl } = parseTarget(params.externalIssueUrl);
+  if (!existing[0] && appSlug === "linear" && untitledLinearUrl) {
+    throw new UserInputError(
+      `Linear links need the issue's full URL, including its title slug: ${untitledLinearUrl}/<title-slug>. Sentry requires the URL Linear returns to match externalIssueUrl exactly, so an identifier-only URL cannot be linked. Copy the issue's URL from Linear and retry.`,
     );
   }
   const expectedExternalIssueUrl =
