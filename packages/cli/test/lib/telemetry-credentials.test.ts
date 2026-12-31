@@ -181,6 +181,21 @@ describe("telemetry credential boundaries", () => {
     expect(serialized).not.toContain("SYNTHETIC");
   });
 
+  test("omits the host name from events, transactions, and logs", async () => {
+    const capture = captureTelemetry();
+    captureEvent({ message: "synthetic" });
+    startSpan({ name: "synthetic", forceTransaction: true }, () => {});
+    logger.info("synthetic");
+    _INTERNAL_flushLogsBuffer(capture.client);
+    await capture.client.flush(1000);
+
+    expect(capture.serializedEnvelope("event")).not.toContain("server_name");
+    expect(capture.serializedEnvelope("transaction")).not.toContain(
+      "server_name",
+    );
+    expect(capture.serializedEnvelope("log")).not.toContain("server.address");
+  });
+
   test("redacts before deriving a grouping key from the first line", () => {
     expect(extractMessagePrefix(headerError, 4)).toBe(
       "Headers.set: is an invalid",
