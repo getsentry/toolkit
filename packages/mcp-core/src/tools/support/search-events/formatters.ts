@@ -214,7 +214,7 @@ export function formatErrorResults(params: FormatEventResultsParams): string {
   // For aggregate queries, just output the raw data - the agent will format it as a table
   if (isAggregateQuery(fields)) {
     output += "```json\n";
-    output += JSON.stringify(eventData, null, 2);
+    output += JSON.stringify(eventData);
     output += "\n```\n\n";
   } else {
     // For individual errors, format with details
@@ -340,7 +340,7 @@ export function formatLogResults(params: FormatEventResultsParams): string {
   // For aggregate queries, just output the raw data - the agent will format it as a table
   if (isAggregateQuery(fields)) {
     output += "```json\n";
-    output += JSON.stringify(eventData, null, 2);
+    output += JSON.stringify(eventData);
     output += "\n```\n\n";
   } else {
     // For individual logs, format as console output
@@ -491,7 +491,7 @@ export function formatSpanResults(params: FormatEventResultsParams): string {
   // For aggregate queries, just output the raw data - the agent will format it as a table
   if (isAggregateQuery(fields)) {
     output += "```json\n";
-    output += JSON.stringify(eventData, null, 2);
+    output += JSON.stringify(eventData);
     output += "\n```\n\n";
   } else {
     // For individual spans, format with details
@@ -649,7 +649,7 @@ export function formatProfileResults(params: FormatEventResultsParams): string {
 
   if (isAggregateQuery(fields)) {
     output += "```json\n";
-    output += JSON.stringify(eventData, null, 2);
+    output += JSON.stringify(eventData);
     output += "\n```\n\n";
   } else {
     const priorityFields = [
@@ -799,7 +799,7 @@ export function formatTraceMetricsResults(
 
   if (isAggregateQuery(fields)) {
     output += "```json\n";
-    output += JSON.stringify(eventData, null, 2);
+    output += JSON.stringify(eventData);
     output += "\n```\n\n";
   } else {
     const priorityFields = [
