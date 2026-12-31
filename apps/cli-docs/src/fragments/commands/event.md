@@ -42,4 +42,4 @@ Event IDs can be found:
 ## Sentry Local
 
 `event view @local/<event-id>` shows an event that Sentry Local captured, with
-no login: see [Query a session](./local/#query-a-session-with-local).
+no login: see [Query a session](../local/#query-a-session-with-local).

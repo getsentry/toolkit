@@ -29,7 +29,7 @@ Use `@latest` and `@most_frequent` to target issues without knowing their ID.
 `issue list`, `issue view`, and `issue events` read the errors that Sentry Local
 captured when the organization is `@local`, with no login. Sentry Local groups
 them itself, so its issues can differ from Sentry's: see
-[Issues](./local/#issues).
+[Issues](../local/#issues).
 
 ## Common mistakes
 

@@ -159,7 +159,8 @@ function generateCommandSection(cmd: CommandInfo): string {
 
   // Command heading
   const signature = cmd.positional ? `${cmd.path} ${cmd.positional}` : cmd.path;
-  lines.push(`### \`${signature}\``);
+  // Without the arguments, so that adding one doesn't break links to the section
+  lines.push(`### \`${signature}\` {#${cmd.path.replaceAll(" ", "-")}}`);
   lines.push("");
   lines.push(formatDescription(DESCRIPTIONS.get(cmd.path) ?? cmd.brief));
 

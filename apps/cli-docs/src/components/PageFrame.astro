@@ -20,10 +20,13 @@ import RedirectBanner from "./RedirectBanner.astro";
 <script>
   import { currentAnchor } from "../legacy-anchor.mjs";
 
-  // Links from other sites can use an anchor from before a command changed.
+  // Links from other sites can use an anchor from before command ids lost their arguments.
   const anchor = location.hash.slice(1);
   if (anchor && !document.getElementById(anchor)) {
-    const id = currentAnchor(anchor, [...document.querySelectorAll("main h3[id]")]);
+    const id = currentAnchor(
+      anchor,
+      Array.from(document.querySelectorAll("main [id]"), (element) => element.id),
+    );
     if (id) location.replace(`#${id}`);
   }
 </script>

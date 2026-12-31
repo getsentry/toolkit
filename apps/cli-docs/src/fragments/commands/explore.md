@@ -91,4 +91,4 @@ by one dataset may be unsupported by another.
 
 `@local` as the organization reads errors, spans, and logs that Sentry Local
 captured, with no login. It computes no aggregates, so pass a plain `--field`
-for each column: see [Query a session](./local/#query-a-session-with-local).
+for each column: see [Query a session](../local/#query-a-session-with-local).
