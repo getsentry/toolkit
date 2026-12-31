@@ -15,6 +15,10 @@
 - Object files are parsed in-process, by a bundled `symbolic` WASM module.
 - `check` calls a file unusable for symbolication when it has no debug id or no
   useful features.
+- `check` also reads a WebAssembly source map (`<name>.wasm.map`). It's unusable
+  only when Sentry would reject the upload: not version 3, an index map, or no
+  mappings. A map without a `debugId` is fine, because the upload commands write
+  the module's id into it.
 - `print-sources` always exits zero on a file it can parse.
 - `bundle-sources` writes to `<path>.src.zip` by default, and writes nothing when
   it finds no sources.
