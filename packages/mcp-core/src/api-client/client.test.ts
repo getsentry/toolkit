@@ -28,6 +28,57 @@ import {
 } from "@sentry/api/client";
 import { z } from "zod";
 
+describe("listInvestigations", () => {
+  const path = "https://sentry.io/api/0/organizations/test-org/notebooks/";
+  const api = new SentryApiService({
+    host: "sentry.io",
+    accessToken: "test-token",
+  });
+
+  afterEach(() => mswServer.resetHandlers());
+
+  it("reads the next cursor and drops user profiles from summaries", async () => {
+    const summary = {
+      id: "42",
+      title: "Slow checkout",
+      status: "active",
+      dateUpdated: "2026-06-08T12:00:00Z",
+    };
+    mswServer.use(
+      http.get(path, () =>
+        HttpResponse.json(
+          [
+            {
+              ...summary,
+              trigger: { type: "user", user: { email: "user@example.com" } },
+            },
+          ],
+          {
+            headers: {
+              Link: `<${path}?cursor=next>; rel="next"; results="true"; cursor="next"`,
+            },
+          },
+        ),
+      ),
+    );
+    const page = await api.listInvestigations({
+      organizationSlug: "test-org",
+      limit: 5,
+    });
+    expect(page).toEqual({
+      investigations: [{ ...summary, trigger: { type: "user" } }],
+      nextCursor: "next",
+    });
+  });
+
+  it("preserves a missing organization or disabled feature as a 404", async () => {
+    mswServer.use(http.get(path, () => HttpResponse.json({}, { status: 404 })));
+    await expect(
+      api.listInvestigations({ organizationSlug: "test-org", limit: 5 }),
+    ).rejects.toBeInstanceOf(ApiNotFoundError);
+  });
+});
+
 describe("validateEvents error bodies", () => {
   afterEach(() => mswServer.resetHandlers());
 

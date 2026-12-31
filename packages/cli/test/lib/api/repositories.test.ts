@@ -18,6 +18,7 @@ import {
 } from "vitest";
 import {
   findRepositoryProjects,
+  hasTrustedRepositoryLink,
   listRepositoriesCached,
 } from "../../../src/lib/api/repositories.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
@@ -166,5 +167,31 @@ describe("findRepositoryProjects", () => {
     );
 
     expect(await findRepositoryProjects("my-org", "acme/web")).toEqual([]);
+  });
+});
+
+describe("hasTrustedRepositoryLink", () => {
+  let originalFetch: typeof globalThis.fetch;
+
+  beforeEach(() => {
+    setAuthToken("test-token", 3600, "test-refresh");
+    originalFetch = globalThis.fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  test.each([
+    { sources: [], trusted: false },
+    { sources: ["auto_event", "auto_name_match"], trusted: false },
+    { sources: ["auto_event", "cli"], trusted: true },
+    { sources: ["manual"], trusted: true },
+  ])("$sources: $trusted", async ({ sources, trusted }) => {
+    globalThis.fetch = mockFetch(async () =>
+      Response.json(sources.map((source) => ({ source }))),
+    );
+
+    expect(await hasTrustedRepositoryLink("my-org", "web")).toBe(trusted);
   });
 });

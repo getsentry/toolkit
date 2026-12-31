@@ -2846,6 +2846,7 @@ const DEFAULT_LABELS: Record<string, string> = {
   "agent-skills": "Agent Skills",
   graphics: "Graphics",
   tips: "Tips",
+  "auto-link": "Auto Link",
   url: "URL",
   headers: "Headers",
   "ca-cert": "CA Certificate",
@@ -2873,6 +2874,7 @@ function buildDefaultsShowRows(data: DefaultsResult): [string, string][] {
   const agentSkillsLabel = d["agent-skills"] ?? "on (default)";
   const graphicsLabel = d.graphics ?? "on (default)";
   const tipsLabel = d.tips ?? "on (default)";
+  const autoLinkLabel = d["auto-link"] ?? "on (default)";
 
   return [
     ["Organization", d.organization ? inlineCode(d.organization) : notSet],
@@ -2884,6 +2886,7 @@ function buildDefaultsShowRows(data: DefaultsResult): [string, string][] {
     ["Agent Skills", text(String(agentSkillsLabel))],
     ["Graphics", text(String(graphicsLabel))],
     ["Tips", text(String(tipsLabel))],
+    ["Auto Link", text(String(autoLinkLabel))],
     ["URL", d.url ? inlineCode(d.url) : notSet],
     ["Headers", d.headers ? inlineCode(d.headers) : notSet],
     ["CA Certificate", d["ca-cert"] ? inlineCode(d["ca-cert"]) : notSet],

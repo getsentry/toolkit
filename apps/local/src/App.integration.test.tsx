@@ -22,14 +22,10 @@ import { NuqsAdapter } from "nuqs/adapters/react";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { BrowserRouter } from "react-router";
 import { ThemeProvider } from "@/components/theme-provider.tsx";
-import { createLocalRetentionBuffer } from "../../../packages/cli/src/commands/local/retention-buffer.ts";
 import App from "./App.tsx";
+import { startPlainReceiver } from "./test-fixtures/plain-receiver.ts";
 import { sdkException } from "./test-fixtures/sdk-exception.ts";
 import { LocalWorkspaceRoute } from "./routes/local-workspace-route.tsx";
-import {
-  buildApp,
-  tryListen,
-} from "../../../packages/cli/src/commands/local/server.ts";
 
 const SENTRY_CONTENT_TYPE = "application/x-sentry-envelope";
 
@@ -75,16 +71,8 @@ function envelope(transaction: string, options: EnvelopeOptions = {}): string {
   ].join("\n");
 }
 
-async function startReceiver() {
-  return await tryListen(
-    buildApp(createLocalRetentionBuffer(10).buffer, { uiActions: true }),
-    0,
-    "127.0.0.1",
-  );
-}
-
 async function stopReceiver(
-  server: Awaited<ReturnType<typeof startReceiver>>["server"],
+  server: Awaited<ReturnType<typeof startPlainReceiver>>["server"],
 ) {
   await new Promise<void>((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
@@ -224,7 +212,7 @@ function viewButton(name: string): HTMLButtonElement {
  * so a `cleanup()` in its own `finally` would unmount the next test's viewer.
  */
 async function renderMixedSession() {
-  const { server, port } = await startReceiver();
+  const { server, port } = await startPlainReceiver();
   onTestFinished(() => stopReceiver(server));
   renderViewer(port);
   await screen.findByText("Connected to local receiver");
@@ -345,7 +333,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("Switch receiver is a dismissible modal that keeps the live feed and restores focus", async () => {
-    const receiver = await startReceiver();
+    const receiver = await startPlainReceiver();
     try {
       renderViewer(receiver.port);
       await screen.findByText("Connected to local receiver");
@@ -518,7 +506,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("shows SDK exception titles, causes and stacks in Overview without losing JSON", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
     try {
       renderViewer(port, "/errors");
       await screen.findByText("Connected to local receiver");
@@ -569,7 +557,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("shows message-only SDK errors in the title and Overview", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
     try {
       renderViewer(port, "/errors");
       await screen.findByText("Connected to local receiver");
@@ -651,7 +639,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("keeps the selected live transaction open in the detail pane", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -713,7 +701,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("keeps capture context separate from labelled sidebar actions", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
     try {
       renderViewer(port);
       await screen.findByText("Connected to local receiver");
@@ -785,7 +773,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("replays bundled envelopes through the receiver into every investigation view", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
     const urlStatics: Partial<typeof URL> = URL;
     const originalCreate = urlStatics.createObjectURL?.bind(URL);
     const originalRevoke = urlStatics.revokeObjectURL?.bind(URL);
@@ -867,7 +855,7 @@ describe("local receiver to viewer integration", () => {
   }, 15_000);
 
   test("parameterized text attachments follow the real receiver's base64 wire encoding", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
     const observer = new NodeEventSource(`http://127.0.0.1:${port}/stream`);
     try {
       const received = new Promise<string>((resolve) =>
@@ -940,7 +928,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("a custom receiver shows under Recent receivers after a reload and reconnects from there", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
     const receiver = `http://127.0.0.1:${port}/stream`;
 
     try {
@@ -1385,7 +1373,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("replays an envelope buffered before the viewer opens", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       await sendEnvelope(port, "GET /buffered");
@@ -1402,7 +1390,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("does not mark the receiver replay as new events", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       await sendEnvelope(port, "GET /buffered-first");
@@ -1422,7 +1410,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("keeps Live Activity unfiltered and uses the sidebar for event classes", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -1466,7 +1454,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("uses the collapsible workspace sidebar to focus an observability view", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -1504,7 +1492,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("restores the collapsed sidebar after a refresh", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -1528,7 +1516,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("keeps raw received envelopes available outside the live event feed", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -1553,7 +1541,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("offers new raw envelopes after the Envelopes view has been read", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -1641,12 +1629,8 @@ describe("local receiver to viewer integration", () => {
       }
       return await realFetch(...args);
     });
-    const retention = createLocalRetentionBuffer(1000);
-    const receiver = await tryListen(
-      buildApp(retention.buffer, { uiActions: true, retention }),
-      0,
-      "127.0.0.1",
-    );
+    const receiver = await startPlainReceiver(1000);
+    const { retention } = receiver;
     try {
       // Initial metadata must precede replay, otherwise the viewer's default clips history.
       // Keep real HTTP ingestion without serializing 501 network round trips.
@@ -2300,7 +2284,7 @@ describe("local receiver to viewer integration", () => {
   );
 
   test("distinguishes empty trace searches from a receiver with no traces", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
     try {
       await sendEnvelope(port, "GET /alpha", { traceId: "trace-alpha" });
       renderViewer(port, "/traces?q=missing");
@@ -2319,7 +2303,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("distinguishes request types in Errors and keeps envelopes quiet", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -2347,7 +2331,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("marks an error entry in the mixed event feed", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -2369,7 +2353,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("selects an event from the active workspace instead of retaining a live event", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -2396,7 +2380,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("session search does not filter the workspace until explicitly requested", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
     try {
       renderViewer(port);
       await screen.findByText("Connected to local receiver");
@@ -2433,7 +2417,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("keeps event detail within the active search filter", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
     try {
       await sendEnvelope(port, "GET /unmatched-first");
       await sendEnvelope(port, "GET /matching-second");
@@ -2455,7 +2439,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("clearing events also clears the global search for subsequent events", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
     try {
       await sendEnvelope(port, "GET /old-search");
       renderViewer(port, "/?q=old-search");
@@ -2478,7 +2462,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("span drill-down within Traces preserves its active view filter", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
     try {
       await sendEnvelope(port, "GET /alpha", {
         traceId: "trace-alpha",
@@ -2523,7 +2507,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("filters trace groups with global search while retaining their full waterfall", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
     try {
       await sendEnvelope(port, "GET /alpha", { traceId: "trace-alpha" });
       await sendEnvelope(port, "GET /beta", {
@@ -2550,8 +2534,8 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("switching receivers isolates telemetry and selection from the previous stream", async () => {
-    const first = await startReceiver();
-    const second = await startReceiver();
+    const first = await startPlainReceiver();
+    const second = await startPlainReceiver();
     try {
       await sendEnvelope(first.port, "GET /session-a");
       await sendEnvelope(second.port, "GET /session-b");
@@ -2590,7 +2574,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("hydrates a shareable Explorer route and selected event from the URL", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       await sendEnvelope(port, "GET /other-error", {
@@ -2643,7 +2627,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("restores the prior selected event when browser history goes back", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -2690,7 +2674,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("opens a global command result in its shareable Explorer view", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -2741,7 +2725,7 @@ describe("local receiver to viewer integration", () => {
   test.each(["logger", "severity"])(
     "command navigation reveals an explicit log excluded by its %s facet",
     async (facet) => {
-      const { server, port } = await startReceiver();
+      const { server, port } = await startPlainReceiver();
       try {
         await sendLog(port, "Selected log A", "logger-a");
         await sendLog(port, "Destination log B", "logger-b", "warning");
@@ -2787,7 +2771,7 @@ describe("local receiver to viewer integration", () => {
   );
 
   test("new log badges and actions honor active logger and severity facets", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
     try {
       await sendLog(port, "Selected log", "logger-a");
       renderViewer(port, "/logs");
@@ -2821,7 +2805,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("clears the local viewer feed from the sidebar", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -2840,7 +2824,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("summarizes related retained events in the trace waterfall", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -2864,7 +2848,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("offers new events without interrupting the selected detail", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -2898,7 +2882,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("opens the newest useful event instead of the SDK session", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -2949,7 +2933,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("using the detail of the default pick keeps it open", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -2981,7 +2965,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("the default pick does not go stale outside Events", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
     const detail = () => screen.getByTestId("event-detail").textContent;
 
     try {
@@ -3030,7 +3014,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("opens the newest retained error when the viewer connects", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       await sendEnvelope(port, "session", { type: "session" });
@@ -3057,7 +3041,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("keeps the event overview to non-repeated diagnostic details", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -3094,7 +3078,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("styles failing spans using their own telemetry", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -3163,7 +3147,7 @@ describe("local receiver to viewer integration", () => {
 
   test("groups trace records into one trace investigation", async () => {
     wideWindow = true;
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -3207,7 +3191,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("uses the active Explorer view label and gives empty views a useful explanation", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -3239,7 +3223,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("moves between detail tabs with arrow keys", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);
@@ -3259,7 +3243,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("reserves space for the CLI logo", async () => {
-    const { server, port } = await startReceiver();
+    const { server, port } = await startPlainReceiver();
 
     try {
       renderViewer(port);

@@ -8,11 +8,12 @@
  */
 
 import { existsSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { detectFromEnv } from "../../lib/dsn/env.js";
 import { ValidationError } from "../../lib/errors.js";
+import { isMapping } from "../../lib/utils.js";
 import {
   DEPENDENCY_CONDITIONS,
   type Dependency,
@@ -20,6 +21,7 @@ import {
 } from "./process-dependencies.js";
 import type { NamedCommand } from "./process-names.js";
 import type { ReadinessProbe } from "./readiness-probe.js";
+import type { SuggestedApp } from "./suggested-apps.js";
 
 /**
  * Its default file names, in its order. It also reads `compose.yml` and
@@ -98,6 +100,9 @@ const DOTENV_REFERENCE_RE = /\$\{?[A-Z_]/;
 
 /** The names `--app` takes, which `local session restart` can find. */
 const NAME_RE = /^[A-Za-z0-9_-]+$/;
+
+/** The file that {@link writeProcessCompose} makes. */
+export const NEW_FILENAME = "process-compose.yaml";
 
 type Env = Record<string, string | undefined>;
 type Fields = Record<string, unknown>;
@@ -461,11 +466,6 @@ class Reader {
   }
 }
 
-/** Whether a YAML value is a mapping. */
-function isMapping(value: unknown): value is Fields {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** Whether a field has a value that asks for something. */
 function isSet(value: unknown): boolean {
   return typeof value === "object" && value !== null
@@ -485,6 +485,38 @@ export function findProcessCompose(
   return env[PROCESS_NAME_ENV]
     ? undefined
     : FILENAMES.find((name) => existsSync(join(cwd, name)));
+}
+
+/** Whether `cwd` has a file that process-compose reads, an override included. */
+export function hasProcessCompose(cwd: string): boolean {
+  return [...FILENAMES, ...OVERRIDE_FILENAMES].some((name) =>
+    existsSync(join(cwd, name)),
+  );
+}
+
+/** The text of a process-compose file that starts these apps. */
+export async function formatProcessCompose(
+  apps: readonly SuggestedApp[],
+): Promise<string> {
+  const { stringify } = await import("@std/yaml/stringify");
+  // A single `$` can start a `${NAME}` to fill in.
+  const escape = (text: string) => text.replaceAll("$", "$$$$");
+  return stringify({
+    processes: Object.fromEntries(
+      apps.map(({ name, command, directory }) => [
+        name,
+        { command: escape(command), working_dir: escape(directory) },
+      ]),
+    ),
+  });
+}
+
+/** Write a new process-compose file in `cwd`. Fails when it exists. */
+export async function writeProcessCompose(
+  cwd: string,
+  text: string,
+): Promise<void> {
+  await writeFile(join(cwd, NEW_FILENAME), text, { flag: "wx" });
 }
 
 /** Read the process-compose file in `cwd`, if there is one. */

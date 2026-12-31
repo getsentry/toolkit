@@ -1,11 +1,13 @@
 /** `release list` search through the real command, SDK, and cursor storage. */
 
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { listCommand } from "../../../src/commands/release/list.js";
 import type { SentryContext } from "../../../src/context.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { setOrgRegions } from "../../../src/lib/db/regions.js";
 import { ApiError } from "../../../src/lib/errors.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as resolveTarget from "../../../src/lib/resolve-target.js";
 import { mockProcess } from "../../fixture.js";
 import {
   at,
@@ -32,7 +34,7 @@ const configDir = useTestConfigDir("release-list-", {
 const DEFAULT_FLAGS = {
   limit: 1,
   sort: "date",
-  period: "90d",
+  period: "14d",
   status: "open",
   json: false,
   fresh: false,
@@ -96,6 +98,14 @@ async function list(
   args: string | readonly string[],
   flags: Record<string, unknown> = {},
 ): Promise<string> {
+  return (await listOutput(args, flags)).stdout;
+}
+
+/** Off a terminal, hints go to stderr. */
+async function listOutput(
+  args: string | readonly string[],
+  flags: Record<string, unknown> = {},
+): Promise<{ stdout: string; stderr: string }> {
   const mock = mockProcess();
   const context: SentryContext = {
     configDir: configDir(),
@@ -109,7 +119,7 @@ async function list(
   };
   const func = await loadCommand(listCommand);
   await func.call(context, { ...DEFAULT_FLAGS, ...flags }, ...[args].flat());
-  return mock.output.stdout;
+  return mock.output;
 }
 
 describe("release list <target> <query>", () => {
@@ -149,23 +159,58 @@ describe("release list <target> <query>", () => {
     );
   });
 
-  test("keeps an explicit environment", async () => {
-    await list(["test-org/web", "1.2"], { environment: ["staging"] });
+  test("leaves an environment filter in the search", async () => {
+    const query = "1.2 environment:[staging,qa]";
+    await list(["test-org/web", query]);
 
-    expect(at(releaseRequests(), 0).getAll("environment")).toEqual(["staging"]);
+    const request = at(releaseRequests(), 0);
+    expect(request.get("query")).toBe(query);
+    expect(request.has("environment")).toBe(false);
+  });
+
+  test("the deprecated --environment still filters, and points to the search", async () => {
+    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    await list(["test-org/web", "1.2"], { environment: ["staging,qa"] });
+    const stderr = write.mock.calls.map((call) => String(call[0])).join("");
+    write.mockRestore();
+
+    expect(at(releaseRequests(), 0).getAll("environment")).toEqual([
+      "staging",
+      "qa",
+    ]);
+    expect(stderr).toContain("--environment is deprecated: use a search");
+    expect(stderr).toContain(
+      "sentry release list my-org/ 'environment:production'",
+    );
   });
 
   test("without a search, still defaults to production", async () => {
-    await list("test-org/web");
+    const { stderr } = await listOutput("test-org/web");
 
     expect(at(releaseRequests(), 0).getAll("environment")).toEqual([
       "production",
     ]);
+    expect(stderr).toContain(
+      "Environment: production (to change it, add a search such as 'environment:staging')",
+    );
   });
 });
 
 describe("release list <word>", () => {
-  const NOTE = "Matching releases by version instead.";
+  test("filters the detected project by environment", async () => {
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "web";
+    await list("environment:staging");
+
+    const request = at(
+      releaseRequests().filter((r) => r.get("query") !== null),
+      0,
+    );
+    expect(request.get("query")).toBe("environment:staging");
+    expect(request.has("environment")).toBe(false);
+  });
+
+  const NOTE = "Showing matching releases instead.";
 
   test("lists the project with that name", async () => {
     process.env["SENTRY_ORG"] = "test-org";
@@ -262,5 +307,196 @@ describe("release list pagination with filters", () => {
     await expect(
       list(["test-org/", "2.0"], { cursor: "next" }),
     ).rejects.toThrow("No next page");
+  });
+});
+
+describe("release list --period", () => {
+  test("finds releases older than 90 days", async () => {
+    // Sentry drops releases created before `statsPeriod`
+    releasesRoute.response = (url: string) =>
+      new URL(url).searchParams.has("statsPeriod")
+        ? []
+        : [{ version: "web@1.2.0", dateCreated: "2020-01-01T00:00:00Z" }];
+
+    expect(await list(["test-org/", "1.2"])).toContain("web@1.2.0");
+    expect(await list("test-org/web")).toContain("web@1.2.0");
+  });
+
+  test.each(["test-org/", "test-org/web", "web"])(
+    "sets the period of the health data for %s",
+    async (target) => {
+      process.env["SENTRY_ORG"] = "test-org";
+      await list(target, { period: "7d", sort: "crash_free_sessions" });
+
+      const request = at(releaseRequests(), 0);
+      expect(request.get("summaryStatsPeriod")).toBe("7d");
+      expect(request.get("sort")).toBe("crash_free_sessions");
+      expect(request.has("statsPeriod")).toBe(false);
+    },
+  );
+
+  test("sorts the detected project by sessions in the period", async () => {
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "web";
+    const release = (
+      version: string,
+      totalSessions: number,
+      totalSessions24h: number,
+    ) => ({
+      version,
+      projects: [
+        {
+          slug: "web",
+          healthData: { hasHealthData: true, totalSessions, totalSessions24h },
+        },
+      ],
+    });
+    releasesRoute.response = [
+      release("web@1.0.0", 900, 1),
+      release("web@2.0.0", 50, 40),
+    ];
+    const output = await list([], { sort: "sessions", limit: 2 });
+
+    expect(output.indexOf("web@1.0.0")).toBeGreaterThan(-1);
+    expect(output.indexOf("web@1.0.0")).toBeLessThan(
+      output.indexOf("web@2.0.0"),
+    );
+  });
+
+  test.each(["test-org/", "test-org/web", "web", "1.2"])(
+    "says when the server can't show 90 days for %s",
+    async (target) => {
+      process.env["SENTRY_ORG"] = "test-org";
+      process.env["SENTRY_PROJECT"] = "web";
+      releasesRoute.status = 400;
+      releasesRoute.response = {
+        detail: "The interval should divide one day without a remainder.",
+      };
+
+      await expect(list(target, { period: "90d" })).rejects.toMatchObject({
+        message: "This Sentry server can't show release health for 90 days",
+        detail: "Use a shorter period, such as --period 30d",
+      });
+    },
+  );
+
+  test("keeps other errors for 90 days", async () => {
+    releasesRoute.status = 400;
+    releasesRoute.response = { detail: "Invalid release version" };
+
+    await expect(
+      list(["test-org/", "release.version:>="], { period: "90d" }),
+    ).rejects.toMatchObject({ detail: "Invalid release version" });
+  });
+
+  test("accepts only the periods Sentry does", () => {
+    const { parse } = (
+      listCommand as unknown as {
+        parameters: {
+          flags: { period: { parse: (value: string) => string } };
+        };
+      }
+    ).parameters.flags.period;
+
+    expect(parse("48h")).toBe("48h");
+    expect(() => parse("60d")).toThrow(
+      "Invalid period. Must be one of: 1h, 24h, 1d, 48h, 2d, 7d, 14d, 30d, 90d",
+    );
+  });
+});
+
+describe.each([
+  ["crash_free_sessions", "crashFreeSessions"],
+  ["crash_free_users", "crashFreeUsers"],
+])("release list --sort %s in detected projects", (sort, field) => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /**
+   * List the detected projects, each with releases given as
+   * `[version, crash-free rate, day created]`, worst first as Sentry does.
+   */
+  async function sorted(
+    projects: Record<string, [string, number | null, number][]>,
+    limit: number,
+  ): Promise<string[]> {
+    const slugs = Object.keys(projects);
+    vi.spyOn(resolveTarget, "resolveAllTargets").mockResolvedValue({
+      targets: slugs.map((slug, i) => ({
+        org: "test-org",
+        project: slug,
+        projectId: i + 1,
+        orgDisplay: "test-org",
+        projectDisplay: slug,
+      })),
+    });
+    releasesRoute.response = (url: string) => {
+      const id = Number(new URL(url).searchParams.get("project"));
+      const slug = at(slugs, id - 1);
+      return projects[slug]?.map(([version, rate, day]) => ({
+        version,
+        dateCreated: `2026-01-0${day}T00:00:00Z`,
+        projects: [
+          {
+            slug,
+            healthData: { hasHealthData: rate !== null, [field]: rate },
+          },
+        ],
+      }));
+    };
+    const output = JSON.parse(await list([], { sort, limit, json: true }));
+    return output.map((r: { version: string }) => r.version);
+  }
+
+  test("puts the worst releases of one project first", async () => {
+    expect(
+      await sorted(
+        {
+          web: [
+            ["bad", 80, 1],
+            ["good", 99, 2],
+            ["perfect", 100, 3],
+            ["no-health", null, 4],
+          ],
+        },
+        4,
+      ),
+    ).toEqual(["bad", "good", "perfect", "no-health"]);
+  });
+
+  test("merges projects worst first, newest first on a tie", async () => {
+    expect(
+      await sorted(
+        {
+          web: [
+            ["web-90", 90, 1],
+            ["web-99", 99, 1],
+            ["web-none", null, 5],
+          ],
+          api: [
+            ["api-85", 85, 1],
+            ["api-99", 99, 2],
+          ],
+        },
+        5,
+      ),
+    ).toEqual(["api-85", "web-90", "api-99", "web-99", "web-none"]);
+  });
+
+  test("keeps the worst releases and one per project at the limit", async () => {
+    const projects: Parameters<typeof sorted>[0] = {
+      web: [
+        ["web-80", 80, 1],
+        ["web-90", 90, 1],
+        ["web-95", 95, 1],
+      ],
+      api: [
+        ["api-99", 99, 1],
+        ["api-100", 100, 1],
+      ],
+    };
+
+    expect(await sorted(projects, 3)).toEqual(["web-80", "web-90", "api-99"]);
+    expect(await sorted(projects, 2)).toEqual(["web-80", "api-99"]);
+    expect(await sorted(projects, 1)).toEqual(["web-80"]);
   });
 });

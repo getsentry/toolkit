@@ -8,6 +8,7 @@
  * overlapping layouts where tall widgets span multiple rows.
  */
 
+import { listDashboardFilterConditions } from "@sentry/toolkit-core/dashboard-filters";
 import { inlineCode, text } from "@sentry/toolkit-core/markdown";
 import chalk from "chalk";
 import stringWidth from "string-width";
@@ -2105,6 +2106,7 @@ function renderHeader(data: DashboardViewData, termWidth: number): string[] {
   const lines: string[] = [];
   const plain = isPlainOutput();
   const ingestionNote = describeIngestion(data);
+  const filters = describeFilters(data);
 
   if (plain) {
     lines.push(data.title);
@@ -2116,6 +2118,9 @@ function renderHeader(data: DashboardViewData, termWidth: number): string[] {
       meta += `  ${ingestionNote}`;
     }
     lines.push(meta);
+    if (filters) {
+      lines.push(filters);
+    }
     lines.push(data.url);
     lines.push("─".repeat(Math.min(data.url.length, termWidth)));
   } else {
@@ -2126,11 +2131,31 @@ function renderHeader(data: DashboardViewData, termWidth: number): string[] {
       : "";
     const note = ingestionNote ? `  ${muted(ingestionNote)}` : "";
     lines.push(`${title}  ${period}${env ? `  ${env}` : ""}${note}`);
+    if (filters) {
+      lines.push(chalk.green(filters));
+    }
     lines.push(muted("─".repeat(termWidth)));
   }
 
   lines.push("");
   return lines;
+}
+
+/**
+ * The saved filters applied to the widgets, for the dashboard header. A filter
+ * that only applies to one dataset names it.
+ */
+function describeFilters(data: DashboardViewData): string | undefined {
+  if (!data.filters) {
+    return;
+  }
+  const conditions = listDashboardFilterConditions(data.filters).map(
+    ({ condition, dataset }) =>
+      dataset ? `${condition} (${dataset})` : condition,
+  );
+  return conditions.length > 0
+    ? `Filters: ${conditions.join(", ")}`
+    : undefined;
 }
 
 /**

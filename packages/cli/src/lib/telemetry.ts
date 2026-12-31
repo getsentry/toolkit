@@ -281,6 +281,11 @@ export async function withTelemetry<T>(
             recordApiErrorOnSpan(span, e as ApiError);
           }
           throw e;
+        } finally {
+          // Library mode shares the process, so this could be other calls' work.
+          if (!options?.libraryMode) {
+            await Promise.allSettled(unawaitedWork);
+          }
         }
       },
     );
@@ -313,6 +318,26 @@ export async function withTelemetry<T>(
     }
     throw e;
   }
+}
+
+/** Work passed to {@link keepInTransaction} that still runs. */
+const unawaitedWork = new Set<Promise<unknown>>();
+
+/**
+ * Keep the command's transaction open until `work`, which the command does
+ * not wait for, has settled. A span that ends after its transaction is sent
+ * as a transaction of its own.
+ *
+ * Only for local work that keeps the process running anyway, because the
+ * command's duration includes the wait.
+ *
+ * @returns `work`
+ */
+export function keepInTransaction<T>(work: Promise<T>): Promise<T> {
+  unawaitedWork.add(work);
+  const forget = () => unawaitedWork.delete(work);
+  work.then(forget, forget);
+  return work;
 }
 
 /**
@@ -1235,9 +1260,10 @@ export function withTracingSpan<T>(
  *
  * Use this for grouping logical operations (e.g., "clearAuth" which runs
  * multiple queries). Individual SQL queries are automatically traced when
- * using a database wrapped with `createTracedDatabase`.
+ * using a database wrapped with `createTracedDatabase`, so don't wrap a
+ * single lookup: it doubles the spans and says nothing new.
  *
- * @param operation - Name of the operation (e.g., "getAuthToken", "setDefaults")
+ * @param operation - Name of the operation (e.g., "setAuthToken", "clearAuth")
  * @param fn - The function that performs the database operation
  * @returns The result of the function
  */

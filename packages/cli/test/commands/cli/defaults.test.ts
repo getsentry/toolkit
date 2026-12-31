@@ -123,6 +123,7 @@ describe("defaults storage", () => {
       "ca-cert": null,
       graphics: null,
       tips: null,
+      "auto-link": null,
     });
   });
 
@@ -138,6 +139,7 @@ describe("defaults storage", () => {
       "ca-cert": null,
       graphics: null,
       tips: null,
+      "auto-link": null,
     });
   });
 
@@ -470,6 +472,7 @@ function defaultsState(overrides: Partial<DefaultsState> = {}): DefaultsState {
     "agent-skills": null,
     graphics: null,
     tips: null,
+    "auto-link": null,
     ...overrides,
   };
 }

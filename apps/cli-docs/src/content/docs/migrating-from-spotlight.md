@@ -32,10 +32,9 @@ sentry local run
 | Desktop app and the UI at `http://localhost:8969` | [local.sentry.dev](#viewer-instead-of-the-desktop-app), opened with `--open` |
 | `ghcr.io/getsentry/spotlight` image | `getsentry/sentry-cli` image; see [Docker](#docker) |
 
-There is no `sentry local tail`. `sentry local serve` tails events, and when a
-Local or Spotlight server already holds the port, it connects to that server
-and tails its events instead of starting another one. That includes a running
-Spotlight sidecar, so you can switch one terminal at a time.
+`sentry local serve` tails events. While a Spotlight sidecar still runs,
+`sentry local run` sends your app's events there too, so you can switch one
+terminal at a time.
 
 Pass the command for `sentry local run` after `--` when it has flags of its
 own, such as `sentry local run -- node --watch server.js`. Without `--`,
@@ -84,9 +83,9 @@ keeps a `SENTRY_TRACES_SAMPLE_RATE` you already set, and adds:
 | `SENTRY_RELEASE` | `sentry-cli-local`, unless already set |
 | `SENTRY_DSN` | For Node.js commands, a placeholder that sends nothing anywhere, unless already set. With `--session`, Ruby, Go, Rust, and Elixir apps get the session's DSN instead |
 
-`SENTRY_SPOTLIGHT` is `http://localhost:<port>/stream` for a plain run, as
-with Spotlight. With `--session`, it's the session's URL on the Local daemon,
-such as `http://localhost:8969/stream/<id>`.
+`SENTRY_SPOTLIGHT` is a URL that only this run uses. Browser variables such as
+`VITE_SENTRY_SPOTLIGHT` have the URL of its session, such as
+`http://localhost:8969/stream/<id>`.
 
 It also differs from `spotlight run` in these ways:
 
@@ -98,10 +97,8 @@ It also differs from `spotlight run` in these ways:
   give the app your terminal and record only what the SDK sends, such as
   `sentry local run --no-capture-output -- npm run dev`; see
   [App output as logs](/commands/local/#app-output-as-logs).
-- **Port 8969 may move.** When the Local daemon behind `--session` holds port
-  8969, a plain `sentry local run` listens on a free port and says so. SDKs
-  that read `SENTRY_SPOTLIGHT` follow it. One that hard-codes 8969 doesn't, so
-  pass `--session <name>` or a free `--port` instead.
+- **Events outlive the run.** They stay in a [session](/commands/local/#sessions)
+  for three hours, in a background process that then stops by itself.
 - **Detection order.** With no command, Spotlight looked for a Compose file
   before `package.json`. `sentry local run` checks Laravel and Rails, then
   `package.json`, then Python, Ruby, Rust, and Go projects, and Compose last;
@@ -110,8 +107,8 @@ It also differs from `spotlight run` in these ways:
 
 ## SDK setup
 
-Most setups need no change. A plain `sentry local serve` or `sentry local run`
-accepts envelopes on `POST /stream` and on the regular
+Most setups need no change. `sentry local serve` and `sentry local run`
+accept envelopes on `POST /stream` and on the regular
 `/api/<project-id>/envelope/` ingest path, on port 8969 by default, so SDKs
 that send to Spotlight, through `SENTRY_SPOTLIGHT` or the `spotlight` option,
 reach it the same way.
@@ -119,15 +116,13 @@ reach it the same way.
 Change your setup when:
 
 - **The SDK hard-codes port 8969**, such as `spotlight: true` with no
-  `SENTRY_SPOTLIGHT`. While the Local daemon behind `--session` holds 8969, a
-  plain run moves to a free port, and the daemon refuses `POST /stream` and
-  `/api/<project-id>/envelope/` on its root. The Node.js and Python SDKs then
-  drop their events without an error. Have the SDK read `SENTRY_SPOTLIGHT`.
+  `SENTRY_SPOTLIGHT`, and you run several apps in different sessions. Its
+  events go to the newest open one. Have the SDK read `SENTRY_SPOTLIGHT`.
 - **A `.env` file sets your `SENTRY_DSN`.** `local run` replaces it, so events
   no longer go to Sentry too. Set `SENTRY_DSN` in the environment to keep it.
-- **Your page isn't served from `localhost`.** See
+- **Your page isn't served from `localhost`, and its SDK hard-codes port
+  8969.** See
   [Browser origins](#browser-origins).
-- **Your app runs in Docker Compose.** See [Docker](#docker).
 
 [SDK setup](/commands/local/#sdk-setup) covers each runtime, including the
 ones that need a line of config.
@@ -146,14 +141,14 @@ receiver over loopback:
 - Chrome asks once before local.sentry.dev can reach localhost. Allow
   **Local network access** when it asks.
 
-Quit the desktop app before you switch, or `sentry local` connects to the
-app's sidecar on port 8969 instead of starting its own server. See
+Quit the desktop app once you've switched. Its sidecar holds port 8969, so
+`sentry local` listens on another one. See
 [Browser UI](/commands/local/#browser-ui) for the rest.
 
 ## Agents instead of `spotlight mcp`
 
 `sentry local` has no MCP server. Agents use the CLI and its JSON output
-instead. Capture a run into a named session, then query it, even after the app
+instead. Capture a run into a session, then query it, even after the app
 exits:
 
 ```bash
@@ -184,8 +179,11 @@ container, `localhost` is the container, so bind to all interfaces with
 `--host 0.0.0.0` and publish the port:
 
 ```bash
-docker run --rm -p 8969:8969 getsentry/sentry-cli local serve --host 0.0.0.0
+docker run --rm -p 127.0.0.1:8969:8969 getsentry/sentry-cli local serve --host 0.0.0.0
 ```
+
+With `-p 8969:8969` instead, other machines on your network can read the
+captured events too.
 
 :::caution[Not yet tested in a container]
 `sentry local serve --host 0.0.0.0` is tested on a host, not yet inside the
@@ -193,32 +191,42 @@ image. With a non-loopback `--host`, `sentry local` prints no **View events
 at** link and `--open` is not available.
 :::
 
-`sentry local run -- docker compose up` sets its variables on the
-`docker compose` process only, not inside your containers. Spotlight's `run`
-passed `SENTRY_SPOTLIGHT` into each service, pointed at `host.docker.internal`.
-`sentry local run` doesn't, so apps in your containers don't get the URL.
+`sentry local run -- docker compose up` passes `SENTRY_SPOTLIGHT` into each
+service, as Spotlight's `run` did. See
+[Docker Compose](/commands/local/#use-docker-compose).
 
 ## Android emulators
 
-An Android emulator reaches your machine at `10.0.2.2`. A plain
-`sentry local serve` or `sentry local run` accepts events sent to
-`http://10.0.2.2:8969/stream`. The daemon behind `--session` answers only
-requests addressed to a loopback host, so it refuses them.
+An Android emulator reaches your machine at `10.0.2.2`. Send events to
+`http://10.0.2.2:8969/stream` while `sentry local serve` or `sentry local run`
+is active, and they go to the newest open session. The URL of a session, with
+an ID, takes only events sent to `localhost`.
 
 A physical device sends to your machine's network address. Spotlight's sidecar
 listened on every interface, but `sentry local` listens only on `localhost`
-by default, so start it with `sentry local serve --host 0.0.0.0`.
+by default, so start it with `sentry local serve --host 0.0.0.0`. Other
+machines on your network can then read the captured events too. To only take
+events from the device, use `sentry local run --host 0.0.0.0` with your
+server's command.
 
 ## Browser origins
 
-`sentry local` accepts browser requests from loopback origins, such as
-`http://localhost:3000`, and from local.sentry.dev. For a page served from
-another origin, such as `https://myapp.local` or a tunnel, list it with
-`-A, --allowed-origin`, as with Spotlight:
+Pages of any origin, such as `https://myapp.local`, can send events to the
+URLs that `sentry local run` gives your app, such as `VITE_SENTRY_SPOTLIGHT`.
+These contain the session's ID, so other websites can't guess them.
+
+A page that isn't on `localhost` gets a 403 when it sends to a fixed
+`http://localhost:8969`, as `spotlightBrowserIntegration()` does without a
+`sidecarUrl`. Pass that integration the URL from `local run` as its
+`sidecarUrl`, or list the origin with `-A, --allowed-origin`, as with
+Spotlight:
 
 ```bash
 sentry local run -A https://myapp.local -- npm run dev
 ```
+
+Listed origins can also read the session's events. Otherwise, only pages on
+`localhost` and local.sentry.dev can.
 
 Some things differ from Spotlight:
 
@@ -229,9 +237,8 @@ Some things differ from Spotlight:
   matches only that scheme, host, and port, and a bare hostname matches it on
   any scheme and port. Wildcards such as `*`, paths, and `host:port` without a
   scheme are rejected instead of ignored.
-- **Not with `--session`.** `-A` applies only to a server that `local serve`
-  or `local run` starts. The Local daemon behind `--session` takes no listed
-  origins, and a server already running on the port keeps its own.
+- **Not with shared sessions.** With `-A`, the events are gone when
+  `local serve` or `local run` stops, and `--session` is refused.
 
 ## Other differences
 

@@ -51,7 +51,7 @@ When the CLI needs to determine your org and project, it checks these sources in
 1. **Explicit CLI arguments** — `sentry issue list my-org/my-project`
 2. **Environment variables** — `SENTRY_ORG` / `SENTRY_PROJECT`
 3. **`.sentryclirc` config file** — walked up from CWD, merged with `~/.sentryclirc`
-4. **DSN auto-detection** — scans source code and `.env` files. On sentry.io, the CLI then links each project it found to the repository of your git remote (as a `cli` link), so the next lookup by repository and other Sentry features, such as Seer and stack trace linking, can use it. This needs the `project:write` scope and is skipped quietly without it
+4. **DSN auto-detection** — scans source code and `.env` files. On sentry.io, the CLI then links the project it found to the repository of your git remote (as a `cli` link), so the next lookup by repository and other Sentry features, such as Seer, can use it. It prints a line when it adds a link, with the `sentry project unlink` command that removes it. After you unlink a project, the CLI on that machine does not link it to the repository again. The CLI adds no link with `--dry-run`, for a DSN from the `SENTRY_DSN` environment variable, when the DSNs name several projects, or when you or the CLI already linked the project to another repository. Linking needs the `project:write` scope and is skipped quietly without it. To turn it off, run `sentry cli defaults auto-link off`
 5. **Persistent defaults** — set via `sentry cli defaults`. They apply in every directory, so a DSN in the current project wins over a default saved elsewhere
 6. **Linked repository** — finds the repository of your `upstream` or `origin` git remote in Sentry and uses the projects linked to it, such as by SCM-first project creation or code mappings. In a monorepo, it picks the projects whose code mappings cover the current directory. The lookup is cached for a day; `--fresh` refreshes it
 7. **Directory name inference** — matches your directory name against project slugs
@@ -70,7 +70,7 @@ If you previously used the legacy `sentry-cli` and have a `~/.sentryclirc` file,
 
 ## Persistent Defaults
 
-Use `sentry cli defaults` to set persistent defaults for organization, project, URL, custom headers, CA certificate, telemetry, agent skills, inline graphics, and tips. These are stored in the CLI's local database and apply to all commands.
+Use `sentry cli defaults` to set persistent defaults for organization, project, URL, custom headers, CA certificate, telemetry, agent skills, inline graphics, tips, and automatic repository links. These are stored in the CLI's local database and apply to all commands.
 
 ```bash
 sentry cli defaults org my-org           # Set default organization
@@ -78,6 +78,7 @@ sentry cli defaults project my-project   # Set default project
 sentry cli defaults url https://...      # Set Sentry URL (self-hosted)
 sentry cli defaults telemetry off        # Disable telemetry
 sentry cli defaults tips off             # Hide Tip: hints in command output
+sentry cli defaults auto-link off        # Never link projects to repositories automatically
 sentry cli defaults                      # Show all current defaults
 sentry cli defaults org --clear          # Clear a specific default
 ```

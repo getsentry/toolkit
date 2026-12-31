@@ -404,30 +404,21 @@ export function getAuthConfig(): AuthConfig | undefined {
     }
   }
 
-  const dbConfig = withDbSpan("getAuthConfig", () => {
-    const row = getAuthRow();
-
-    if (!row?.token) {
-      return;
-    }
-
-    // Skip expired tokens without a refresh token — they're unusable.
-    // Expired tokens WITH a refresh token are kept: auth refresh and
-    // refreshToken() need them to perform the OAuth refresh flow.
-    if (row.expires_at && Date.now() > row.expires_at && !row.refresh_token) {
-      return;
-    }
-
+  const row = getAuthRow();
+  // Skip expired tokens without a refresh token — they're unusable.
+  // Expired tokens WITH a refresh token are kept: auth refresh and
+  // refreshToken() need them to perform the OAuth refresh flow.
+  if (
+    row?.token &&
+    !(row.expires_at && Date.now() > row.expires_at && !row.refresh_token)
+  ) {
     return {
       token: row.token,
       refreshToken: row.refresh_token ?? undefined,
       expiresAt: row.expires_at ?? undefined,
       issuedAt: row.issued_at ?? undefined,
-      source: "oauth" as const,
+      source: "oauth",
     };
-  });
-  if (dbConfig) {
-    return dbConfig;
   }
 
   // No stored OAuth — fall back to env token
@@ -452,17 +443,15 @@ export function getAuthConfig(): AuthConfig | undefined {
 export function getStoredAuthHost(): string | undefined {
   // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
-    return withDbSpan("getStoredAuthHost", () => {
-      const row = getAuthRow();
-      if (!row?.token) {
-        return;
-      }
-      if (row.host) {
-        return row.host;
-      }
-      // Lazy migration for pre-v16 rows
-      return migrateNullHost(row);
-    });
+    const row = getAuthRow();
+    if (!row?.token) {
+      return;
+    }
+    if (row.host) {
+      return row.host;
+    }
+    // Lazy migration for pre-v16 rows
+    return migrateNullHost(row);
   } catch {
     return;
   }
@@ -480,17 +469,15 @@ export function getStoredAuthHost(): string | undefined {
 export function hasUsableStoredToken(): boolean {
   // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
-    return withDbSpan("hasUsableStoredToken", () => {
-      const row = getAuthRow();
-      if (!row?.token) {
-        return false;
-      }
-      // Match getAuthConfig's filter: expired-no-refresh rows are unusable
-      if (row.expires_at && Date.now() > row.expires_at && !row.refresh_token) {
-        return false;
-      }
-      return true;
-    });
+    const row = getAuthRow();
+    if (!row?.token) {
+      return false;
+    }
+    // Match getAuthConfig's filter: expired-no-refresh rows are unusable
+    if (row.expires_at && Date.now() > row.expires_at && !row.refresh_token) {
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }
@@ -510,19 +497,17 @@ export function hasUsableStoredToken(): boolean {
 export function getUsableStoredTokenHost(): string | undefined {
   // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
-    return withDbSpan("getUsableStoredTokenHost", () => {
-      const row = getAuthRow();
-      if (!row?.token) {
-        return;
-      }
-      if (row.expires_at && Date.now() > row.expires_at && !row.refresh_token) {
-        return;
-      }
-      if (row.host) {
-        return row.host;
-      }
-      return migrateNullHost(row);
-    });
+    const row = getAuthRow();
+    if (!row?.token) {
+      return;
+    }
+    if (row.expires_at && Date.now() > row.expires_at && !row.refresh_token) {
+      return;
+    }
+    if (row.host) {
+      return row.host;
+    }
+    return migrateNullHost(row);
   } catch {
     return;
   }
@@ -583,21 +568,9 @@ function computeAuthToken(): string | undefined {
     }
   }
 
-  const dbToken = withDbSpan("getAuthToken", () => {
-    const row = getAuthRow();
-
-    if (!row?.token) {
-      return;
-    }
-
-    if (row.expires_at && Date.now() > row.expires_at) {
-      return;
-    }
-
+  const row = getAuthRow();
+  if (row?.token && !(row.expires_at && Date.now() > row.expires_at)) {
     return row.token;
-  });
-  if (dbToken) {
-    return dbToken;
   }
 
   // No stored OAuth — fall back to env token
@@ -1350,7 +1323,7 @@ function computeIdentityFingerprint(): string {
     }
   }
 
-  const row = withDbSpan("getIdentityFingerprint", getAuthRow);
+  const row = getAuthRow();
   // Prefer refresh_token: stable across access-token rotation.
   if (row?.refresh_token) {
     return hashIdentity("oauth", row.refresh_token);
@@ -1402,7 +1375,7 @@ export function getCredentialContext(): CredentialContext | undefined {
       return forced;
     }
   }
-  const row = withDbSpan("getCredentialContext", getAuthRow);
+  const row = getAuthRow();
   if (
     row?.token &&
     (!row.expires_at || Date.now() <= row.expires_at || row.refresh_token)

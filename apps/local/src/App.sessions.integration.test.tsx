@@ -17,17 +17,14 @@ import { BrowserRouter } from "react-router";
 import { ThemeProvider } from "./components/theme-provider.tsx";
 import { LocalWorkspaceRoute } from "./routes/local-workspace-route.tsx";
 import { createLocalControlPlane } from "../../../packages/cli/src/commands/local/control-plane.ts";
-import { createLocalRetentionBuffer } from "../../../packages/cli/src/commands/local/retention-buffer.ts";
-import {
-  buildApp,
-  tryListen,
-} from "../../../packages/cli/src/commands/local/server.ts";
+import { tryListen } from "../../../packages/cli/src/commands/local/server.ts";
 import {
   createLocalSessionStore,
   SESSION_RETENTION_MS,
 } from "../../../packages/cli/src/commands/local/session-store.ts";
 import { getLocalUiConnectionUrl } from "../../../packages/cli/src/commands/local/ui.ts";
 import App from "./App.tsx";
+import { startPlainReceiver } from "./test-fixtures/plain-receiver.ts";
 
 const headers = { Authorization: "Bearer session-switcher-test" };
 async function startDaemon(now = Date.now, preferredPort = 0) {
@@ -798,12 +795,7 @@ test("close, archive replay, clear and disconnect keep the viewer lifecycle stab
 }, 15_000);
 
 test("hosted standalone receiver edits retention without losing saved events", async () => {
-  const retention = createLocalRetentionBuffer(500);
-  const { server, port } = await tryListen(
-    buildApp(retention.buffer, { uiActions: true, retention }),
-    0,
-    "127.0.0.1",
-  );
+  const { port, retention, stop } = await startPlainReceiver(500);
   try {
     const streamUrl = `http://127.0.0.1:${port}/stream`;
     await fetch(streamUrl, {
@@ -827,10 +819,7 @@ test("hosted standalone receiver edits retention without losing saved events", a
     expect(retention.buffer.read({ all: true })).toHaveLength(1);
   } finally {
     cleanup();
-    await new Promise<void>((resolve) => {
-      server.close(() => resolve());
-      server.closeAllConnections();
-    });
+    await stop();
   }
 });
 

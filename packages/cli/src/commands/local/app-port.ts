@@ -1,6 +1,6 @@
 /**
  * A loopback port for one app of a `local run`, which forwards what the app
- * sends to its receiver or session.
+ * sends to its session.
  *
  * SDK envelopes don't say which process sent them, so the port is what tells
  * the run's apps apart. It works with a receiver or daemon of any version, and
@@ -36,6 +36,22 @@ const DSN_PATH_RE = /\/api\/[^/]+\/envelope\/?$/;
 /** What OTLP exporters append to the URL they got. */
 const OTLP_PATH_RE = /\/v1\/(traces|logs)\/?$/;
 
+/** Where the app port of a container listens, and how the container names it. */
+export type AppPortForContainer = {
+  address: string;
+  /** The port to use when it is free. */
+  port: number;
+  /** The host in the URL that the container gets. */
+  host: string;
+};
+
+/** Who an app port is for, and who else gets what arrives there. */
+type AppPortOptions = {
+  container?: AppPortForContainer | undefined;
+  /** URL of another receiver that gets a copy. */
+  copyTo?: string | undefined;
+};
+
 /** Read what an app sent, as a receiver does, and pass each envelope on. */
 function envelopeReader(
   onEnvelope: (envelope: TraceLinkEnvelope) => void,
@@ -69,6 +85,9 @@ function envelopeReader(
     }
   };
 }
+
+/** How long the other receiver may take for a copy. */
+const COPY_TIMEOUT_MS = 5000;
 
 /** How many envelopes to remember while a second copy may still come. */
 const MAX_AWAITED_COPIES = 1000;
@@ -121,11 +140,20 @@ async function readBody(req: IncomingMessage): Promise<Buffer | undefined> {
  * the one the app used: the receiver recognizes spans of the app's own
  * deliveries by it.
  *
+ * With `copyTo`, another receiver gets a copy of each delivery. The app never
+ * waits for it, and doesn't learn when it fails.
+ *
+ * A container's port can be reached from every container on the machine, so it
+ * takes only what SDKs and exporters post, and a browser's preflight. The
+ * receiver answers only loopback, so what it forwards names loopback as its
+ * Host.
+ *
  * Returns the port, or undefined when it can't listen.
  */
 export function startAppPort(
   ingestUrl: string,
   onEnvelope: (envelope: TraceLinkEnvelope) => void,
+  { container, copyTo }: AppPortOptions = {},
 ): Promise<number | undefined> {
   const read = envelopeReader(onEnvelope);
   const isCopy = createCopyFilter();
@@ -156,6 +184,11 @@ export function startAppPort(
     // would let `//host/` pick where the request goes.
     const [path = "/", ...query] = (req.url ?? "/").split(/(?=\?)/);
     const isDelivery = INGEST_PATH_RE.test(path) && req.method === "POST";
+    const isPreflight = INGEST_PATH_RE.test(path) && req.method === "OPTIONS";
+    if (container && !(isDelivery || isPreflight)) {
+      res.writeHead(404).end();
+      return;
+    }
     const otlpPath = OTLP_PATH_RE.exec(path)?.[0] ?? "";
     const targetPath = INGEST_PATH_RE.test(path)
       ? receiver.pathname + otlpPath
@@ -174,15 +207,31 @@ export function startAppPort(
       res.writeHead(200, { "Content-Type": "application/json" }).end("{}");
       return;
     }
+    const options = {
+      // A kept-alive connection can close just as it is reused, which would
+      // lose the envelope.
+      agent: false,
+      headers: container
+        ? { ...req.headers, host: receiver.host }
+        : req.headers,
+      method: req.method,
+    };
+    if (isDelivery && copyTo) {
+      request(
+        copyTo + otlpPath + query.join(""),
+        { ...options, signal: AbortSignal.timeout(COPY_TIMEOUT_MS) },
+        (answer) => answer.resume(),
+      )
+        .on("error", (error) =>
+          logger.debug("Could not copy what the app sent", error),
+        )
+        .end(body);
+    }
     const forwarded = request(
       {
         ...urlToHttpOptions(receiver),
+        ...options,
         path: targetPath + query.join(""),
-        // A kept-alive connection can close just as it is reused, which would
-        // lose the envelope.
-        agent: false,
-        headers: req.headers,
-        method: req.method,
       },
       (answer) => {
         const status = answer.statusCode ?? 502;
@@ -215,5 +264,5 @@ export function startAppPort(
       logger.debug("Could not read a request of the app", error);
       res.destroy();
     });
-  });
+  }, container);
 }

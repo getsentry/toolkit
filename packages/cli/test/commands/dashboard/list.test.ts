@@ -98,6 +98,7 @@ function defaultFlags(overrides: Partial<ListFlags> = {}): ListFlags {
     web: false,
     fresh: false,
     limit: 30,
+    sort: "title",
     ...overrides,
   };
 }
@@ -106,6 +107,7 @@ type ListFlags = {
   readonly web: boolean;
   readonly fresh: boolean;
   readonly limit: number;
+  readonly sort: "title" | "date";
   readonly cursor?: string;
   readonly json?: boolean;
   readonly fields?: string[];
@@ -326,6 +328,38 @@ describe("dashboard list command", () => {
 
     const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
     expect(output).toContain("-c next");
+  });
+
+  test("--sort date lists the newest first and keeps the sort when paging", async () => {
+    resolveOrgSpy.mockResolvedValue("test-org");
+    listDashboardsPaginatedSpy.mockResolvedValue({
+      data: [DASHBOARD_C, DASHBOARD_A],
+      nextCursor: "1735689600:0:0",
+    });
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(listCommand);
+    await func.call(
+      context,
+      defaultFlags({ limit: 2, sort: "date" }),
+      "test-org/",
+      "*",
+    );
+
+    expect(listDashboardsPaginatedSpy).toHaveBeenCalledWith(
+      "test-org",
+      expect.objectContaining({ sort: "-dateCreated" }),
+    );
+    // Cursors of one order are wrong in the other
+    expect(resolveCursorSpy).toHaveBeenCalledWith(
+      undefined,
+      "dashboard-list",
+      expect.stringContaining("sort:date"),
+    );
+    const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+    expect(output).toContain(
+      `dashboard list test-org/ '*' --sort "date" -c next`,
+    );
   });
 
   test("hasMore is false when API returns no nextCursor", async () => {

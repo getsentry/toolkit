@@ -57,7 +57,6 @@ allowedTools:
   - get_latest_base_snapshot
   - get_metric_monitor_details
   - get_monitor_details
-  - get_profile
   - get_profile_details
   - get_release_details
   - get_replay_details
@@ -67,6 +66,7 @@ allowedTools:
   - get_snapshot_image
   - get_span_details
   - get_trace_details
+  - get_transaction_profile
   - get_uptime_monitor_details
   - link_issue
   - onboarding_status_update

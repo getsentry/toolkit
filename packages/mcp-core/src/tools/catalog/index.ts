@@ -35,6 +35,8 @@ import getAlertOptions from "./get-alert-options";
 import updateAlertRule from "./update-alert-rule";
 import createAlertRule from "./create-alert-rule";
 import deleteAlertRule from "./delete-alert-rule";
+import findInvestigations from "./find-investigations";
+import getInvestigation from "./get-investigation";
 import getIssueDetails from "./get-issue-details";
 import getEventStacktrace from "./get-event-stacktrace";
 import getIssueActivity from "./get-issue-activity";
@@ -42,6 +44,7 @@ import getIssueBreadcrumbs from "./get-issue-breadcrumbs";
 import getIssueTagValues from "./get-issue-tag-values";
 import getIssueUserReports from "./get-issue-user-reports";
 import getTraceDetails from "./get-trace-details";
+import getTransactionProfile from "./get-transaction-profile";
 import getSpanDetails from "./get-span-details";
 import getReplayDetails from "./get-replay-details";
 import getEventAttachment from "./get-event-attachment";
@@ -72,7 +75,6 @@ import getDoc from "./get-doc";
 import searchIssues from "./search-issues";
 import findRelatedIssues from "./find-related-issues";
 import searchIssueEvents from "./search-issue-events";
-import getProfile from "./get-profile";
 import getProfileDetails from "./get-profile-details";
 import getSentryResource from "./get-sentry-resource";
 import getSnapshot from "./get-snapshot";
@@ -177,6 +179,8 @@ const catalogTools = withFreshReadInputs({
   update_alert_rule: updateAlertRule,
   create_alert_rule: createAlertRule,
   delete_alert_rule: deleteAlertRule,
+  find_investigations: findInvestigations,
+  get_investigation: getInvestigation,
   get_issue_details: getIssueDetails,
   get_event_stacktrace: getEventStacktrace,
   get_issue_activity: getIssueActivity,
@@ -216,7 +220,7 @@ const catalogTools = withFreshReadInputs({
   find_related_issues: findRelatedIssues,
   search_issue_events: searchIssueEvents,
   find_dropped_events: findDroppedEvents,
-  get_profile: getProfile,
+  get_transaction_profile: getTransactionProfile,
   get_profile_details: getProfileDetails,
   get_sentry_mcp_info: getSentryMcpInfo,
   get_sentry_resource: getSentryResource,

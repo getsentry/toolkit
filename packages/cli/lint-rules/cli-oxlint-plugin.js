@@ -1087,6 +1087,10 @@ const rules = {
             (parent.type === "MemberExpression" &&
               parent.property === node &&
               !parent.computed) ||
+            // Another API's option of that name, such as Hono's `proxy`.
+            (parent.type === "Property" &&
+              parent.key === node &&
+              !parent.shorthand) ||
             exception?.includes(topLevelName(node))
           )
             return;

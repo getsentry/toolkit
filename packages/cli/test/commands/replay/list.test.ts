@@ -214,12 +214,15 @@ describe("listCommand.func", () => {
     ).rejects.toBeInstanceOf(ApiError);
   });
 
-  test("passes replay environment filters through to the API", async () => {
+  test("the deprecated --environment still filters, and points to --query", async () => {
     resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "cli" });
     listReplaysSpy.mockResolvedValue({
       data: sampleReplays,
     });
 
+    const warn = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
     const { context } = createMockContext();
     const func = await loadCommand(listCommand);
     await func.call(
@@ -244,6 +247,9 @@ describe("listCommand.func", () => {
       cursor: undefined,
       statsPeriod: "7d",
     });
+    const stderr = warn.mock.calls.map((call) => String(call[0])).join("");
+    warn.mockRestore();
+    expect(stderr).toContain("--environment is deprecated: use --query");
   });
 
   test("renders human output with a replay hint", async () => {

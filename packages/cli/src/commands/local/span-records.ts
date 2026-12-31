@@ -195,6 +195,39 @@ function mergeRecords(
   };
 }
 
+type EnvelopeSpans = { otlp: LocalSpanRecord[]; sdk: LocalSpanRecord[] };
+
+/**
+ * The spans of envelopes already read, for as long as the envelopes are
+ * retained. `trace view --json` asks for a trace's spans one at a time, and
+ * each request reads every envelope.
+ */
+const spansByEnvelope = new WeakMap<ParsedReceiverEnvelope, EnvelopeSpans>();
+
+function envelopeSpans(parsed: ParsedReceiverEnvelope): EnvelopeSpans {
+  const known = spansByEnvelope.get(parsed);
+  if (known) return known;
+  const { envelope, process } = parsed;
+  const spans: EnvelopeSpans = { otlp: [], sdk: [] };
+  for (const [header, payload] of envelope[1]) {
+    const out: LocalSpanRecord[] = [];
+    if (header.type === "transaction") {
+      fromTransaction(payload, out);
+    } else if (header.type === "span") {
+      const items = payload["items"];
+      if (Array.isArray(items)) {
+        for (const span of items) fromSpan(record(span), out);
+      } else {
+        fromSpan(payload, out);
+      }
+    }
+    const source = header["otlp"] ? spans.otlp : spans.sdk;
+    for (const span of out) source.push({ ...span, process });
+  }
+  spansByEnvelope.set(parsed, spans);
+  return spans;
+}
+
 /**
  * Every span in `envelopes` once. An app that sends through both a Sentry SDK
  * and an OTLP exporter, or to both Spotlight and a DSN, delivers the same span
@@ -204,27 +237,12 @@ function mergeRecords(
 export function collectSpanRecords(
   envelopes: readonly ParsedReceiverEnvelope[],
 ): LocalSpanRecord[] {
-  const fromOtlp: LocalSpanRecord[] = [];
-  const fromSdk: LocalSpanRecord[] = [];
-  for (const { envelope, process } of envelopes) {
-    for (const [header, payload] of envelope[1]) {
-      const out: LocalSpanRecord[] = [];
-      if (header.type === "transaction") {
-        fromTransaction(payload, out);
-      } else if (header.type === "span") {
-        const items = payload["items"];
-        if (Array.isArray(items)) {
-          for (const span of items) fromSpan(record(span), out);
-        } else {
-          fromSpan(payload, out);
-        }
-      }
-      const source = header["otlp"] ? fromOtlp : fromSdk;
-      for (const span of out) source.push({ ...span, process });
-    }
-  }
+  const read = envelopes.map(envelopeSpans);
   const spans = new Map<string, LocalSpanRecord>();
-  for (const span of [...fromOtlp, ...fromSdk]) {
+  for (const span of [
+    ...read.flatMap(({ otlp }) => otlp),
+    ...read.flatMap(({ sdk }) => sdk),
+  ]) {
     const key = `${span.traceId}:${span.spanId}`;
     const earlier = spans.get(key);
     spans.set(key, earlier ? mergeRecords(earlier, span) : span);

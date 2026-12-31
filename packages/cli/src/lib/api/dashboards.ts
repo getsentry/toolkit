@@ -16,6 +16,10 @@ import {
   updateOrganizationDashboard,
 } from "@sentry/api";
 import {
+  applyDashboardFilters,
+  readDashboardFilters,
+} from "@sentry/toolkit-core/dashboard-filters";
+import {
   type DashboardDroppedEventsDataset,
   dashboardDroppedEventsDatasets,
   type DroppedEventsSummary,
@@ -76,19 +80,28 @@ import { omitUndefined } from "../omit-undefined.js";
  * can iterate through pages. Use `cursor` to resume from a previous page.
  *
  * @param orgSlug - Organization slug
- * @param options - Pagination parameters (perPage, cursor)
+ * @param options - Pagination parameters (perPage, cursor) and sort order,
+ *   by title when omitted
  * @returns Paginated response with dashboard list items and optional next cursor
  */
 export async function listDashboardsPaginated(
   orgSlug: string,
-  options: { perPage?: number | undefined; cursor?: string | undefined } = {},
+  options: {
+    perPage?: number | undefined;
+    cursor?: string | undefined;
+    sort?: "-dateCreated" | undefined;
+  } = {},
 ): Promise<PaginatedResponse<DashboardListItem[]>> {
   const config = getOrgSdkConfig();
 
   const result = await listOrganizationDashboards({
     ...config,
     path: { organization_id_or_slug: orgSlug },
-    query: omitUndefined({ per_page: options.perPage, cursor: options.cursor }),
+    query: omitUndefined({
+      per_page: options.perPage,
+      cursor: options.cursor,
+      sort: options.sort,
+    }),
   });
 
   return unwrapPaginatedResult<DashboardListItem[]>(
@@ -167,9 +180,6 @@ export async function updateDashboard(
   body: {
     title: string;
     widgets: DashboardWidget[];
-    projects?: number[] | undefined;
-    environment?: string[] | undefined;
-    period?: string | null | undefined;
   },
 ): Promise<DashboardDetail> {
   const config = getOrgSdkConfig();
@@ -763,7 +773,8 @@ function widgetErrorMessage(error: unknown): string {
 }
 
 /**
- * Query data for all widgets in a dashboard in parallel.
+ * Query data for all widgets in a dashboard in parallel, with the dashboard's
+ * saved filters applied.
  *
  * Uses a concurrency limit to avoid overwhelming the API.
  * Failed queries produce `{ type: "error" }` results rather than
@@ -781,7 +792,18 @@ export async function queryAllWidgets(
   dashboard: DashboardDetail,
   options: WidgetQueryOptions = {},
 ): Promise<Map<number, WidgetDataResult>> {
-  const widgets = dashboard.widgets ?? [];
+  const filters = readDashboardFilters(dashboard.filters);
+  const widgets = (dashboard.widgets ?? []).map((widget) => ({
+    ...widget,
+    queries: widget.queries?.map((query) => ({
+      ...query,
+      conditions: applyDashboardFilters(
+        query.conditions,
+        filters,
+        widget.widgetType,
+      ),
+    })),
+  }));
   // When absolute start/end are provided, skip relative statsPeriod —
   // the API treats them as mutually exclusive.
   const statsPeriod =

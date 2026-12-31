@@ -1,11 +1,11 @@
 import * as Sentry from "@sentry/cloudflare";
-import { generateText, stepCountIs } from "ai";
-import { searchPages } from "../sentry-docs/doctree";
 import {
   buildDocsUrl,
-  fetchDocPage,
   normalizeDocPath,
-} from "../sentry-docs/fetcher";
+} from "@sentry/toolkit-core/docs-search";
+import { generateText, stepCountIs } from "ai";
+import { searchPages } from "../sentry-docs/doctree";
+import { fetchDocPage } from "../sentry-docs/fetcher";
 import {
   cacheGetDocsQuery,
   cachePutDocsQuery,

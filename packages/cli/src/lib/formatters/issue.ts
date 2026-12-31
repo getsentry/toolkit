@@ -2,13 +2,21 @@
  * Issue view output types and formatters.
  */
 
+import { tableCell } from "@sentry/toolkit-core/markdown";
 import type { InferOutput } from "valibot";
 import type { SentryIssue } from "../../types/index.js";
 import { sentry } from "../app-identity.js";
 import { getReplayIdFromEvent } from "../replay-search.js";
-import { formatEventDetails, formatIssueDetails } from "./human.js";
+import type { IssueRelationType } from "../api-client.js";
+import {
+  formatEventDetails,
+  formatIssueDetails,
+  formatStatusLabel,
+} from "./human.js";
 import { filterFieldsIfSet } from "./json.js";
 import { renderMarkdown } from "./markdown.js";
+import { type Column, formatTable } from "./table.js";
+import { formatRelativeTime } from "./time-utils.js";
 import { omitUndefined } from "../omit-undefined.js";
 import type { IssueViewOutputFields } from "../../output-schemas/issue.js";
 
@@ -23,6 +31,8 @@ export type SingleIssueViewData = InferOutput<typeof IssueViewOutputFields> & {
   issue: SentryIssue;
   /** Pre-formatted span tree lines for human output only. */
   spanTreeLines?: string[];
+  /** Why `relatedIssues` is null, when loading them failed. */
+  relatedIssuesError?: string;
 };
 
 /** Aggregate issue view output for single- and multi-issue invocations. */
@@ -63,6 +73,82 @@ function formatReplaySection(org: string | null, replayIds: string[]): string {
   return renderMarkdown(lines.join("\n"));
 }
 
+type RelatedIssues = NonNullable<SingleIssueViewData["relatedIssues"]>;
+type RelatedIssue = RelatedIssues["issues"][number];
+
+const RELATION_LABELS: Partial<Record<string, string>> &
+  Record<IssueRelationType, string> = {
+  similar_stacktrace: "similar stack trace",
+  same_trace: "same trace",
+  contributing: "contributing",
+  same_title: "same title",
+  same_supergroup: "same root cause",
+};
+
+function relationLabel(type: string): string {
+  return RELATION_LABELS[type] ?? type;
+}
+
+const RELATED_COLUMNS: Column<RelatedIssue>[] = [
+  {
+    header: "ISSUE",
+    value: ({ shortId, permalink }) =>
+      permalink ? `[${shortId}](${permalink})` : shortId,
+    shrinkable: false,
+  },
+  { header: "TITLE", value: (issue) => tableCell(issue.title) },
+  {
+    header: "RELATION",
+    value: ({ relations }) =>
+      relations
+        .map(({ type, score }) =>
+          score === undefined
+            ? relationLabel(type)
+            : `${relationLabel(type)} (${Math.round(score * 100)}%)`,
+        )
+        .join(", "),
+  },
+  {
+    header: "STATUS",
+    value: ({ status }) => formatStatusLabel(status ?? undefined),
+    shrinkable: false,
+  },
+  {
+    header: "LAST SEEN",
+    value: ({ lastSeen }) => formatRelativeTime(lastSeen ?? undefined),
+    shrinkable: false,
+  },
+];
+
+function formatRelatedIssues({ issues, types }: RelatedIssues): string {
+  const found = issues.length > 0;
+  // A type that failed may have missed issues. One that doesn't apply to the
+  // issue only helps explain an empty result.
+  const notes = types
+    .filter(
+      ({ status }) =>
+        status === "unavailable" || (!found && status === "not_applicable"),
+    )
+    .map(
+      ({ type, status, detail }) =>
+        `Not checked: ${relationLabel(type)}. ${detail ?? status}`,
+    );
+  return [
+    found ? formatTable(issues, RELATED_COLUMNS) : "No related issues found.",
+    ...notes,
+  ].join("\n");
+}
+
+function formatRelatedSection(data: SingleIssueViewData): string | undefined {
+  if (data.relatedIssues === undefined) {
+    return;
+  }
+  const body = data.relatedIssues
+    ? formatRelatedIssues(data.relatedIssues)
+    : `Could not load related issues: ${data.relatedIssuesError}`;
+  return `\n${renderMarkdown("### Related Issues")}\n\n${body}`;
+}
+
 function formatSingleIssueView(data: SingleIssueViewData): string {
   const parts = [formatIssueDetails(data.issue)];
   const eventReplayId = data.event
@@ -85,6 +171,11 @@ function formatSingleIssueView(data: SingleIssueViewData): string {
 
   if (data.spanTreeLines && data.spanTreeLines.length > 0) {
     parts.push(data.spanTreeLines.join("\n"));
+  }
+
+  const relatedSection = formatRelatedSection(data);
+  if (relatedSection) {
+    parts.push(relatedSection);
   }
 
   return parts.join("\n");
@@ -111,6 +202,7 @@ function flattenIssueView(entry: SingleIssueViewData, fields?: string[]) {
       ...omitUndefined({
         seer: entry.seer,
         externalIssues: entry.externalIssues,
+        relatedIssues: entry.relatedIssues,
       }),
     },
     fields,
