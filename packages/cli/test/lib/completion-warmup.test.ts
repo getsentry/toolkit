@@ -95,6 +95,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   globalThis.fetch = originalFetch;
   resetAuthenticatedFetch();
 });
@@ -230,6 +231,10 @@ describe("warmAttributeCompletions", () => {
     });
 
     test("aborts requests that outlast the timeout", async () => {
+      // The clock moves only once every request is waiting, so the abort can't
+      // come before a request starts.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const allInFlight = Promise.withResolvers<void>();
       const aborted: boolean[] = [];
       mockAttributes(
         (_, init) =>
@@ -239,15 +244,18 @@ describe("warmAttributeCompletions", () => {
               // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- fetch rejects with the signal's abort reason, like the platform
               reject(init.signal?.reason);
             });
+            if (requests.length === 3) {
+              allInFlight.resolve();
+            }
           }),
       );
 
-      const started = Date.now();
-      await expect(warmAttributeCompletions()).resolves.toBeUndefined();
-      const elapsed = Date.now() - started;
-
-      expect(elapsed).toBeGreaterThanOrEqual(WARMUP_TIMEOUT_MS - 50);
-      expect(elapsed).toBeLessThan(WARMUP_TIMEOUT_MS + 1000);
+      const warmup = warmAttributeCompletions();
+      await allInFlight.promise;
+      vi.advanceTimersByTime(WARMUP_TIMEOUT_MS - 1);
+      expect(aborted).toEqual([]);
+      vi.advanceTimersByTime(1);
+      await expect(warmup).resolves.toBeUndefined();
       expect(aborted).toHaveLength(3);
     });
   });

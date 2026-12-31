@@ -160,7 +160,8 @@ describe("sourcemap inject command — --allow-empty behavior", () => {
       const msg = (err as Error).message;
       expect(msg).toContain("1 .wasm file(s) in");
       expect(msg).toContain("but no `<name>.wasm.map`");
-      expect(msg).not.toContain("JS");
+      // Without the random folder name, which can contain "JS" too.
+      expect(msg.replaceAll(dir, "")).not.toContain("JS");
       expect(msg).toContain("--allow-empty");
     }
   });

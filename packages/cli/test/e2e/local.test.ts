@@ -2617,8 +2617,18 @@ setInterval(() => {}, 1000);
     const port = await availablePort();
     const session = await createSession("checkout", port);
     const traceId = "4c79f60c11214eb38604f4ae0781bfb2";
-    /** A stand-in app that sends one transaction, then waits to be stopped. */
-    const app = async (name: string, sdk: string, payload: object) => {
+    const started = (name: string) => join(getConfigDir(), `${name}.started`);
+    /**
+     * A stand-in app that sends one transaction, then waits to be stopped.
+     * A run ignores what arrived before it started, so each app first waits
+     * until the other run has started its app too.
+     */
+    const app = async (
+      name: string,
+      other: string,
+      sdk: string,
+      payload: object,
+    ) => {
       const script = join(getConfigDir(), `${name}.cjs`);
       const body = [
         JSON.stringify({ sdk: { name: sdk } }),
@@ -2627,11 +2637,17 @@ setInterval(() => {}, 1000);
       ].join("\n");
       await writeFile(
         script,
-        `fetch(process.env.SENTRY_SPOTLIGHT, {
-  method: "POST",
-  headers: { "Content-Type": "application/x-sentry-envelope" },
-  body: ${JSON.stringify(body)},
-}).then((r) => { if (r.status !== 200) process.exit(3); });
+        `const { existsSync, writeFileSync } = require("node:fs");
+writeFileSync(${JSON.stringify(started(name))}, "");
+const waiting = setInterval(() => {
+  if (!existsSync(${JSON.stringify(started(other))})) return;
+  clearInterval(waiting);
+  fetch(process.env.SENTRY_SPOTLIGHT, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-sentry-envelope" },
+    body: ${JSON.stringify(body)},
+  }).then((r) => { if (r.status !== 200) process.exit(3); });
+}, 50);
 setInterval(() => {}, 1000);
 `,
       );
@@ -2663,7 +2679,7 @@ setInterval(() => {}, 1000);
       );
     };
     const [web, api] = await Promise.all([
-      app("web", "sentry.javascript.react", {
+      app("web", "api", "sentry.javascript.react", {
         transaction: "/checkout",
         contexts: { trace: { trace_id: traceId, span_id: "a39103452fcf4abc" } },
         spans: [
@@ -2675,7 +2691,7 @@ setInterval(() => {}, 1000);
           },
         ],
       }),
-      app("api", "sentry.python", {
+      app("api", "web", "sentry.python", {
         transaction: "GET /api/cart",
         contexts: {
           trace: {
