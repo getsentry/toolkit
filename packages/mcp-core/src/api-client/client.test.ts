@@ -2169,6 +2169,161 @@ describe("network failure retry", () => {
   });
 });
 
+describe("connection dropped while reading the body", () => {
+  let originalFetch: typeof globalThis.fetch;
+
+  const jsonHeaders = { "Content-Type": "application/json" };
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), { status: 200, headers: jsonHeaders });
+
+  /** A 200 whose connection drops partway through the body. */
+  const droppedBody = () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"id":'));
+        },
+        pull(controller) {
+          controller.error(new TypeError("Network connection lost."));
+        },
+      }),
+      { status: 200, headers: jsonHeaders },
+    );
+
+  const apiService = () =>
+    new SentryApiService({ host: "sentry.io", accessToken: "test-token" });
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.useRealTimers();
+  });
+
+  it.each([
+    {
+      reader: "requestJson",
+      body: { id: "1", name: "Test User", email: "t@example.com" },
+      read: async () => (await apiService().getAuthenticatedUser()).id,
+      expected: "1",
+    },
+    {
+      reader: "an SDK operation",
+      body: [{ id: "1", slug: "my-org", name: "My Org" }],
+      read: async () =>
+        (await apiService().listOrganizations()).organizations[0]?.slug,
+      expected: "my-org",
+    },
+    {
+      reader: "request with readJsonResponse",
+      body: [],
+      read: async () =>
+        (
+          await apiService().getIssueUserReports({
+            organizationSlug: "my-org",
+            issueId: "1",
+          })
+        ).reports,
+      expected: [],
+    },
+  ])("retries a GET read through $reader", async ({ body, read, expected }) => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(droppedBody())
+      .mockResolvedValueOnce(json(body));
+    globalThis.fetch = fetchMock;
+
+    const promise = read();
+    promise.catch(() => {});
+    await vi.runAllTimersAsync();
+
+    await expect(promise).resolves.toEqual(expected);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a network failure, not invalid JSON, when every attempt drops", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => droppedBody());
+    globalThis.fetch = fetchMock;
+
+    const promise = apiService().getAuthenticatedUser();
+    promise.catch(() => {});
+    await vi.runAllTimersAsync();
+
+    const error = await promise.catch((reason: unknown) => reason);
+    expect(String(error)).toContain("Network connection lost.");
+    expect(String(error)).not.toContain("Failed to parse JSON");
+    // Initial attempt + 2 retries.
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not send a POST again, because Sentry already handled it", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => droppedBody());
+    globalThis.fetch = fetchMock;
+
+    const promise = apiService().createTeam({
+      organizationSlug: "my-org",
+      name: "My Team",
+    });
+    promise.catch(() => {});
+    await vi.runAllTimersAsync();
+
+    await expect(promise).rejects.toThrow("Network connection lost.");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not read an oversized attachment to find its download URL", async () => {
+    let chunksRead = 0;
+    const cancel = vi.fn();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json([
+          {
+            id: "7",
+            name: "dump.dmp",
+            type: "event.minidump",
+            size: 1000,
+            mimetype: "application/octet-stream",
+            dateCreated: "2026-01-01T00:00:00Z",
+            sha1: "abc",
+            headers: {},
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              chunksRead += 1;
+              controller.enqueue(new Uint8Array(100));
+              if (chunksRead === 10) {
+                controller.close();
+              }
+            },
+            cancel,
+          }),
+          { headers: { "Content-Type": "application/octet-stream" } },
+        ),
+      );
+    globalThis.fetch = fetchMock;
+
+    const { bytes } = await apiService().getEventAttachment({
+      organizationSlug: "my-org",
+      projectSlug: "my-project",
+      eventId: "e1",
+      attachmentId: "7",
+      maxInlineBytes: 10,
+    });
+
+    expect(bytes).toBeNull();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(chunksRead).toBeLessThan(10);
+  });
+});
+
 describe("rate limit retry", () => {
   let originalFetch: typeof globalThis.fetch;
   const now = Date.UTC(2026, 0, 1, 12, 0, 0, 300);
@@ -2916,16 +3071,13 @@ describe("Content-Type validation", () => {
 <body><h1>Please log in</h1></body>
 </html>`;
 
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: "OK",
-      headers: {
-        get: (key: string) =>
-          key === "content-type" ? "text/html; charset=utf-8" : null,
-      },
-      text: () => Promise.resolve(htmlContent),
-    });
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(htmlContent, {
+        status: 200,
+        statusText: "OK",
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      }),
+    );
 
     const apiService = new SentryApiService({
       host: "sentry.io",
@@ -2938,15 +3090,13 @@ describe("Content-Type validation", () => {
   });
 
   it("should throw error when receiving non-JSON content type", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: "OK",
-      headers: {
-        get: (key: string) => (key === "content-type" ? "text/plain" : null),
-      },
-      text: () => Promise.resolve("Error: Something went wrong"),
-    });
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response("Error: Something went wrong", {
+        status: 200,
+        statusText: "OK",
+        headers: { "Content-Type": "text/plain" },
+      }),
+    );
 
     const apiService = new SentryApiService({
       host: "sentry.io",
@@ -2959,15 +3109,13 @@ describe("Content-Type validation", () => {
   });
 
   it("should throw error when no content-type header is present", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: "OK",
-      headers: {
-        get: () => null,
-      },
-      text: () => Promise.resolve("Some non-JSON response"),
-    });
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      // A byte body sets no Content-Type.
+      new Response(new TextEncoder().encode("Some non-JSON response"), {
+        status: 200,
+        statusText: "OK",
+      }),
+    );
 
     const apiService = new SentryApiService({
       host: "sentry.io",
@@ -2986,16 +3134,13 @@ describe("Content-Type validation", () => {
       email: "test@example.com",
     };
 
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: "OK",
-      headers: {
-        get: (key: string) =>
-          key === "content-type" ? "application/json; charset=utf-8" : null,
-      },
-      json: () => Promise.resolve(mockUser),
-    });
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(mockUser), {
+        status: 200,
+        statusText: "OK",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+      }),
+    );
 
     const apiService = new SentryApiService({
       host: "sentry.io",
@@ -3009,15 +3154,13 @@ describe("Content-Type validation", () => {
   it("should detect HTML content even without content-type header", async () => {
     const htmlContent = "<!DOCTYPE html><html><body>Error page</body></html>";
 
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: "OK",
-      headers: {
-        get: () => null,
-      },
-      text: () => Promise.resolve(htmlContent),
-    });
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      // A byte body sets no Content-Type.
+      new Response(new TextEncoder().encode(htmlContent), {
+        status: 200,
+        statusText: "OK",
+      }),
+    );
 
     const apiService = new SentryApiService({
       host: "sentry.io",
@@ -3036,16 +3179,13 @@ describe("Content-Type validation", () => {
 <body><h1>Please log in</h1></body>
 </html>`;
 
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: "OK",
-      headers: {
-        get: (key: string) =>
-          key === "content-type" ? "text/html; charset=utf-8" : null,
-      },
-      text: () => Promise.resolve(htmlContent),
-    });
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(htmlContent, {
+        status: 200,
+        statusText: "OK",
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      }),
+    );
 
     const apiService = new SentryApiService({
       host: "sentry.io",
@@ -3207,15 +3347,12 @@ describe("API query builders", () => {
       });
 
       // Mock the API response
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: {
-          get: (key: string) =>
-            key === "content-type" ? "application/json" : null,
-        },
-        json: () => Promise.resolve({ data: [] }),
-      });
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
 
       await apiService.searchEvents({
         organizationSlug: "test-org",
@@ -3247,15 +3384,12 @@ describe("API query builders", () => {
       });
 
       // Mock the API response
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: {
-          get: (key: string) =>
-            key === "content-type" ? "application/json" : null,
-        },
-        json: () => Promise.resolve({ data: [] }),
-      });
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
 
       await apiService.searchEvents({
         organizationSlug: "test-org",
@@ -3285,15 +3419,12 @@ describe("API query builders", () => {
         accessToken: "test-token",
       });
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: {
-          get: (key: string) =>
-            key === "content-type" ? "application/json" : null,
-        },
-        json: () => Promise.resolve({ data: [] }),
-      });
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
 
       await apiService.searchEvents({
         organizationSlug: "test-org",
@@ -3324,15 +3455,12 @@ describe("API query builders", () => {
         accessToken: "test-token",
       });
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: {
-          get: (key: string) =>
-            key === "content-type" ? "application/json" : null,
-        },
-        json: () => Promise.resolve({ data: [] }),
-      });
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
 
       await apiService.searchReplays({
         organizationSlug: "test-org",
@@ -3876,15 +4004,9 @@ describe("API query builders", () => {
     });
 
     it("should call the repos endpoint without query", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: {
-          get: (key: string) =>
-            key === "content-type" ? "application/json" : null,
-        },
-        json: () =>
-          Promise.resolve([
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify([
             {
               id: "101",
               name: "getsentry/sentry",
@@ -3892,7 +4014,9 @@ describe("API query builders", () => {
               status: "active",
             },
           ]),
-      });
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
 
       const repos = await apiService.listRepos({
         organizationSlug: "test-org",
@@ -3913,15 +4037,9 @@ describe("API query builders", () => {
     it("should paginate repos", async () => {
       const fetchMock = vi
         .fn()
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          headers: new Headers({
-            "content-type": "application/json",
-            link: '<https://sentry.io/api/0/organizations/test-org/repos/?cursor=cursor-2>; rel="next"; results="true"; cursor="cursor-2"',
-          }),
-          json: () =>
-            Promise.resolve([
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify([
               {
                 id: "101",
                 name: "getsentry/sentry",
@@ -3929,15 +4047,18 @@ describe("API query builders", () => {
                 status: "active",
               },
             ]),
-        })
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          headers: new Headers({
-            "content-type": "application/json",
-          }),
-          json: () =>
-            Promise.resolve([
+            {
+              status: 200,
+              headers: {
+                "content-type": "application/json",
+                link: '<https://sentry.io/api/0/organizations/test-org/repos/?cursor=cursor-2>; rel="next"; results="true"; cursor="cursor-2"',
+              },
+            },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify([
               {
                 id: "102",
                 name: "getsentry/sentry-javascript",
@@ -3945,7 +4066,14 @@ describe("API query builders", () => {
                 status: "active",
               },
             ]),
-        });
+            {
+              status: 200,
+              headers: {
+                "content-type": "application/json",
+              },
+            },
+          ),
+        );
       globalThis.fetch = fetchMock;
 
       const repos = await apiService.listRepos({
@@ -3962,15 +4090,9 @@ describe("API query builders", () => {
     });
 
     it("should include query parameter when provided", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: {
-          get: (key: string) =>
-            key === "content-type" ? "application/json" : null,
-        },
-        json: () =>
-          Promise.resolve([
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify([
             {
               id: "101",
               name: "getsentry/sentry",
@@ -3978,7 +4100,9 @@ describe("API query builders", () => {
               status: "active",
             },
           ]),
-      });
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
 
       await apiService.listRepos({
         organizationSlug: "test-org",
@@ -3992,15 +4116,12 @@ describe("API query builders", () => {
     });
 
     it("should return empty array when no repos exist", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: {
-          get: (key: string) =>
-            key === "content-type" ? "application/json" : null,
-        },
-        json: () => Promise.resolve([]),
-      });
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
 
       const repos = await apiService.listRepos({
         organizationSlug: "test-org",
@@ -4010,15 +4131,9 @@ describe("API query builders", () => {
     });
 
     it("should accept repos with null externalSlug and externalId", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: {
-          get: (key: string) =>
-            key === "content-type" ? "application/json" : null,
-        },
-        json: () =>
-          Promise.resolve([
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify([
             {
               id: "101",
               name: "getsentry/sentry",
@@ -4028,7 +4143,9 @@ describe("API query builders", () => {
               externalId: null,
             },
           ]),
-      });
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
 
       const repos = await apiService.listRepos({
         organizationSlug: "test-org",
@@ -4165,23 +4282,15 @@ describe("API query builders", () => {
         const isNextPage =
           parsedUrl.searchParams.get("cursor") === "team-cursor";
 
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          headers: {
-            get: (key: string) => {
-              if (key === "content-type") {
-                return "application/json";
-              }
-              if (key === "link" && !isNextPage) {
-                return '<https://sentry.io/api/0/projects/test-org/my-project/teams/?cursor=team-cursor>; rel="next"; results="true"; cursor="team-cursor"';
-              }
-              return null;
-            },
-          },
-          json: () =>
-            Promise.resolve(isNextPage ? [backendTeam] : [teamFixture]),
-        });
+        return Promise.resolve(
+          isNextPage
+            ? Response.json([backendTeam])
+            : Response.json([teamFixture], {
+                headers: {
+                  Link: '<https://sentry.io/api/0/projects/test-org/my-project/teams/?cursor=team-cursor>; rel="next"; results="true"; cursor="team-cursor"',
+                },
+              }),
+        );
       });
 
       const teams = await apiService.listProjectTeams({
@@ -4208,19 +4317,11 @@ describe("API query builders", () => {
         const index = requestUrls.length;
         requestUrls.push(url);
         const nextCursor = index + 1 < pages.length ? `0:${index + 1}:0` : null;
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          headers: {
-            get: (key: string) =>
-              key === "content-type"
-                ? "application/json"
-                : key === "link"
-                  ? linkHeader(nextCursor)
-                  : null,
-          },
-          json: () => Promise.resolve(pages[index]),
-        });
+        return Promise.resolve(
+          Response.json(pages[index], {
+            headers: { Link: linkHeader(nextCursor) },
+          }),
+        );
       });
       return requestUrls;
     };
@@ -4295,15 +4396,12 @@ describe("API query builders", () => {
       let requestUrl: string | undefined;
       globalThis.fetch = vi.fn().mockImplementation((url: string) => {
         requestUrl = url;
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          headers: {
-            get: (key: string) =>
-              key === "content-type" ? "application/json" : null,
-          },
-          json: () => Promise.resolve([["segment-1"]]),
-        });
+        return Promise.resolve(
+          new Response(JSON.stringify([["segment-1"]]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
       });
 
       await apiService.visitReplayRecordingSegments(
@@ -4326,15 +4424,12 @@ describe("API query builders", () => {
       let requestUrl: string | undefined;
       globalThis.fetch = vi.fn().mockImplementation((url: string) => {
         requestUrl = url;
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          headers: {
-            get: (key: string) =>
-              key === "content-type" ? "application/json" : null,
-          },
-          json: () => Promise.resolve([]),
-        });
+        return Promise.resolve(
+          new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
       });
 
       await apiService.listReleaseDeploys({
@@ -4353,15 +4448,12 @@ describe("API query builders", () => {
       let requestUrl: string | undefined;
       globalThis.fetch = vi.fn().mockImplementation((url: string) => {
         requestUrl = url;
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          headers: {
-            get: (key: string) =>
-              key === "content-type" ? "application/json" : null,
-          },
-          json: () => Promise.resolve([]),
-        });
+        return Promise.resolve(
+          new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
       });
 
       await apiService.listReleaseDeploys({
