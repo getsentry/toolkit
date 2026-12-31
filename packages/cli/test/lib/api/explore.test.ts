@@ -117,6 +117,30 @@ describe("queryEvents", () => {
     expect(new URL(capturedUrl).searchParams.has("project")).toBe(false);
   });
 
+  test("repeats each cross event query param, omitting empty ones", async () => {
+    mockOk({ data: [], meta: { fields: {} } });
+
+    await queryEvents("my-org", {
+      fields: ["title"],
+      dataset: "spans",
+      crossEventQueries: {
+        spans: ["span.op:db", "span.duration:>1s"],
+        logs: [],
+        metrics: ["metric.name:checkout.failed"],
+      },
+    });
+
+    const params = new URL(capturedUrl).searchParams;
+    expect(params.getAll("spanQuery")).toEqual([
+      "span.op:db",
+      "span.duration:>1s",
+    ]);
+    expect(params.has("logQuery")).toBe(false);
+    expect(params.getAll("metricQuery")).toEqual([
+      "metric.name:checkout.failed",
+    ]);
+  });
+
   test("omits sort when not provided", async () => {
     mockOk({ data: [], meta: { fields: {} } });
 
@@ -463,6 +487,22 @@ describe("queryEventsTimeSeries", () => {
     expect(url.searchParams.has("cursor")).toBe(false);
     expect(url.searchParams.has("per_page")).toBe(false);
     expect(url.searchParams.has("topEvents")).toBe(false);
+  });
+
+  test("sends the cross event queries", async () => {
+    mockResponse({ timeSeries: [] });
+
+    await queryEventsTimeSeries("timeseries-org", {
+      fields: ["count()"],
+      dataset: "logs",
+      interval: "1h",
+      crossEventQueries: { spans: ["span.op:db"], logs: ["severity:error"] },
+    });
+
+    const url = new URL(at(requests, 0).url);
+    expect(url.searchParams.getAll("spanQuery")).toEqual(["span.op:db"]);
+    expect(url.searchParams.getAll("logQuery")).toEqual(["severity:error"]);
+    expect(url.searchParams.has("metricQuery")).toBe(false);
   });
 
   test("defaults to errors over 24h with repeated yAxis and string-valued aggregates", async () => {

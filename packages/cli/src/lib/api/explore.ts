@@ -64,7 +64,32 @@ export type ExploreQueryOptions = {
   start?: string | undefined;
   /** Absolute end datetime (ISO-8601). Mutually exclusive with statsPeriod. */
   end?: string | undefined;
+  /** Keep only results from traces that also match these queries. */
+  crossEventQueries?: CrossEventQueries | undefined;
 };
+
+/**
+ * Cross event queries, as the Explore page calls them: queries on spans,
+ * logs, or metrics that a result's trace must also match, each repeatable.
+ * A trace matches every query. Sentry applies them to the RPC datasets
+ * (spans, logs, metrics) and ignores them on errors.
+ */
+export type CrossEventQueries = {
+  spans?: readonly string[] | undefined;
+  logs?: readonly string[] | undefined;
+  metrics?: readonly string[] | undefined;
+};
+
+/** The `spanQuery`, `logQuery` and `metricQuery` params of `queries`. */
+function crossEventQueryParams(queries: CrossEventQueries | undefined) {
+  const list = (values: readonly string[] | undefined) =>
+    values?.length ? [...values] : undefined;
+  return {
+    spanQuery: list(queries?.spans),
+    logQuery: list(queries?.logs),
+    metricQuery: list(queries?.metrics),
+  };
+}
 
 /**
  * Options for a time series, with environment filters in `query`. `fields`
@@ -80,6 +105,7 @@ export type ExploreTimeSeriesQueryOptions = Pick<
   | "statsPeriod"
   | "start"
   | "end"
+  | "crossEventQueries"
 > & {
   /** Bucket width as a duration, such as `5m`. Must be valid for the requested range. */
   interval: string;
@@ -179,6 +205,7 @@ export async function queryEventsTimeSeries(
           : (options.statsPeriod ?? "24h"),
       start: options.start,
       end: options.end,
+      ...crossEventQueryParams(options.crossEventQueries),
       ...(options.groupBy !== undefined &&
         options.groupBy.length > 0 &&
         buildTopEventsParams({
@@ -231,6 +258,7 @@ async function fetchEventsPage(
       start: options.start,
       end: options.end,
       cursor: options.cursor,
+      ...crossEventQueryParams(options.crossEventQueries),
     }),
   });
   const page = unwrapPaginatedResult<unknown>(result, "Failed to query events");
