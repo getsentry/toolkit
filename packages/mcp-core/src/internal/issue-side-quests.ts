@@ -27,6 +27,8 @@ export interface IssueSideQuestInput extends NetworkErrorSideQuestInput {
   event: Event;
   /** Optional; a detector works without it. */
   sourceMapDebug?: SourceMapDebug | undefined;
+  /** The issue's project, which every issue quest is about. */
+  projectId?: string | undefined;
 }
 
 /**
@@ -615,10 +617,26 @@ const DETECTORS: readonly SideQuestDetector<IssueSideQuestInput>[] = [
   ...NETWORK_ERROR_DETECTORS,
 ];
 
+/**
+ * Puts the issue's project on the span, unless the quest's detector named
+ * the projects. These quests have only a tip and no held-out half, so the
+ * counter metrics don't carry the project.
+ */
+function withProject(
+  detect: SideQuestDetector<IssueSideQuestInput>,
+): SideQuestDetector<IssueSideQuestInput> {
+  return (input) => {
+    const quest = detect(input);
+    return quest && !quest.projectIds && input.projectId
+      ? { ...quest, projectIds: [input.projectId], projectIdsOnSpanOnly: true }
+      : quest;
+  };
+}
+
 /** The side quests an issue's event points to, most useful first. */
 export async function buildIssueSideQuests(
   input: IssueSideQuestInput,
   session: SideQuestSession,
 ): Promise<SideQuest[] | undefined> {
-  return await buildSideQuests(input, DETECTORS, session);
+  return await buildSideQuests(input, DETECTORS.map(withProject), session);
 }
