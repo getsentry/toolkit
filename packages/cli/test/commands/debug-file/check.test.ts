@@ -142,4 +142,85 @@ describe("sentry debug-file check", () => {
     });
     expect(exitCode).toBe(1);
   });
+
+  // WebAssembly source maps
+
+  /** Write `app.wasm.map` with these keys on top of a minimal version 3 map. */
+  async function writeWasmMap(keys: Record<string, unknown> = {}) {
+    const path = join(tempDir, "app.wasm.map");
+    await writeFile(
+      path,
+      JSON.stringify({
+        version: 3,
+        sources: ["app.c"],
+        mappings: "AAAA",
+        ...keys,
+      }),
+    );
+    return path;
+  }
+
+  test("reads a .wasm.map and its debug id, normalized", async () => {
+    // Binaryen writes the module's build id as plain hex.
+    const path = await writeWasmMap({
+      debugId: KNOWN_DEBUG_ID.replaceAll("-", ""),
+    });
+
+    const { output, exitCode } = await runCheck([path, "--json"]);
+    expect(JSON.parse(output)).toMatchObject({
+      fileFormat: "wasmsourcemap",
+      usable: true,
+      objects: [
+        {
+          debugId: KNOWN_DEBUG_ID,
+          codeId: null,
+          arch: "wasm32",
+          kind: "dbg",
+          hasDebugInfo: true,
+        },
+      ],
+      type: "wasmsourcemap",
+      features: "debug",
+      problem: null,
+    });
+    expect(exitCode ?? 0).toBe(0);
+  });
+
+  test("a .wasm.map without a debug id is usable", async () => {
+    // The upload commands write the module's id into the map they send.
+    const path = await writeWasmMap();
+
+    const { output, exitCode } = await runCheck([path]);
+    expect(output).toContain("wasmsourcemap");
+    expect(output).not.toContain("not usable");
+    expect(exitCode ?? 0).toBe(0);
+  });
+
+  test.each([
+    [{ version: 2 }, "source map version 2; Sentry accepts version 3"],
+    [
+      { sections: [], mappings: undefined },
+      "index map (with sections); Sentry accepts regular source maps",
+    ],
+    [{ mappings: "" }, "the source map has no mappings"],
+  ])(
+    "a .wasm.map Sentry rejects exits non-zero (%j)",
+    async (keys, problem) => {
+      const path = await writeWasmMap(keys);
+
+      const json = await runCheck([path, "--json"]);
+      expect(JSON.parse(json.output)).toMatchObject({ usable: false, problem });
+      expect(json.exitCode).toBe(1);
+      const human = await runCheck([path]);
+      expect(human.output).toContain(problem);
+    },
+  );
+
+  test("a JavaScript source map is not read as a WebAssembly one", async () => {
+    const path = join(tempDir, "app.js.map");
+    await writeFile(path, JSON.stringify({ version: 3, mappings: "AAAA" }));
+
+    const { exitCode } = await runCheck([path]);
+    expect(exitCode).not.toBe(0);
+  });
 });
