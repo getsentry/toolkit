@@ -135,3 +135,12 @@ it("leaves registered tool spans alone", async () => {
   expect(span.attributes["error.type"]).toBeUndefined();
   expect(span.attributes).toMatchObject({ "app.transport": "http" });
 });
+
+it("traces a renamed tool under the name the client called", async () => {
+  // This call leaves out transactionName, so the renamed tool refuses it.
+  const span = await callToolSpan("get_profile");
+
+  expect(span.status).toBe("error");
+  expect(span.attributes).toMatchObject({ "mcp.tool.name": "get_profile" });
+  expect(span.attributes["error.type"]).not.toBe("unknown_tool");
+});

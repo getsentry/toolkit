@@ -164,7 +164,7 @@ export type TraceLinkTracker = {
  * processes, and SDKs, and a parent can arrive before or after its child.
  *
  * Envelopes the receiver took before `since` (epoch milliseconds) are
- * skipped: a receiver or session that the run attaches to replays what it
+ * skipped: a session that the run attaches to replays what it
  * already holds, and an earlier run's trace proves nothing about this one.
  * An envelope without the receiver's uuidv7 ID counts, as it can't be dated.
  *

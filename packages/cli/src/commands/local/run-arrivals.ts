@@ -21,7 +21,7 @@ export type ArrivalTracker = {
 
 /**
  * Track what arrives from the apps. Envelopes the receiver took before
- * `since` (epoch milliseconds) are skipped, as a receiver or session the run
+ * `since` (epoch milliseconds) are skipped, as a session the run
  * attaches to replays what it already holds, and so is the run's own
  * captured output, which arrives whatever the SDK does.
  */
@@ -65,6 +65,8 @@ export type NothingArrivedContext = {
   worker: boolean;
   /** The variable that kept the run from setting SENTRY_DSN, if any. */
   dsnBlockedBy: string | undefined;
+  /** Where the run's containers send on Linux, which a firewall can block. */
+  bridgeAddress?: string | undefined;
   /** The run's session label; the run has no session when undefined. */
   session: string | undefined;
   /** Text for a Worker, which the verify path also shows. */
@@ -156,7 +158,13 @@ function setupStep(context: NothingArrivedContext): string {
 
 /** The first line of {@link nothingArrivedNotice}. */
 function nothingArrivedReason(
-  { housekeeping, worker, dsnBlockedBy, workerHint }: NothingArrivedContext,
+  {
+    housekeeping,
+    worker,
+    dsnBlockedBy,
+    bridgeAddress,
+    workerHint,
+  }: NothingArrivedContext,
   lead: string,
 ): string {
   if (housekeeping.size > 0) {
@@ -165,7 +173,10 @@ function nothingArrivedReason(
   if (worker) {
     return `${lead} ${workerHint}`;
   }
-  return `${lead} Check that the app starts the Sentry SDK; a server sends nothing until it handles a request. ${dsnHint(dsnBlockedBy)}`;
+  const firewall = bridgeAddress
+    ? ` The containers send to ${bridgeAddress}, which a firewall such as ufw can block.`
+    : "";
+  return `${lead} Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.${firewall} ${dsnHint(dsnBlockedBy)}`;
 }
 
 /** Why an SDK that reads only a DSN, such as Go's, may not reach Local. */

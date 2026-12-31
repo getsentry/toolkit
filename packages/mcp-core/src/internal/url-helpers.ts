@@ -2,8 +2,7 @@
  * Unified URL parsing utilities for Sentry resources.
  *
  * Parses Sentry URLs to identify resource types and extract relevant identifiers.
- * Supports issue, trace, profile, event, replay, monitor, metric alert, and dashboard URLs across different
- * Sentry URL formats (subdomain, path-based organization, self-hosted).
+ * Supports subdomain, path-based organization, and self-hosted Sentry URLs.
  */
 
 import { UserInputError } from "../errors";
@@ -21,6 +20,7 @@ export type SentryResourceType =
   | "monitor"
   | "release"
   | "snapshot"
+  | "investigation"
   | "dashboard"
   | "metric_alert"
   | "alert"
@@ -69,6 +69,8 @@ export interface ParsedSentryUrl {
   selectedSnapshot?: string | undefined;
   /** Dashboard numeric ID (for dashboard URLs) */
   dashboardId?: string;
+  /** Numeric ID from a Seer investigation URL */
+  investigationId?: string;
   /** Legacy metric alert rule ID, or Alert (workflow) ID for alert URLs */
   alertRuleId?: string;
 }
@@ -88,6 +90,7 @@ export interface ParsedSentryUrl {
  * - Release: `/releases/{version}/`
  * - Metric alert: `/alerts/rules/details/{alertRuleId}/`
  * - Alert (workflow): `/monitors/alerts/{alertRuleId}/`
+ * - Investigation: `/seer/investigations/{investigationId}/`
  * - Dashboard: `/dashboard/{dashboardId}/`
  *
  * Organization slug is extracted from:
@@ -264,6 +267,19 @@ function identifyResource(
       start,
       end,
     };
+  }
+
+  // Only match investigation detail routes. Other pages can contain "seer" as a slug.
+  const investigationId = extractPathGroup(
+    pathParts,
+    [
+      /^seer\/investigations\/(?<investigationId>\d+)$/,
+      /^organizations\/[^/]+\/seer\/investigations\/(?<investigationId>\d+)$/,
+    ],
+    "investigationId",
+  );
+  if (investigationId) {
+    return { type: "investigation", organizationSlug, investigationId };
   }
 
   // AI conversation URL: /explore/conversations/{conversationId}/

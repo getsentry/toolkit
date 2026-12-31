@@ -105,7 +105,6 @@ export const tailCommand = buildCommand({
           signal: controller.signal,
           // Without a lease, so the tail never keeps the session open.
           streamUrl: session.streamUrl,
-          url: new URL(session.streamUrl).origin,
           useJson: flags.json,
           onRecord: records.push,
           reader: {

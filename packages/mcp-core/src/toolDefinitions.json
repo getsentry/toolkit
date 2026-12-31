@@ -11630,345 +11630,9 @@
     "surface": "direct"
   },
   {
-    "name": "get_profile",
-    "title": "Get Transaction Profile",
-    "description": "Analyze aggregated CPU profiles (flamegraph) for one Sentry transaction: hot paths, per-function p75/p95/p99, user versus library code, and regressions against a baseline period. For one profile by ID or URL, use get_profile_details.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "profileUrl": {
-          "description": "Sentry profile URL; the organization and project come from it. transactionName is still required.",
-          "type": "string",
-          "format": "uri"
-        },
-        "organizationSlug": {
-          "type": "string",
-          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
-        },
-        "regionUrl": {
-          "default": null,
-          "anyOf": [
-            {
-              "type": "string",
-              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "projectSlugOrId": {
-          "description": "Project slug or numeric ID; required unless profileUrl has it.",
-          "type": ["string", "number"]
-        },
-        "transactionName": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Exact, case-sensitive transaction name, such as /api/users or POST /graphql. Find names with search_traces."
-        },
-        "period": {
-          "default": "7d",
-          "type": "string",
-          "pattern": "^\\d+[mhdw]$",
-          "description": "Relative time window, e.g. `30m`, `24h`, `7d`, `90d`."
-        },
-        "compareAgainstPeriod": {
-          "description": "Baseline time window to compare against, for regression detection.",
-          "type": "string",
-          "pattern": "^\\d+[mhdw]$"
-        },
-        "focusOnUserCode": {
-          "default": true,
-          "description": "Show only application code; false includes library code.",
-          "type": "boolean"
-        },
-        "maxHotPaths": {
-          "default": 10,
-          "description": "Number of hot paths to show.",
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 20
-        },
-        "fresh": {
-          "description": "Bypass cached reads.",
-          "type": "boolean"
-        }
-      },
-      "required": ["transactionName"]
-    },
-    "outputSchema": {
-      "type": "object",
-      "properties": {
-        "transactionName": {
-          "type": "string"
-        },
-        "projectId": {
-          "type": "string"
-        },
-        "period": {
-          "type": "string"
-        },
-        "baselinePeriod": {
-          "description": "Null unless compareAgainstPeriod was set.",
-          "type": ["string", "null"]
-        },
-        "focusOnUserCode": {
-          "type": "boolean"
-        },
-        "hasCurrentData": {
-          "type": "boolean"
-        },
-        "hasBaselineData": {
-          "description": "Null unless compareAgainstPeriod was set.",
-          "type": ["boolean", "null"]
-        },
-        "analysis": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "platform": {
-                  "type": ["string", "null"]
-                },
-                "profileCount": {
-                  "type": "number"
-                },
-                "sampleCount": {
-                  "type": "number"
-                },
-                "estimatedTotalMs": {
-                  "type": "number",
-                  "description": "Sampled duration across the aggregated stacks returned."
-                },
-                "userCodeMs": {
-                  "type": "number",
-                  "description": "Part of estimatedTotalMs where the sampled leaf frame is application code."
-                },
-                "libraryMs": {
-                  "type": "number",
-                  "description": "Part of estimatedTotalMs where the sampled leaf frame is library code."
-                },
-                "userCodePercent": {
-                  "type": "number",
-                  "description": "userCodeMs as a share of the total."
-                },
-                "frames": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "name": {
-                        "type": "string"
-                      },
-                      "file": {
-                        "type": ["string", "null"]
-                      },
-                      "line": {
-                        "type": ["number", "null"]
-                      },
-                      "isApplication": {
-                        "type": "boolean"
-                      },
-                      "occurrences": {
-                        "type": "number",
-                        "description": "Times this frame appears in the aggregated call tree, summed across calls. Not a sample count; it can exceed the number of samples."
-                      },
-                      "p75Ms": {
-                        "type": "number"
-                      },
-                      "p95Ms": {
-                        "type": "number"
-                      },
-                      "p99Ms": {
-                        "type": "number"
-                      },
-                      "insights": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "enum": [
-                            "high_variance",
-                            "consistently_slow",
-                            "hot_function",
-                            "consistent"
-                          ]
-                        }
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "file",
-                      "line",
-                      "isApplication",
-                      "occurrences",
-                      "p75Ms",
-                      "p95Ms",
-                      "p99Ms",
-                      "insights"
-                    ],
-                    "additionalProperties": false
-                  },
-                  "description": "Frames referenced by topFunctions and hotPaths. Other fields refer to frames by index into this array."
-                },
-                "topFunctions": {
-                  "type": "array",
-                  "items": {
-                    "type": "number"
-                  },
-                  "description": "Frame indexes of the slowest functions, by CPU weight."
-                },
-                "hotPaths": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "percentOfSamples": {
-                        "type": "number"
-                      },
-                      "sampleCount": {
-                        "type": "number"
-                      },
-                      "stack": {
-                        "type": "array",
-                        "items": {
-                          "type": "number"
-                        },
-                        "description": "Frame indexes from root to leaf. Library frames are omitted when focusOnUserCode is true. The last frame is the primary bottleneck."
-                      },
-                      "leaf": {
-                        "type": "number",
-                        "description": "Frame index of the sampled leaf, which can be library code omitted from stack."
-                      }
-                    },
-                    "required": [
-                      "percentOfSamples",
-                      "sampleCount",
-                      "stack",
-                      "leaf"
-                    ],
-                    "additionalProperties": false
-                  }
-                }
-              },
-              "required": [
-                "platform",
-                "profileCount",
-                "sampleCount",
-                "estimatedTotalMs",
-                "userCodeMs",
-                "libraryMs",
-                "userCodePercent",
-                "frames",
-                "topFunctions",
-                "hotPaths"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Single-period analysis. Null when comparing or without data."
-        },
-        "comparison": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "status": {
-                  "type": "string",
-                  "enum": [
-                    "major_regression",
-                    "minor_regression",
-                    "improvement",
-                    "no_change"
-                  ],
-                  "description": "Most severe change among compared frames."
-                },
-                "changes": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "name": {
-                        "type": "string"
-                      },
-                      "file": {
-                        "type": ["string", "null"]
-                      },
-                      "line": {
-                        "type": ["number", "null"]
-                      },
-                      "isApplication": {
-                        "type": "boolean"
-                      },
-                      "baselineMs": {
-                        "type": "number"
-                      },
-                      "currentMs": {
-                        "type": "number"
-                      },
-                      "percentChange": {
-                        "type": "number"
-                      },
-                      "changeType": {
-                        "type": "string",
-                        "enum": [
-                          "major_regression",
-                          "minor_regression",
-                          "improvement",
-                          "no_change"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "file",
-                      "line",
-                      "isApplication",
-                      "baselineMs",
-                      "currentMs",
-                      "percentChange",
-                      "changeType"
-                    ],
-                    "additionalProperties": false
-                  }
-                }
-              },
-              "required": ["status", "changes"],
-              "additionalProperties": false
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Baseline comparison. Null unless both periods have data."
-        },
-        "guidance": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "transactionName",
-        "projectId",
-        "period",
-        "baselinePeriod",
-        "focusOnUserCode",
-        "hasCurrentData",
-        "hasBaselineData",
-        "analysis",
-        "comparison"
-      ],
-      "additionalProperties": false
-    },
-    "requiredScopes": ["event:read"],
-    "access": ["inspect"],
-    "surface": "direct"
-  },
-  {
     "name": "get_profile_details",
     "title": "Get Profile Details",
-    "description": "Inspect one Sentry profile by profile ID, profiler ID, or URL: transaction, trace, release, and runtime details, sample and thread structure, and top frames. Handles transaction and continuous profiles. For aggregated hot paths across a transaction, use get_profile.",
+    "description": "Inspect one Sentry profile by profile ID, profiler ID, or URL: transaction, trace, release, and runtime details, sample and thread structure, and top frames. Handles transaction and continuous profiles. For aggregated hot paths across a transaction, use get_transaction_profile.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -13802,6 +13466,342 @@
         }
       },
       "required": ["organizationSlug", "traceId"]
+    },
+    "requiredScopes": ["event:read"],
+    "access": ["inspect"],
+    "surface": "direct"
+  },
+  {
+    "name": "get_transaction_profile",
+    "title": "Get Transaction Profile",
+    "description": "Analyze aggregated CPU profiles (flamegraph) for one Sentry transaction: hot paths, per-function p75/p95/p99, user versus library code, and regressions against a baseline period. For one profile by ID or URL, use get_profile_details.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "profileUrl": {
+          "description": "Sentry profile URL; the organization and project come from it. transactionName is still required.",
+          "type": "string",
+          "format": "uri"
+        },
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "projectSlugOrId": {
+          "description": "Project slug or numeric ID; required unless profileUrl has it.",
+          "type": ["string", "number"]
+        },
+        "transactionName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Exact, case-sensitive transaction name, such as /api/users or POST /graphql. Find profiled transactions with search_profiles."
+        },
+        "period": {
+          "default": "7d",
+          "type": "string",
+          "pattern": "^\\d+[mhdw]$",
+          "description": "Relative time window, e.g. `30m`, `24h`, `7d`, `90d`."
+        },
+        "compareAgainstPeriod": {
+          "description": "Baseline window for finding regressions, e.g. `30d`. Both windows end now, so make it longer than `period`.",
+          "type": "string",
+          "pattern": "^\\d+[mhdw]$"
+        },
+        "focusOnUserCode": {
+          "default": true,
+          "description": "Show only application code; false includes library code.",
+          "type": "boolean"
+        },
+        "maxHotPaths": {
+          "default": 10,
+          "description": "Number of hot paths to show.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "fresh": {
+          "description": "Bypass cached reads.",
+          "type": "boolean"
+        }
+      },
+      "required": ["transactionName"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "transactionName": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "period": {
+          "type": "string"
+        },
+        "baselinePeriod": {
+          "description": "Null unless compareAgainstPeriod was set.",
+          "type": ["string", "null"]
+        },
+        "focusOnUserCode": {
+          "type": "boolean"
+        },
+        "hasCurrentData": {
+          "type": "boolean"
+        },
+        "hasBaselineData": {
+          "description": "Null unless compareAgainstPeriod was set.",
+          "type": ["boolean", "null"]
+        },
+        "analysis": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "type": ["string", "null"]
+                },
+                "profileCount": {
+                  "type": "number"
+                },
+                "sampleCount": {
+                  "type": "number"
+                },
+                "estimatedTotalMs": {
+                  "type": "number",
+                  "description": "Sampled duration across the aggregated stacks returned."
+                },
+                "userCodeMs": {
+                  "type": "number",
+                  "description": "Part of estimatedTotalMs where the sampled leaf frame is application code."
+                },
+                "libraryMs": {
+                  "type": "number",
+                  "description": "Part of estimatedTotalMs where the sampled leaf frame is library code."
+                },
+                "userCodePercent": {
+                  "type": "number",
+                  "description": "userCodeMs as a share of the total."
+                },
+                "frames": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "file": {
+                        "type": ["string", "null"]
+                      },
+                      "line": {
+                        "type": ["number", "null"]
+                      },
+                      "isApplication": {
+                        "type": "boolean"
+                      },
+                      "occurrences": {
+                        "type": "number",
+                        "description": "Times this frame appears in the aggregated call tree, summed across calls. Not a sample count; it can exceed the number of samples."
+                      },
+                      "p75Ms": {
+                        "type": "number"
+                      },
+                      "p95Ms": {
+                        "type": "number"
+                      },
+                      "p99Ms": {
+                        "type": "number"
+                      },
+                      "insights": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "high_variance",
+                            "consistently_slow",
+                            "hot_function",
+                            "consistent"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "file",
+                      "line",
+                      "isApplication",
+                      "occurrences",
+                      "p75Ms",
+                      "p95Ms",
+                      "p99Ms",
+                      "insights"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Frames referenced by topFunctions and hotPaths. Other fields refer to frames by index into this array."
+                },
+                "topFunctions": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "description": "Frame indexes of the slowest functions, by CPU weight."
+                },
+                "hotPaths": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "percentOfSamples": {
+                        "type": "number"
+                      },
+                      "sampleCount": {
+                        "type": "number"
+                      },
+                      "stack": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "description": "Frame indexes from root to leaf. Library frames are omitted when focusOnUserCode is true. The last frame is the primary bottleneck."
+                      },
+                      "leaf": {
+                        "type": "number",
+                        "description": "Frame index of the sampled leaf, which can be library code omitted from stack."
+                      }
+                    },
+                    "required": [
+                      "percentOfSamples",
+                      "sampleCount",
+                      "stack",
+                      "leaf"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "platform",
+                "profileCount",
+                "sampleCount",
+                "estimatedTotalMs",
+                "userCodeMs",
+                "libraryMs",
+                "userCodePercent",
+                "frames",
+                "topFunctions",
+                "hotPaths"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Single-period analysis. Null when comparing or without data."
+        },
+        "comparison": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "major_regression",
+                    "minor_regression",
+                    "improvement",
+                    "no_change"
+                  ],
+                  "description": "Most severe change among compared frames."
+                },
+                "changes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "file": {
+                        "type": ["string", "null"]
+                      },
+                      "line": {
+                        "type": ["number", "null"]
+                      },
+                      "isApplication": {
+                        "type": "boolean"
+                      },
+                      "baselineMs": {
+                        "type": "number"
+                      },
+                      "currentMs": {
+                        "type": "number"
+                      },
+                      "percentChange": {
+                        "type": "number"
+                      },
+                      "changeType": {
+                        "type": "string",
+                        "enum": [
+                          "major_regression",
+                          "minor_regression",
+                          "improvement",
+                          "no_change"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "file",
+                      "line",
+                      "isApplication",
+                      "baselineMs",
+                      "currentMs",
+                      "percentChange",
+                      "changeType"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["status", "changes"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Baseline comparison. Null unless both periods have data."
+        },
+        "guidance": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "transactionName",
+        "projectId",
+        "period",
+        "baselinePeriod",
+        "focusOnUserCode",
+        "hasCurrentData",
+        "hasBaselineData",
+        "analysis",
+        "comparison"
+      ],
+      "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
     "access": ["inspect"],
@@ -18208,7 +18208,7 @@
   {
     "name": "search_profiles",
     "title": "Search Profiles",
-    "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+    "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_transaction_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
     "inputSchema": {
       "type": "object",
       "properties": {

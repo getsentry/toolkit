@@ -24,6 +24,7 @@ List dashboards
 **Flags:**
 - `-w, --web - Open in browser`
 - `-n, --limit <value> - Maximum number of dashboards to list - (default: "25")`
+- `-s, --sort <value> - Sort by title (A to Z) or date created (newest first) - (default: "title")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 - `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
 
@@ -54,6 +55,9 @@ sentry dashboard list 'Backend*'
 
 # Filter within an organization
 sentry dashboard list my-org/ '*API*'
+
+# Show the newest dashboards first
+sentry dashboard list --sort date
 
 # Fetch the next page
 sentry dashboard list -c next
@@ -99,12 +103,17 @@ View a dashboard
 | `url` | string | Dashboard URL |
 | `dateCreated` | string | Creation date (ISO 8601) |
 | `environment` | array | Environment filter |
+| `projects` | array | Project IDs of the saved filter; [-1] means all projects |
+| `filters` | object | Saved filters, applied to the widgets' data |
 | `widgets` | array | Widgets with their query results |
+| `widgets[].id` | string | Widget ID |
 | `widgets[].title` | string | Widget title |
 | `widgets[].displayType` | string \| null | Display type |
 | `widgets[].widgetType` | string | Dataset |
 | `widgets[].description` | string | Markdown content of a text widget |
 | `widgets[].layout` | object |  |
+| `widgets[].interval` | string | Saved series interval, such as 5m |
+| `widgets[].limit` | number \| null | Saved maximum number of series or rows |
 | `widgets[].queries` | array |  |
 | `widgets[].queries[].id` | string |  |
 | `widgets[].queries[].name` | string |  |
@@ -204,6 +213,7 @@ Create a dashboard
 | `projects` | array |  |
 | `environment` | array |  |
 | `period` | string \| null |  |
+| `filters` | object |  |
 | `url` | string | Dashboard URL |
 
 **Examples:**

@@ -230,7 +230,7 @@ describe("get_profile_details", () => {
                 "transactionName": "MainActivity",
               },
               "reason": "Legacy profiles have no sample data; the aggregated transaction flamegraph shows hot paths.",
-              "toolName": "get_profile",
+              "toolName": "get_transaction_profile",
               "type": "tool_call",
             },
           ],
@@ -238,7 +238,7 @@ describe("get_profile_details", () => {
       `);
     });
 
-    it("omits the get_profile suggestion when it is unavailable", async () => {
+    it("omits the get_transaction_profile suggestion when it is unavailable", async () => {
       mockLegacyProfile(legacyProfileBody());
 
       const result = await getProfileDetails.handler(legacyProfileParams, {
@@ -249,11 +249,11 @@ describe("get_profile_details", () => {
       expect(result.structuredContent.suggestedActions).toEqual([]);
     });
 
-    it("passes the resolved regionUrl to the get_profile suggestion", async () => {
+    it("passes the resolved regionUrl to the get_transaction_profile suggestion", async () => {
       mockLegacyProfile(legacyProfileBody());
 
       // regionUrl is null in the params; the handler resolves it from the
-      // organization, and get_profile only reads params.regionUrl.
+      // organization, and get_transaction_profile only reads params.regionUrl.
       const result = await getProfileDetails.handler(
         legacyProfileParams,
         baseContext,
@@ -261,7 +261,7 @@ describe("get_profile_details", () => {
 
       expect(result.structuredContent.suggestedActions).toEqual([
         expect.objectContaining({
-          toolName: "get_profile",
+          toolName: "get_transaction_profile",
           arguments: {
             organizationSlug: "sentry-mcp-evals",
             projectSlugOrId: "backend",
@@ -272,14 +272,14 @@ describe("get_profile_details", () => {
       ]);
     });
 
-    it("wraps the get_profile suggestion when it is only in the catalog", async () => {
+    it("wraps the get_transaction_profile suggestion when it is only in the catalog", async () => {
       mockLegacyProfile(legacyProfileBody());
 
       const result = await getProfileDetails.handler(legacyProfileParams, {
         ...baseContext,
         availableToolNames: new Set([
           "get_profile_details",
-          "get_profile",
+          "get_transaction_profile",
           "execute_sentry_tool",
         ]),
         directToolNames: new Set([
@@ -293,7 +293,7 @@ describe("get_profile_details", () => {
           type: "tool_call",
           toolName: "execute_sentry_tool",
           arguments: {
-            name: "get_profile",
+            name: "get_transaction_profile",
             arguments: {
               organizationSlug: "sentry-mcp-evals",
               projectSlugOrId: "backend",
@@ -307,7 +307,7 @@ describe("get_profile_details", () => {
       ]);
     });
 
-    it("omits the get_profile suggestion without a transaction name", async () => {
+    it("omits the get_transaction_profile suggestion without a transaction name", async () => {
       const body = legacyProfileBody();
       mockLegacyProfile({
         ...body,

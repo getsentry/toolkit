@@ -53,7 +53,7 @@ export const renameCommand = buildCommand({
       },
       {
         description: "Rename a key, naming it by its DSN",
-        run: "dsn rename https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/42 Production",
+        run: "dsn rename https://examplePublicKey@o0.ingest.sentry.io/0 Production",
       },
     ],
   },

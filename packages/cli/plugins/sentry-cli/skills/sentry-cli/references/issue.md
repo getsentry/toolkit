@@ -433,6 +433,7 @@ View details of one or more issues
 - `-w, --web - Open in browser`
 - `--force - Allow --web to open more than 5 issues`
 - `--spans <value> - Span tree depth limit (number, "all" for unlimited, "no" to disable) - (default: "3")`
+- `--related[=<value>] - Add related issues, such as duplicates. Attach types with = to check only those: --related=similar_stacktrace,same_title`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -469,6 +470,7 @@ View details of one or more issues
 | `externalIssues[].serviceType` | string | Sentry App slug |
 | `externalIssues[].displayName` | string |  |
 | `externalIssues[].webUrl` | string |  |
+| `relatedIssues` | object \| null | Issues related to this one, such as duplicates; null when they couldn't be loaded. Fetched only with --related or when --fields names it |
 
 **Examples:**
 
@@ -493,6 +495,12 @@ sentry issue view my-org/FRONT-ABC
 
 # Use a GitHub-style identifier (the "#" replaces the final slash)
 sentry issue view my-org/my-project#FRONT-ABC
+
+# Check for duplicates and other related issues
+sentry issue view FRONT-ABC --related
+
+# Check only for some types of related issues
+sentry issue view FRONT-ABC --related=similar_stacktrace,same_title
 
 # Open issues in the browser (up to 5 tabs by default)
 sentry issue view FRONT-ABC BACK-2 -w

@@ -142,6 +142,12 @@ export {
 } from "./api/issue-notes.js";
 export { getIssueTag } from "./api/issue-tags.js";
 export {
+  getRelatedIssues,
+  ISSUE_RELATION_TYPES,
+  type IssueRelationType,
+  parseIssueRelationTypes,
+} from "./api/related-issues.js";
+export {
   buildIssueListCollapse,
   findIssueInOrgs,
   getIssueByShortId,
@@ -220,10 +226,13 @@ export {
   getRelease,
   type ListReleasesOptions,
   listProjectEnvironments,
+  listReleaseCommitsPaginated,
   listReleaseDeploys,
   listReleasesForProject,
   listReleasesPaginated,
   NO_REPO_INTEGRATIONS_MESSAGE,
+  RELEASE_HEALTH_PERIODS,
+  type ReleaseHealthPeriod,
   type ReleaseSortValue,
   setCommitsAuto,
   setCommitsLocal,

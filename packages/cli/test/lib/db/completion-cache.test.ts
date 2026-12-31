@@ -30,6 +30,19 @@ describe("completion cache", () => {
     ]);
   });
 
+  test("stores text with quotes and entities without a label", () => {
+    const label = `It's "quoted" \\ 日本語`;
+    cacheCompletionEntities("issue", "acme", [
+      { value: "CLI-1", label },
+      { value: "CLI-2" },
+    ]);
+
+    expect(getCachedCompletionEntities("issue", ["acme"])).toEqual([
+      { orgSlug: "acme", value: "CLI-1", label },
+      { orgSlug: "acme", value: "CLI-2" },
+    ]);
+  });
+
   test("scopes reads by kind and org", () => {
     cacheCompletionEntities("issue", "acme", [{ value: "CLI-1" }]);
     cacheCompletionEntities("issue", "other", [{ value: "WEB-1" }]);

@@ -444,7 +444,7 @@ export async function runCli(
   const { getEnvLogLevel, setLogLevel } = await import("./lib/logger.js");
   const { reportLingeringHandles } = await import("./lib/lingering-handles.js");
   const { closeGlobalDispatcher } = await import("./lib/close-dispatcher.js");
-  const { abortBackgroundRequests } =
+  const { endBackgroundRequests } =
     await import("./lib/background-requests.js");
   const { runWithV4Equivalent } = await import("./lib/application.js");
   const { isTrialEligible, promptAndStartTrial } =
@@ -866,10 +866,10 @@ export async function runCli(
     }
     return;
   } finally {
-    // Abort any pending version check and background requests (such as
-    // repository links) to allow clean exit
+    // Abort any pending version check and background requests to allow clean
+    // exit, once a repository link that is being saved is reported
     abortPendingVersionCheck();
-    abortBackgroundRequests();
+    await endBackgroundRequests();
     // At debug level, name whatever still holds the event loop open once
     // the command is done (see lingering-handles.ts and #1956).
     reportLingeringHandles();

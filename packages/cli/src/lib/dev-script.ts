@@ -1,11 +1,13 @@
 /** Auto-detect the project's development server command from filesystem markers. */
 
 import { existsSync, statSync } from "node:fs";
-import { access, readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sentry } from "./app-identity.js";
+import { composeSources } from "./compose-service.js";
 import { logger } from "./logger.js";
 import { findMakeTarget, type MakeProcess } from "./makefile.js";
+import { isMapping } from "./utils.js";
 import { whichSync } from "./which.js";
 
 export type DetectedCommand = {
@@ -13,6 +15,8 @@ export type DetectedCommand = {
   args: string[];
   /** Human label for what was detected (e.g., "package.json scripts.dev"). */
   source: string;
+  /** The package.json script that `args` runs. */
+  script?: string;
   /** Advice to show when the command may not be what the user wants. */
   hint?: string;
   /**
@@ -23,7 +27,13 @@ export type DetectedCommand = {
 };
 
 /** Ordered list of npm script names to look for in package.json. */
-const SCRIPT_PRIORITY = ["dev", "develop", "serve", "start"] as const;
+const SCRIPT_PRIORITY = [
+  "dev",
+  "develop",
+  "serve",
+  "start:dev",
+  "start",
+] as const;
 
 /** Whitespace splitter — hoisted to avoid recreating on every call. */
 const WHITESPACE_RE = /\s+/;
@@ -49,15 +59,16 @@ export type DetectOptions = {
  * Detection priority:
  * 1. artisan (Laravel) and Gemfile with bin/rails (Rails), ahead of the
  *    package.json `dev` script that only starts their asset server
- * 2. package.json scripts (dev > develop > serve > start)
+ * 2. package.json scripts (dev > develop > serve > start:dev > start)
  * 3. manage.py (Django)
  * 4. app.py, then main.py (FastAPI, Flask, or a plain Python script)
  * 5. wsgi.py (Flask, or a script with a `__main__` guard)
  * 6. FLASK_APP env var, in a project with a Python marker (Flask)
  * 7. Gemfile with config.ru (Rack)
  * 8. Cargo.toml with a binary target (Rust)
- * 9. go.mod (Go)
- * 10. compose.yaml and the other default Compose file names (Docker Compose)
+ * 9. go.mod with a main package next to it (Go)
+ * 10. compose.yaml and the other default Compose file names (Docker Compose),
+ *     unless it clearly has no app in it (see `readComposeWithoutApp`)
  * 11. Makefile with a `dev` target, or another that starts a server
  *
  * Python commands run the project's virtualenv interpreter when one exists,
@@ -87,7 +98,7 @@ export async function detectDevCommand(
     tryRack(cwd) ??
     (await tryCargo(cwd)) ??
     (await tryGoMod(cwd)) ??
-    (await tryDockerCompose(cwd)) ??
+    (await tryDockerCompose(cwd, env)) ??
     (await tryMakefile(cwd, env));
   return result;
 }
@@ -126,6 +137,7 @@ async function tryPackageJson(
         return {
           args,
           source: `package.json scripts.${name}`,
+          script: name,
         };
       }
     }
@@ -769,38 +781,122 @@ function isFile(path: string): boolean {
   return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
 }
 
-/** Check for go.mod and return `go run .` */
+/** Matches the first line of code in a Go file that `go run` can start. */
+const GO_MAIN_RE = /^package main\b/m;
+
+/** Matches the build tag of a Go script that isn't part of its package. */
+const GO_IGNORE_RE = /^\/\/(?:go:build| ?\+build) ignore\b/m;
+
+/**
+ * Check for a go.mod with a main package next to it and return `go run .`.
+ * A library, or a module with its commands in `cmd/`, has none.
+ */
 async function tryGoMod(cwd: string): Promise<DetectedCommand | null> {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-  try {
-    await access(join(cwd, "go.mod"));
-    return { args: ["go", "run", "."], source: "go.mod" };
-  } catch {
+  if (!existsSync(join(cwd, "go.mod"))) {
     return null;
   }
+  const files = (await readdir(cwd)).filter(
+    (name) => name.endsWith(".go") && !name.endsWith("_test.go"),
+  );
+  const sources = await Promise.all(
+    files.map((name) =>
+      readFile(join(cwd, name), "utf-8").catch((error: unknown) => {
+        logger.debug(`Failed to read ${name}`, error);
+        return "";
+      }),
+    ),
+  );
+  return sources.some(
+    (source) => GO_MAIN_RE.test(source) && !GO_IGNORE_RE.test(source),
+  )
+    ? { args: ["go", "run", "."], source: "go.mod" }
+    : null;
 }
 
 /** The file names `docker compose` reads by default, in its own order. */
-const COMPOSE_FILENAMES = [
+export const COMPOSE_FILENAMES = [
   "compose.yaml",
   "compose.yml",
   "docker-compose.yml",
   "docker-compose.yaml",
 ] as const;
 
-/** Check for a file that `docker compose` reads by default. */
-async function tryDockerCompose(cwd: string): Promise<DetectedCommand | null> {
-  for (const filename of COMPOSE_FILENAMES) {
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
-      await access(join(cwd, filename));
-      return { args: ["docker", "compose", "up"], source: filename };
-    } catch {
-      // File doesn't exist — try next
-    }
+/** The files it adds to its default one, in its own order. */
+export const COMPOSE_OVERRIDE_FILENAMES = [
+  "compose.override.yml",
+  "compose.override.yaml",
+  "docker-compose.override.yml",
+  "docker-compose.override.yaml",
+] as const;
+
+/** Variables that change which files Compose reads or what it starts. */
+const COMPOSE_VARIABLES = ["COMPOSE_FILE", "COMPOSE_PROFILES"] as const;
+
+/** What a Compose file starts, when no app of the project is part of it. */
+export type ComposeWithoutApp = { filename: string; services: string[] };
+
+/**
+ * Read the default Compose file when all it starts is things like databases.
+ * Undefined when a service may be an app of the project, because the project
+ * builds it or it gets the project's source, and in any doubt.
+ */
+export async function readComposeWithoutApp(
+  cwd: string,
+  env: Record<string, string | undefined>,
+): Promise<ComposeWithoutApp | undefined> {
+  const inCwd = (names: readonly string[]) =>
+    names.find((name) => existsSync(join(cwd, name)));
+  const filename = inCwd(COMPOSE_FILENAMES);
+  if (!filename || COMPOSE_VARIABLES.some((name) => env[name])) {
+    return undefined;
   }
-  return null;
+  const override = inCwd(COMPOSE_OVERRIDE_FILENAMES);
+  try {
+    const dotenv = existsSync(join(cwd, ".env"))
+      ? await readFile(join(cwd, ".env"), "utf-8")
+      : "";
+    if (COMPOSE_VARIABLES.some((name) => dotenv.includes(`${name}=`))) {
+      return undefined;
+    }
+    // Loaded only for a project that has a file.
+    const { parse } = await import("@std/yaml/parse");
+    const names = new Set<string>();
+    for (const name of override ? [filename, override] : [filename]) {
+      // oxlint-disable-next-line no-await-in-loop -- at most two files
+      const file = parse(await readFile(join(cwd, name), "utf-8"));
+      const services = isMapping(file) && !file["include"] && file["services"];
+      if (!isMapping(services)) {
+        return undefined;
+      }
+      for (const [service, fields] of Object.entries(services)) {
+        if (
+          !isMapping(fields) ||
+          fields["extends"] ||
+          composeSources(cwd, fields).length > 0
+        ) {
+          return undefined;
+        }
+        names.add(service);
+      }
+    }
+    return names.size > 0 ? { filename, services: [...names] } : undefined;
+  } catch (error) {
+    logger.debug(`Failed to read ${filename}`, error);
+    return undefined;
+  }
+}
+
+/** Check for a file that `docker compose` reads by default. */
+async function tryDockerCompose(
+  cwd: string,
+  env: Record<string, string | undefined>,
+): Promise<DetectedCommand | null> {
+  const filename = COMPOSE_FILENAMES.find((name) =>
+    existsSync(join(cwd, name)),
+  );
+  return filename && !(await readComposeWithoutApp(cwd, env))
+    ? { args: ["docker", "compose", "up"], source: filename }
+    : null;
 }
 
 /** The file names `make` reads by default, in its own order. */

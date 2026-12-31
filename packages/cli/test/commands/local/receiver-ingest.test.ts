@@ -7,7 +7,6 @@ import {
 import { describe, expect, test } from "vitest";
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
 import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
-import { buildApp } from "../../../src/commands/local/server.js";
 import { buildSSEHandler } from "../../../src/commands/local/server.js";
 import {
   ingestReceiverEnvelope,
@@ -131,15 +130,7 @@ test("raw ingress assigns identity independently of an untrusted envelope header
   expect(container.getData()).toEqual(raw);
 });
 
-function receiver(scoped: boolean) {
-  if (!scoped) {
-    const retention = createLocalRetentionBuffer(10);
-    return {
-      app: buildApp(retention.buffer, { uiActions: true, retention }),
-      buffer: retention.buffer,
-      path: "/stream",
-    };
-  }
+function receiver() {
   const plane = createLocalControlPlane({ controlToken: "receiver-test" });
   const session = plane.sessionStore.create({
     label: "receiver",
@@ -152,9 +143,9 @@ function receiver(scoped: boolean) {
   };
 }
 
-describe.each([false, true])("bounded receiver (scoped: %s)", (scoped) => {
+describe("bounded receiver", () => {
   test("stops reading an oversized streaming body before its next failure", async () => {
-    const fixture = receiver(scoped);
+    const fixture = receiver();
     let chunks = 0;
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
@@ -176,7 +167,7 @@ describe.each([false, true])("bounded receiver (scoped: %s)", (scoped) => {
   test.each(["", "text/plain; charset=utf-8"])(
     "accepts envelope content type %j",
     async (contentType) => {
-      const fixture = receiver(scoped);
+      const fixture = receiver();
       const response = await fixture.app.request(fixture.path, {
         method: "POST",
         headers: contentType ? { "Content-Type": contentType } : {},
@@ -196,7 +187,7 @@ describe.each([false, true])("bounded receiver (scoped: %s)", (scoped) => {
     ["br", brotliCompressSync],
     ["zstd", zstdCompressSync],
   ])("decodes %s", async (encoding, compress) => {
-    const fixture = receiver(scoped);
+    const fixture = receiver();
     const response = await fixture.app.request(fixture.path, {
       method: "POST",
       headers: {
@@ -221,7 +212,7 @@ describe.each([false, true])("bounded receiver (scoped: %s)", (scoped) => {
   ] as const)(
     "returns controlled errors for %j",
     async (headers, body, status) => {
-      const fixture = receiver(scoped);
+      const fixture = receiver();
       const response = await fixture.app.request(fixture.path, {
         method: "POST",
         headers: {
@@ -239,7 +230,7 @@ describe.each([false, true])("bounded receiver (scoped: %s)", (scoped) => {
     ["gzip", gzipSync],
     ["zstd", zstdCompressSync],
   ])("bounds decompressed %s output", async (encoding, compress) => {
-    const fixture = receiver(scoped);
+    const fixture = receiver();
     const response = await fixture.app.request(fixture.path, {
       method: "POST",
       headers: {
@@ -255,7 +246,7 @@ describe.each([false, true])("bounded receiver (scoped: %s)", (scoped) => {
 
 // The browser SDK records an http.client span for its own POST to Local and
 // sends it in the next envelope, which records another span, and so on.
-describe.each([false, true])("own ingest telemetry (scoped: %s)", (scoped) => {
+describe("own ingest telemetry", () => {
   const receiverOrigin = "http://localhost:8969";
   const traceId = "c0ffee00c0ffee00c0ffee00c0ffee00";
   const attr = (value: string | number) => ({
@@ -317,7 +308,7 @@ describe.each([false, true])("own ingest telemetry (scoped: %s)", (scoped) => {
     );
 
   test("does not retain an envelope holding only its own ingest span", async () => {
-    const fixture = receiver(scoped);
+    const fixture = receiver();
     const self = `${receiverOrigin}${fixture.path}`;
     const response = await post(
       fixture,
@@ -339,7 +330,7 @@ describe.each([false, true])("own ingest telemetry (scoped: %s)", (scoped) => {
   });
 
   test("keeps the app's spans, including the same path on another port", async () => {
-    const fixture = receiver(scoped);
+    const fixture = receiver();
     const self = `${receiverOrigin}${fixture.path}`;
     const appUrl = `http://localhost:5173${fixture.path}`;
     const response = await post(
@@ -367,7 +358,7 @@ describe.each([false, true])("own ingest telemetry (scoped: %s)", (scoped) => {
   });
 
   test("keeps a malformed envelope that mentions its routes byte-exact", async () => {
-    const fixture = receiver(scoped);
+    const fixture = receiver();
     const body = `{}\n{"type":"span"}\n{"name":"POST ${receiverOrigin}${fixture.path}"`;
     expect((await post(fixture, body)).status).toBe(200);
     const container = at(fixture.buffer.read({ all: true }), 0);
@@ -375,7 +366,7 @@ describe.each([false, true])("own ingest telemetry (scoped: %s)", (scoped) => {
   });
 
   test("removes its own fetch breadcrumbs from browser errors", async () => {
-    const fixture = receiver(scoped);
+    const fixture = receiver();
     const self = `${receiverOrigin}${fixture.path}`;
     const event = JSON.stringify({
       event_id: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
@@ -412,7 +403,7 @@ describe.each([false, true])("own ingest telemetry (scoped: %s)", (scoped) => {
 
   test("removes its own request from transactions and breadcrumbs", async () => {
     // sentry-python records its Spotlight POST inside the active transaction.
-    const fixture = receiver(scoped);
+    const fixture = receiver();
     const self = `${receiverOrigin}${fixture.path}`;
     const transaction = JSON.stringify({
       type: "transaction",
@@ -480,7 +471,7 @@ describe.each([false, true])("own ingest telemetry (scoped: %s)", (scoped) => {
   });
 });
 
-describe.each([false, true])("repeated event IDs (scoped: %s)", (scoped) => {
+describe("repeated event IDs", () => {
   const eventId = "5c0ffee5c0ffee5c0ffee5c0ffee5c0f";
   const sdk = { name: "sentry.javascript.browser", version: "11.14.0" };
   const lines = (...values: unknown[]) =>
@@ -512,7 +503,7 @@ describe.each([false, true])("repeated event IDs (scoped: %s)", (scoped) => {
   // Spotlight posts to the ingest URL; a DSN on the same receiver posts to
   // its envelope route.
   const dsnPath = (fixture: ReturnType<typeof receiver>) =>
-    scoped ? `${fixture.path}/api/0/envelope/` : "/api/0/envelope/";
+    `${fixture.path}/api/0/envelope/`;
 
   test.each([
     ["error", errorEnvelope],
@@ -547,7 +538,7 @@ describe.each([false, true])("repeated event IDs (scoped: %s)", (scoped) => {
       ),
     ],
   ])("keeps one %s sent to Spotlight and the DSN", async (_, body) => {
-    const fixture = receiver(scoped);
+    const fixture = receiver();
     const seen: string[] = [];
     const reader = fixture.buffer.subscribe((item) =>
       seen.push(item.getData().toString()),
@@ -644,7 +635,7 @@ describe.each([false, true])("repeated event IDs (scoped: %s)", (scoped) => {
       ),
     ],
   ])("keeps both %s", async (_, bodies: string[]) => {
-    const fixture = receiver(scoped);
+    const fixture = receiver();
     for (const body of bodies) {
       // oxlint-disable-next-line no-await-in-loop -- posts in order into one receiver buffer
       expect((await post(fixture, body)).status).toBe(200);
@@ -658,7 +649,7 @@ describe.each([false, true])("repeated event IDs (scoped: %s)", (scoped) => {
   });
 
   test("keeps one event whose ID is only in its item", async () => {
-    const fixture = receiver(scoped);
+    const fixture = receiver();
     for (const [itemHeader, payload] of [
       [{ type: "event" }, { event_id: eventId, message: "payload id" }],
       [{ type: "event", event_id: eventId }, { message: "item header id" }],
@@ -674,7 +665,7 @@ describe.each([false, true])("repeated event IDs (scoped: %s)", (scoped) => {
   });
 
   test("keeps an event again once its first copy is cleared", async () => {
-    const fixture = receiver(scoped);
+    const fixture = receiver();
     await post(fixture, errorEnvelope);
     fixture.buffer.clear();
     await post(fixture, errorEnvelope);

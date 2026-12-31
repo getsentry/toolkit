@@ -633,3 +633,74 @@ it("keeps the SDK's not-found error for other unknown tools", async () => {
     message: "MCP error -32602: Tool not_a_sentry_tool not found",
   });
 });
+
+describe("get_transaction_profile", () => {
+  const profileArguments = {
+    organizationSlug: "sentry-mcp-evals",
+    projectSlugOrId: "cloudflare-mcp",
+    transactionName: "/api/users",
+  };
+
+  async function callProfileTool(name: string, args: Record<string, unknown>) {
+    return await withClient(getContext(), (client) =>
+      client.callTool({ name, arguments: args }),
+    );
+  }
+
+  it("is listed without its old name, which OpenAI hosts call with no arguments", async () => {
+    const toolNames = await listToolNames(getContext());
+
+    expect(toolNames).toContain("get_transaction_profile");
+    expect(toolNames).not.toContain("get_profile");
+  });
+
+  it("returns the same result under its old name", async () => {
+    const result = await callProfileTool(
+      "get_transaction_profile",
+      profileArguments,
+    );
+
+    expect(result.isError).toBeFalsy();
+    expect(getStructuredContent(result)).toMatchObject({
+      transactionName: "/api/users",
+      period: "7d",
+      hasCurrentData: true,
+    });
+    expect(await callProfileTool("get_profile", profileArguments)).toEqual(
+      result,
+    );
+  });
+
+  it.each([
+    ["get_profile", {}],
+    ["get_transaction_profile", {}],
+    ["get_transaction_profile", { ...profileArguments, transactionName: null }],
+    ["get_transaction_profile", { ...profileArguments, transactionName: " " }],
+  ])("%s says what to pass for transactionName in %j", async (name, args) => {
+    const result = await callProfileTool(name, args);
+
+    expect(result).toMatchObject({
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: "Input validation error: Invalid arguments for tool get_transaction_profile: transactionName: Pass the exact transaction name, such as `/api/users`. Find profiled transactions with search_profiles.",
+        },
+      ],
+    });
+  });
+
+  it("keeps the old name unknown when the session has no profile tool", async () => {
+    const error = await withClient(
+      getContext(),
+      (client) =>
+        client.callTool({ name: "get_profile", arguments: profileArguments }),
+      true,
+    ).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({
+      code: -32602,
+      message: "MCP error -32602: Tool get_profile not found",
+    });
+  });
+});

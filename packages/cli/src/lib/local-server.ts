@@ -63,7 +63,16 @@ const state = invocationState<{
   origin: string | undefined;
   /** The running command, as typed, when it doesn't read `@local`. */
   refusing: string | undefined;
-}>(() => ({ origin: undefined, refusing: undefined }));
+  /** The last lookup of the daemon, reused until `expiresAt`. */
+  lookup: { url: Promise<string>; expiresAt: number } | undefined;
+}>(() => ({ origin: undefined, refusing: undefined, lookup: undefined }));
+
+/**
+ * How long a found daemon is reused. Every request asks for its URL, and
+ * finding it takes a request of its own. It ends so that `log tail` finds a
+ * daemon that restarted on another port.
+ */
+const LOOKUP_REUSE_MS = 5000;
 
 /**
  * A `@local` argument, but not the npm package version `@local/<name>@1.0.0`,
@@ -136,13 +145,35 @@ export function setLocalServerLocator(locate: LocalServerLocator): void {
 
 /**
  * The running daemon's base URL, which the transport then treats as Sentry
- * Local. Discovery only accepts a loopback host.
+ * Local. Discovery only accepts a loopback host. Requests at the same time,
+ * and those within {@link LOOKUP_REUSE_MS}, share one lookup.
  *
  * @throws {CliError} When organization `@local` is not available, the command
  *   doesn't read it, or no daemon is running
  */
 export async function resolveLocalServerUrl(): Promise<string> {
   assertLocalCommand();
+  const current = state();
+  if (!current.lookup || current.lookup.expiresAt <= Date.now()) {
+    current.lookup = {
+      url: findLocalServer(),
+      expiresAt: Date.now() + LOOKUP_REUSE_MS,
+    };
+  }
+  const { lookup } = current;
+  try {
+    const url = await lookup.url;
+    current.origin = normalizeHttpOrigin(url);
+    return url;
+  } catch (error) {
+    if (current.lookup === lookup) {
+      current.lookup = undefined;
+    }
+    throw error;
+  }
+}
+
+async function findLocalServer(): Promise<string> {
   if (!locator) {
     throw new CliError(
       "Organization '@local' is only available in the Sentry CLI.",
@@ -156,7 +187,6 @@ export async function resolveLocalServerUrl(): Promise<string> {
         `  ${sentry`local run --session <name> -- <command>`}`,
     );
   }
-  state().origin = normalizeHttpOrigin(url);
   return url;
 }
 
@@ -254,4 +284,5 @@ export function localCredentialFor(url: string): CredentialContext {
 export function resetLocalServerForTesting(): void {
   state().origin = undefined;
   state().refusing = undefined;
+  state().lookup = undefined;
 }
