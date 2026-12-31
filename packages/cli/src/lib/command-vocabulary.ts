@@ -32,6 +32,8 @@ export const VERBS = [
   "create",
   "delete",
   "deploy",
+  // Infers what a project is from its files, as `platform detect` does.
+  "detect",
   "diff",
   "disable",
   "download",

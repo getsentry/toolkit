@@ -1,0 +1,1014 @@
+{
+  "runtimes": [
+    "node-cloudflare-workers",
+    "node-awslambda",
+    "node-gcpfunctions",
+    "bun",
+    "deno",
+    "electron",
+    "capacitor",
+    "ionic"
+  ],
+  "frameworks": [
+    {
+      "platform": "javascript-nextjs",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "next"
+        },
+        {
+          "path": "next.config.js"
+        },
+        {
+          "path": "next.config.mjs"
+        },
+        {
+          "path": "next.config.ts"
+        }
+      ],
+      "supersedes": [
+        "javascript-react",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify"
+      ]
+    },
+    {
+      "platform": "javascript-remix",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@remix-run/react"
+        },
+        {
+          "match_package": "@remix-run/node"
+        },
+        {
+          "path": "remix.config.js"
+        },
+        {
+          "path": "remix.config.mjs"
+        }
+      ],
+      "supersedes": [
+        "javascript-react",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify"
+      ]
+    },
+    {
+      "platform": "javascript-react-router",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@react-router/dev"
+        },
+        {
+          "path": "react-router.config.ts"
+        },
+        {
+          "path": "react-router.config.js"
+        }
+      ],
+      "supersedes": [
+        "javascript-react",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify"
+      ]
+    },
+    {
+      "platform": "javascript-nuxt",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "nuxt"
+        },
+        {
+          "path": "nuxt.config.ts"
+        },
+        {
+          "path": "nuxt.config.js"
+        }
+      ],
+      "supersedes": [
+        "javascript-vue",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify"
+      ]
+    },
+    {
+      "platform": "javascript-astro",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "astro"
+        },
+        {
+          "path": "astro.config.mjs"
+        },
+        {
+          "path": "astro.config.ts"
+        },
+        {
+          "path": "astro.config.js"
+        }
+      ],
+      "supersedes": [
+        "javascript-react",
+        "javascript-vue",
+        "javascript-svelte",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify"
+      ]
+    },
+    {
+      "platform": "javascript-sveltekit",
+      "base_platform": "javascript",
+      "every": [
+        {
+          "match_package": "@sveltejs/kit"
+        }
+      ],
+      "some": [
+        {
+          "match_package": "@sveltejs/kit"
+        },
+        {
+          "path": "svelte.config.js"
+        },
+        {
+          "path": "svelte.config.ts"
+        },
+        {
+          "path": "vite.config.ts"
+        },
+        {
+          "path": "vite.config.js"
+        }
+      ],
+      "supersedes": [
+        "javascript-svelte",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify"
+      ]
+    },
+    {
+      "platform": "javascript-gatsby",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "gatsby"
+        },
+        {
+          "path": "gatsby-config.js"
+        },
+        {
+          "path": "gatsby-config.ts"
+        }
+      ],
+      "supersedes": ["javascript-react", "node"]
+    },
+    {
+      "platform": "expo",
+      "base_platform": "javascript",
+      "every": [
+        {
+          "match_package": "expo"
+        }
+      ],
+      "some": [
+        {
+          "match_package": "expo"
+        },
+        {
+          "path": "app.config.js"
+        },
+        {
+          "path": "app.config.ts"
+        }
+      ],
+      "none": [
+        {
+          "match_dir": "ios"
+        },
+        {
+          "match_dir": "android"
+        }
+      ],
+      "supersedes": [
+        "javascript-react",
+        "node",
+        "react-native",
+        "apple-ios",
+        "android"
+      ]
+    },
+    {
+      "platform": "react-native",
+      "base_platform": "javascript",
+      "every": [
+        {
+          "match_package": "react-native"
+        }
+      ],
+      "some": [
+        {
+          "match_package": "react-native"
+        },
+        {
+          "match_dir": "ios"
+        },
+        {
+          "match_dir": "android"
+        }
+      ],
+      "supersedes": ["javascript-react", "node", "apple-ios", "android"]
+    },
+    {
+      "platform": "electron",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "electron"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "javascript-angular",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@angular/core"
+        },
+        {
+          "path": "angular.json"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "javascript-react",
+      "base_platform": "javascript",
+      "every": [
+        {
+          "match_package": "react"
+        }
+      ],
+      "some": [
+        {
+          "match_package": "react"
+        },
+        {
+          "path": "index.html"
+        },
+        {
+          "path": "vite.config.ts"
+        },
+        {
+          "path": "vite.config.js"
+        },
+        {
+          "path": "vite.config.mts"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "javascript-vue",
+      "base_platform": "javascript",
+      "every": [
+        {
+          "match_package": "vue"
+        }
+      ],
+      "some": [
+        {
+          "match_package": "vue"
+        },
+        {
+          "path": "index.html"
+        },
+        {
+          "path": "vite.config.ts"
+        },
+        {
+          "path": "vite.config.js"
+        },
+        {
+          "path": "vite.config.mts"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "javascript-svelte",
+      "base_platform": "javascript",
+      "every": [
+        {
+          "match_package": "svelte"
+        }
+      ],
+      "some": [
+        {
+          "match_package": "svelte"
+        },
+        {
+          "path": "svelte.config.js"
+        },
+        {
+          "path": "svelte.config.ts"
+        },
+        {
+          "path": "index.html"
+        },
+        {
+          "path": "vite.config.ts"
+        },
+        {
+          "path": "vite.config.js"
+        },
+        {
+          "path": "vite.config.mts"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "node-express",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "express"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "node-nestjs",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@nestjs/core"
+        }
+      ],
+      "supersedes": ["node", "node-express", "node-fastify"]
+    },
+    {
+      "platform": "node-fastify",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "fastify"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "node-koa",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "koa"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "node-hono",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "hono"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "node-cloudflare-workers",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "path": "wrangler.toml"
+        },
+        {
+          "path": "wrangler.json"
+        },
+        {
+          "path": "wrangler.jsonc"
+        },
+        {
+          "match_package": "wrangler"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "javascript-solid",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "solid-js"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "javascript-solidstart",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@solidjs/start"
+        }
+      ],
+      "supersedes": [
+        "javascript-solid",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify"
+      ]
+    },
+    {
+      "platform": "javascript-ember",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "ember-source"
+        },
+        {
+          "match_package": "ember-cli"
+        },
+        {
+          "path": "ember-cli-build.js"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "javascript-tanstackstart-react",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@tanstack/react-start"
+        }
+      ],
+      "supersedes": [
+        "javascript-react",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify"
+      ]
+    },
+    {
+      "platform": "capacitor",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@capacitor/core"
+        },
+        {
+          "path": "capacitor.config.ts"
+        },
+        {
+          "path": "capacitor.config.json"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "ionic",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@ionic/angular"
+        },
+        {
+          "match_package": "@ionic/react"
+        },
+        {
+          "match_package": "@ionic/vue"
+        }
+      ],
+      "supersedes": ["capacitor", "node"]
+    },
+    {
+      "platform": "bun",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@types/bun"
+        },
+        {
+          "match_package": "bun-types"
+        },
+        {
+          "path": "bunfig.toml"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "deno",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "path": "deno.json"
+        },
+        {
+          "path": "deno.jsonc"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "node-awslambda",
+      "base_platform": "javascript",
+      "every": [
+        {
+          "path": "package.json"
+        }
+      ],
+      "some": [
+        {
+          "match_package": "@types/aws-lambda"
+        },
+        {
+          "match_package": "serverless"
+        },
+        {
+          "path": "serverless.yml"
+        },
+        {
+          "path": "template.yaml"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "node-gcpfunctions",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@google-cloud/functions-framework"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "go-fasthttp",
+      "base_platform": "go",
+      "some": [
+        {
+          "match_package": "github.com/valyala/fasthttp"
+        }
+      ],
+      "supersedes": ["go"]
+    },
+    {
+      "platform": "go-iris",
+      "base_platform": "go",
+      "some": [
+        {
+          "match_package": "github.com/kataras/iris/*"
+        }
+      ],
+      "supersedes": ["go"]
+    },
+    {
+      "platform": "go-negroni",
+      "base_platform": "go",
+      "some": [
+        {
+          "match_package": "github.com/urfave/negroni*"
+        }
+      ],
+      "supersedes": ["go"]
+    },
+    {
+      "platform": "go-martini",
+      "base_platform": "go",
+      "some": [
+        {
+          "match_package": "github.com/go-martini/martini"
+        }
+      ],
+      "supersedes": ["go"]
+    },
+    {
+      "platform": "java-spring",
+      "base_platform": "java",
+      "some": [
+        {
+          "match_package": "org.springframework:spring-webmvc"
+        },
+        {
+          "match_package": "org.springframework:spring-context"
+        }
+      ],
+      "supersedes": ["java"]
+    },
+    {
+      "platform": "python-aiohttp",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "aiohttp"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-sanic",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "sanic"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-quart",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "quart"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-tornado",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "tornado"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-falcon",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "falcon"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-pyramid",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "pyramid"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-bottle",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "bottle"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-litestar",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "litestar"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-chalice",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "chalice"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "node",
+      "base_platform": "javascript",
+      "fallback": true,
+      "some": [
+        {
+          "path": "package.json"
+        }
+      ]
+    },
+    {
+      "platform": "python-django",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "django"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-fastapi",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "fastapi"
+        }
+      ],
+      "supersedes": ["python", "python-starlette"]
+    },
+    {
+      "platform": "python-flask",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "flask"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-starlette",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "starlette"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python",
+      "base_platform": "python",
+      "fallback": true,
+      "some": [
+        {
+          "path": "pyproject.toml"
+        },
+        {
+          "path": "requirements.txt"
+        },
+        {
+          "path": "Pipfile"
+        },
+        {
+          "path": "setup.py"
+        }
+      ]
+    },
+    {
+      "platform": "ruby-rails",
+      "base_platform": "ruby",
+      "some": [
+        {
+          "match_package": "rails"
+        },
+        {
+          "match_package": "railties"
+        },
+        {
+          "path": "config/application.rb"
+        }
+      ],
+      "supersedes": ["ruby", "ruby-rack"]
+    },
+    {
+      "platform": "ruby",
+      "base_platform": "ruby",
+      "fallback": true,
+      "some": [
+        {
+          "path": "Gemfile"
+        }
+      ]
+    },
+    {
+      "platform": "php-laravel",
+      "base_platform": "php",
+      "some": [
+        {
+          "match_package": "laravel/framework"
+        },
+        {
+          "path": "artisan"
+        }
+      ],
+      "supersedes": ["php", "php-symfony"]
+    },
+    {
+      "platform": "php-symfony",
+      "base_platform": "php",
+      "some": [
+        {
+          "match_package": "symfony/framework-bundle"
+        },
+        {
+          "path": "symfony.lock"
+        }
+      ],
+      "supersedes": ["php"]
+    },
+    {
+      "platform": "php",
+      "base_platform": "php",
+      "fallback": true,
+      "some": [
+        {
+          "path": "composer.json"
+        }
+      ]
+    },
+    {
+      "platform": "java-spring-boot",
+      "base_platform": "java",
+      "some": [
+        {
+          "match_package": "org.springframework.boot:*"
+        },
+        {
+          "match_package": "plugin:org.springframework.boot"
+        }
+      ],
+      "supersedes": ["java", "java-spring"]
+    },
+    {
+      "platform": "android",
+      "base_platform": "java",
+      "some": [
+        {
+          "match_package": "plugin:com.android.application"
+        },
+        {
+          "path": "src/main/AndroidManifest.xml"
+        }
+      ],
+      "supersedes": ["java"]
+    },
+    {
+      "platform": "java",
+      "base_platform": "java",
+      "fallback": true,
+      "some": [
+        {
+          "path": "pom.xml"
+        },
+        {
+          "path": "build.gradle"
+        },
+        {
+          "path": "build.gradle.kts"
+        }
+      ]
+    },
+    {
+      "platform": "go-gin",
+      "base_platform": "go",
+      "some": [
+        {
+          "match_package": "github.com/gin-gonic/gin"
+        }
+      ],
+      "supersedes": ["go"]
+    },
+    {
+      "platform": "go-echo",
+      "base_platform": "go",
+      "some": [
+        {
+          "match_package": "github.com/labstack/echo/*"
+        }
+      ],
+      "supersedes": ["go"]
+    },
+    {
+      "platform": "go-fiber",
+      "base_platform": "go",
+      "some": [
+        {
+          "match_package": "github.com/gofiber/fiber/*"
+        }
+      ],
+      "supersedes": ["go"]
+    },
+    {
+      "platform": "go",
+      "base_platform": "go",
+      "fallback": true,
+      "some": [
+        {
+          "path": "go.mod"
+        }
+      ]
+    },
+    {
+      "platform": "flutter",
+      "base_platform": "dart",
+      "some": [
+        {
+          "match_package": "flutter"
+        }
+      ],
+      "supersedes": ["apple-ios", "android"]
+    },
+    {
+      "platform": "apple-ios",
+      "base_platform": "apple",
+      "some": [
+        {
+          "match_package": "sdk:iphoneos"
+        },
+        {
+          "path": "Podfile",
+          "match_content": "platform\\s*:ios\\b"
+        }
+      ]
+    },
+    {
+      "platform": "apple-macos",
+      "base_platform": "apple",
+      "some": [
+        {
+          "match_package": "sdk:macosx"
+        },
+        {
+          "path": "Podfile",
+          "match_content": "platform\\s*:osx\\b"
+        },
+        {
+          "path": "Package.swift",
+          "match_content": "\\.macOS\\s*\\("
+        }
+      ]
+    },
+    {
+      "platform": "dotnet-aspnetcore",
+      "base_platform": "dotnet",
+      "every": [
+        {
+          "match_package": "sdk:Microsoft.NET.Sdk.Web"
+        }
+      ],
+      "some": [
+        {
+          "match_package": "sdk:Microsoft.NET.Sdk.Web"
+        },
+        {
+          "path": "appsettings.json"
+        }
+      ],
+      "supersedes": ["dotnet"]
+    },
+    {
+      "platform": "dotnet-maui",
+      "base_platform": "dotnet",
+      "some": [
+        {
+          "match_package": "property:UseMaui"
+        }
+      ],
+      "supersedes": ["dotnet"]
+    },
+    {
+      "platform": "dotnet",
+      "base_platform": "dotnet",
+      "fallback": true,
+      "some": [
+        {
+          "match_ext": ".csproj"
+        }
+      ]
+    }
+  ]
+}
