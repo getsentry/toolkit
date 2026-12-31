@@ -9,4 +9,4 @@ Sentry's custom events (breadcrumbs, performance spans) are kept.
 
 ## Explore
 
-`sentry replay explore` queries aggregate data, as tables or time series. See [Explore Queries](/explore-queries/) for the shared flags, time series, and target patterns. It shows replays as a table of the fields you pick and has no time series.
+`sentry replay explore` queries replays by field. See [Explore Queries](/explore-queries/) for the shared flags and target patterns. It shows replays as a table of the fields you pick and has no chart.

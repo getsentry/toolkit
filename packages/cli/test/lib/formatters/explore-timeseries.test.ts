@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   type ExploreTimeSeriesData,
   formatExploreTimeSeriesHuman,
-  jsonTransformExploreTimeSeries,
+  exploreTimeSeriesJson,
 } from "../../../src/lib/formatters/explore-timeseries.js";
 import {
   renderCommandOutput,
@@ -648,52 +648,33 @@ describe("Explore time-series graphics", () => {
     expect(plain).not.toContain("\x1b_G");
   });
 
-  test.each([undefined, ["timestamp", "value", "incomplete"]])(
-    "preserves JSON with fields %j without probing the terminal",
-    (fields) => {
-      const data = makeData();
-      at(at(data.timeSeries, 0).values, 1).value = null;
-      const original = structuredClone(data);
-      const chunks: (string | Uint8Array)[] = [];
-      const config = {
-        human: formatExploreTimeSeriesHuman,
-        jsonTransform: jsonTransformExploreTimeSeries,
-      };
-      renderCommandOutput(
-        {
-          write: (chunk) => {
-            chunks.push(chunk);
-            return true;
-          },
+  test("preserves the JSON response without probing the terminal", () => {
+    const data = makeData();
+    at(at(data.timeSeries, 0).values, 1).value = null;
+    const original = structuredClone(data);
+    const chunks: (string | Uint8Array)[] = [];
+    const config = {
+      human: formatExploreTimeSeriesHuman,
+      jsonTransform: exploreTimeSeriesJson,
+    };
+    renderCommandOutput(
+      {
+        write: (chunk) => {
+          chunks.push(chunk);
+          return true;
         },
-        data,
-        config,
-        resolveRenderer(config.human),
-        { json: true, fields },
-      );
+      },
+      data,
+      config,
+      resolveRenderer(config.human),
+      { json: true },
+    );
 
-      const response = JSON.parse(chunks.join(""));
-      const { org: _org, project: _project, ...expected } = original;
-      expect(response).toEqual(
-        fields
-          ? {
-              ...expected,
-              timeSeries: expected.timeSeries.map((series) => ({
-                ...series,
-                values: series.values.map(
-                  ({ timestamp, value, incomplete }) => ({
-                    timestamp,
-                    value,
-                    incomplete,
-                  }),
-                ),
-              })),
-            }
-          : expected,
-      );
-      expect(terminal.selectGraphicsFormat).not.toHaveBeenCalled();
-      expect(terminal.graphicsCellSize).not.toHaveBeenCalled();
-      expect(data).toEqual(original);
-    },
-  );
+    const response = JSON.parse(chunks.join(""));
+    const { org: _org, project: _project, ...expected } = original;
+    expect(response).toEqual(expected);
+    expect(terminal.selectGraphicsFormat).not.toHaveBeenCalled();
+    expect(terminal.graphicsCellSize).not.toHaveBeenCalled();
+    expect(data).toEqual(original);
+  });
 });

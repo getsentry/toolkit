@@ -310,6 +310,11 @@ describe("sentry explore", () => {
         "-F 'title'",
       ],
       [{ field: ["title"], sort: "-count()" }, "event", "-F 'title'"],
+      [
+        { field: ["title", "count()"], "time-series": "15m" },
+        "event",
+        "-F 'title'",
+      ],
     ])("suggests plain fields for %j", async (flags, noun, suggested) => {
       resolveTargetSpy.mockResolvedValue({ org: "@local", project: "web" });
       const { context } = createContext();
@@ -847,7 +852,13 @@ describe("sentry explore", () => {
       },
       { name: "-b at the end", args: ["--period", "5m", "-b"] },
     ])("uses automatic intervals with bare $name", async ({ args }) => {
-      const result = await runExploreArgs(["test-org/", "--json", ...args]);
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "-F",
+        "count()",
+        ...args,
+      ]);
 
       expect(result.exitCode).toBe(0);
       expect(queryEventsTimeSeriesSpy).toHaveBeenCalledWith(
@@ -859,14 +870,10 @@ describe("sentry explore", () => {
           interval: "1m",
         }),
       );
-      expect(JSON.parse(result.getStdout())).toEqual({
+      expect(JSON.parse(result.getStdout()).timeSeries).toEqual({
         ...MOCK_TIME_SERIES_RESPONSE,
         dataset: "errors",
       });
-      expect(queryEventsSpy).not.toHaveBeenCalled();
-      expect(resolveCursorSpy).not.toHaveBeenCalled();
-      expect(advancePaginationStateSpy).not.toHaveBeenCalled();
-      expect(hasPreviousPageSpy).not.toHaveBeenCalled();
     });
 
     test.each([
@@ -891,6 +898,7 @@ describe("sentry explore", () => {
         const sdk = createSentrySDK({ cwd: "/tmp/test-explore" });
         await sdk.event.explore({
           target: "test-org/",
+          field: ["count()"],
           timeSeries,
           period,
         });
@@ -1044,7 +1052,7 @@ describe("sentry explore", () => {
       );
     });
 
-    test("leaves the group count and ranking to the defaults", async () => {
+    test("ranks the groups like the table and leaves their count to the default", async () => {
       const result = await runExploreArgs([
         "test-org/",
         "--json",
@@ -1062,7 +1070,50 @@ describe("sentry explore", () => {
         groupBy: ["release"],
       });
       expect(options?.limit).toBeUndefined();
-      expect(options?.sort).toBeUndefined();
+      expect(options?.sort).toBe("-count()");
+      expect(queryEventsSpy.mock.calls[0]?.[1]).toMatchObject({
+        sort: "-count()",
+        limit: 25,
+      });
+    });
+
+    test("charts at most 10 groups, and the table keeps a larger --limit", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "-F",
+        "release",
+        "-F",
+        "count()",
+        "-n",
+        "50",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsTimeSeriesSpy.mock.calls[0]?.[1]?.limit).toBe(10);
+      expect(queryEventsSpy.mock.calls[0]?.[1]?.limit).toBe(50);
+    });
+
+    test("pages the table with --cursor and charts the same query", async () => {
+      resolveCursorSpy.mockReturnValue({
+        cursor: "1735689600:25:0",
+        direction: "next",
+      });
+
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "-F",
+        "release",
+        "-F",
+        "count()",
+        "-c",
+        "next",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsSpy.mock.calls[0]?.[1]?.cursor).toBe("1735689600:25:0");
+      expect(queryEventsTimeSeriesSpy).toHaveBeenCalledOnce();
     });
 
     test("groups a resolved --metric by the other fields", async () => {
@@ -1097,34 +1148,14 @@ describe("sentry explore", () => {
         error: "No flag registered for --interval",
       },
       {
-        name: "grouping fields without an aggregate",
+        name: "--time-series without an aggregate",
         args: ["--time-series", "auto", "-F", "project"],
-        error: "Time series need an aggregate field to plot",
+        error: "--time-series sets the bucket size of the chart",
       },
       {
         name: "replays",
         args: ["--time-series", "auto", "--dataset", "replays"],
         error: "The replays dataset is only available as a table",
-      },
-      {
-        name: "cursor",
-        args: ["--time-series", "auto", "--cursor", "next"],
-        error: "--cursor is only available for tables",
-      },
-      {
-        name: "sort without grouping",
-        args: ["--time-series", "auto", "--sort", "-count()"],
-        error: "--sort ranks the groups of a grouped time series",
-      },
-      {
-        name: "limit without grouping",
-        args: ["--time-series", "auto", "--limit", "5"],
-        error: "--limit ranks the groups of a grouped time series",
-      },
-      {
-        name: "more groups than Sentry returns",
-        args: ["--time-series", "auto", "-F", "release", "-n", "11"],
-        error: "A grouped time series returns at most 10 groups",
       },
       {
         name: "unsupported time-series interval",
@@ -1142,7 +1173,7 @@ describe("sentry explore", () => {
       expect(listReplaysSpy).not.toHaveBeenCalled();
     });
 
-    test("keeps the default tabular path and row limit when temporal mode is omitted", async () => {
+    test("returns the table and the chart of an aggregate query without --time-series", async () => {
       const result = await runExploreArgs(["test-org/", "--json"]);
 
       expect(result.exitCode).toBe(0);
@@ -1153,12 +1184,85 @@ describe("sentry explore", () => {
           limit: 25,
         }),
       );
-      expect(queryEventsTimeSeriesSpy).not.toHaveBeenCalled();
+      expect(queryEventsTimeSeriesSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["count()"],
+          groupBy: ["title"],
+          sort: "-count()",
+          statsPeriod: "24h",
+        }),
+      );
       expect(JSON.parse(result.getStdout())).toEqual({
-        ...MOCK_EVENTS_RESPONSE,
+        table: {
+          ...MOCK_EVENTS_RESPONSE,
+          dataset: "errors",
+          hasMore: false,
+          hasPrev: false,
+        },
+        timeSeries: { ...MOCK_TIME_SERIES_RESPONSE, dataset: "errors" },
+      });
+    });
+
+    test("shows the chart above the table", async () => {
+      const result = await runExploreArgs(["test-org/"]);
+
+      expect(result.exitCode).toBe(0);
+      const output = result.getStdout();
+      expect(output).toContain("Querying errors in test-org");
+      expect(output.indexOf("Interval:")).toBeLessThan(
+        output.indexOf("TypeError"),
+      );
+    });
+
+    test("returns only the table of an aggregate query over a range too short for a chart", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--period",
+        "10s",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsTimeSeriesSpy).not.toHaveBeenCalled();
+      expect(JSON.parse(result.getStdout())).toMatchObject({
         dataset: "errors",
         hasMore: false,
-        hasPrev: false,
+      });
+    });
+
+    test("rejects a range too short for the chart --time-series asks for", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--period",
+        "10s",
+        "--time-series",
+        "auto",
+      ]);
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.getStderr()).toContain("at least 15 seconds");
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
+
+    test("keeps a query without aggregates as a table of samples", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--dataset",
+        "spans",
+        "-F",
+        "span.op",
+        "-F",
+        "span.duration",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsTimeSeriesSpy).not.toHaveBeenCalled();
+      expect(JSON.parse(result.getStdout())).toMatchObject({
+        dataset: "spans",
+        hasMore: false,
       });
     });
   });
@@ -2087,7 +2191,7 @@ describe("sentry explore", () => {
 
       await func.call(context, { ...DEFAULT_FLAGS, json: true }, "test-org/");
 
-      const parsed = JSON.parse(getStdout());
+      const parsed = JSON.parse(getStdout()).table;
       expect(parsed.data).toBeArray();
       expect(parsed.dataset).toBe("errors");
       expect(parsed.hasMore).toBe(false);
@@ -2217,7 +2321,7 @@ describe("sentry explore", () => {
 
       await func.call(context, { ...DEFAULT_FLAGS, json: true }, "test-org/");
 
-      const parsed = JSON.parse(getStdout());
+      const parsed = JSON.parse(getStdout()).table;
       expect(parsed.hasMore).toBe(true);
       expect(parsed.nextCursor).toBe("1735689600:0:1");
     });
@@ -2258,6 +2362,22 @@ describe("sentry explore", () => {
       expect(output).toContain("sentry span explore test-org/ -c next");
       expect(output).toContain("is_transaction:true");
       expect(output).toContain("-F 'transaction'");
+    });
+
+    test("keeps the chart's bucket size in pagination hints", async () => {
+      queryEventsSpy.mockResolvedValue({
+        data: MOCK_EVENTS_RESPONSE,
+        nextCursor: "cursor123",
+      });
+      const { context, getStdout } = createContext();
+
+      await func.call(
+        context,
+        { ...DEFAULT_FLAGS, "time-series": "15m" },
+        "test-org/",
+      );
+
+      expect(getStdout()).toContain("--time-series 15m");
     });
 
     test("omits replay default fields from pagination hints", async () => {
