@@ -39,6 +39,21 @@ For forward-looking tool variants and features:
 claude plugin install sentry-mcp@sentry-mcp-experimental
 ```
 
+### Agent Foundation (a13n)
+
+[Agent Foundation (a13n)](https://a13n.dev/integrations/#sentry) includes Sentry as a built-in remote MCP preset connecting to `https://mcp.sentry.dev/mcp` with OAuth DCR:
+
+```yaml
+schema_version: "2"
+kind: mcp_server
+id: mcp-sentry
+name: Sentry
+transport:
+  url: https://mcp.sentry.dev/mcp
+  oauth:
+    registration: dcr
+```
+
 ### Stdio vs Remote
 
 While this repository is focused on acting as an MCP service, we also support a `stdio` transport. It is the easiest way to run the MCP server against a self-hosted Sentry install.
