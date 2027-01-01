@@ -58,8 +58,9 @@ export async function debugFileUploads(
  * Sentry detects the format from the JSON content and pairs the map with the
  * module by debug id, so the map must carry the module's build id; the scanner
  * only prepares modules that have one. A module scanned from inside a `.zip`
- * has no file next to it, so no map is found. An unreadable map is skipped
- * with a warning so it never aborts the upload of the module itself.
+ * brings the map from the same archive instead (see `PreparedDif.wasmSourceMap`).
+ * An unreadable map is skipped with a warning so it never aborts the upload of
+ * the module itself.
  *
  * Sentry trusts a `debugId` written in the map over the one sent with it, so
  * the uploaded copy always carries the module's id (see {@link withDebugId});
@@ -75,7 +76,10 @@ async function readWasmSourceMap(
     return;
   }
   const mapPath = wasmSourceMapPath(file.path);
-  // A module from a `.zip` has a path inside the archive file, so no map.
+  if (file.wasmSourceMap) {
+    return mapUpload(file, mapPath, file.wasmSourceMap);
+  }
+  // A module from a `.zip` has a path inside the archive file, so no map on disk.
   if (!(await isRegularFile(mapPath, "readWasmSourceMap.stat"))) {
     log.debug(`No WebAssembly source map at ${mapPath}`);
     return;
@@ -92,6 +96,15 @@ async function readWasmSourceMap(
     );
     return;
   }
+  return mapUpload(file, mapPath, content);
+}
+
+/** The upload of a module's map, carrying the module's debug id. */
+function mapUpload(
+  file: PreparedDif,
+  mapPath: string,
+  content: Buffer<ArrayBuffer>,
+): DebugFileUpload {
   return {
     name: basename(mapPath),
     debugId: file.debugId,

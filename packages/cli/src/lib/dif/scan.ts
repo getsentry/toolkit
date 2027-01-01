@@ -36,6 +36,7 @@ import {
 import { PROBED_FORMATS, probeDebugFile, sha1File } from "./probe.js";
 import { type ShaderInfo, ShaderManifestCache } from "./shader-manifest.js";
 import { DEFAULT_MAX_ZIP_TOTAL_SIZE, readZipDifEntries } from "./zip.js";
+import { wasmSourceMapPath } from "./wasm-sourcemap.js";
 
 const log = logger.withTag("dif.scan");
 
@@ -125,6 +126,11 @@ export type PreparedDif = {
   codeId?: string;
   /** Shader group of a DXIL file, from the manifest next to it. */
   shaderGroup?: string;
+  /**
+   * Bytes of a WebAssembly module's `<name>.wasm.map` from the same `.zip`.
+   * A module on disk has none: its map is read from next to it at upload.
+   */
+  wasmSourceMap?: Buffer<ArrayBuffer>;
 };
 
 /**
@@ -1052,5 +1058,12 @@ async function prepareZipDifs(
       ),
     );
   }
-  return prepared;
+  // A map isn't a debug file on its own: keep it with its module, as on disk.
+  const entries = new Map(zip.entries.map((e) => [e.path, e.content]));
+  return prepared.map((dif) => {
+    const map = dif.objects.some((o) => o.fileFormat === "wasm")
+      ? entries.get(wasmSourceMapPath(dif.path))
+      : undefined;
+    return map ? { ...dif, wasmSourceMap: map } : dif;
+  });
 }
