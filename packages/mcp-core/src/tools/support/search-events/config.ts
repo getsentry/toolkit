@@ -978,6 +978,7 @@ export const RECOMMENDED_FIELDS = {
     basic: [
       "id",
       "span.op",
+      "span.name",
       "span.description",
       "span.duration",
       "transaction",
