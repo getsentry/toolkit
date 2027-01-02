@@ -4,6 +4,10 @@
  * View detailed information about a Session Replay.
  */
 
+import {
+  REPLAY_TIMELINE_CATEGORIES,
+  type ReplayTimelineCategory,
+} from "@sentry/toolkit-core/replay-timeline";
 import type { SentryContext } from "../../context.js";
 import {
   getProject,
@@ -15,17 +19,26 @@ import {
 import { type LazyCommand, sentry } from "../../lib/app-identity.js";
 import {
   type ParsedOrgProject,
+  parseChoiceList,
   parseOrgProjectInput,
 } from "../../lib/arg-parsing.js";
 import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
-import { ORG_PROJECT_TARGET } from "../../lib/completion-target.js";
-import { ApiError, ResolutionError } from "../../lib/errors.js";
+import {
+  choiceListParser,
+  ORG_PROJECT_TARGET,
+} from "../../lib/completion-target.js";
+import {
+  ApiError,
+  ResolutionError,
+  stringifyUnknown,
+} from "../../lib/errors.js";
 import { filterFields } from "../../lib/formatters/json.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import {
   extractReplayActivityEvents,
   formatReplayDetails,
+  listReplayActivity,
   type ReplayViewData,
   replayHint,
 } from "../../lib/formatters/replay.js";
@@ -47,7 +60,6 @@ import {
 import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
 import { buildReplayUrl } from "../../lib/sentry-web-urls.js";
 import type {
-  ReplayActivityEvent,
   ReplayDetails,
   ReplayRelatedIssue,
   ReplayRelatedTrace,
@@ -59,6 +71,8 @@ type ViewFlags = {
   readonly web: boolean;
   readonly fresh: boolean;
   readonly fields?: string[];
+  /** SDK callers pass the string form, which Stricli has not parsed. */
+  readonly activity?: readonly ReplayTimelineCategory[] | string;
 };
 
 const viewUsageHint = () =>
@@ -206,10 +220,27 @@ export async function validateReplayProjectScope(
   }
 }
 
+/** Parse `--activity` types. An empty list means the notable events of any type. */
+function parseActivityTypes(input: string): readonly ReplayTimelineCategory[] {
+  return parseChoiceList(
+    input,
+    REPLAY_TIMELINE_CATEGORIES,
+    "activity type",
+    "activity",
+  );
+}
+
+/**
+ * Read the activity from the replay's recording: the first events, or those
+ * `types` asks for.
+ *
+ * @returns `null` when the recording can't be loaded
+ */
 async function fetchReplayActivity(
   org: string,
   replay: ReplayDetails,
-): Promise<ReplayActivityEvent[]> {
+  types: readonly ReplayTimelineCategory[] | undefined,
+): Promise<ReplayViewData["activity"]> {
   if (
     replay.is_archived ||
     !replay.project_id ||
@@ -225,10 +256,12 @@ async function fetchReplayActivity(
       replay.id,
       { expectedSegments: replay.count_segments },
     );
-    return extractReplayActivityEvents(segments, MAX_ACTIVITY_EVENTS);
+    return types
+      ? listReplayActivity(segments, types)
+      : extractReplayActivityEvents(segments, MAX_ACTIVITY_EVENTS);
   } catch (error) {
-    log.debug("Failed to fetch replay recording segments", error);
-    return [];
+    log.warn(`Could not load the recording: ${stringifyUnknown(error)}`);
+    return null;
   }
 }
 
@@ -300,11 +333,12 @@ function fetchRelatedReplayTraces(
 async function enrichReplayView(
   org: string,
   replay: ReplayDetails,
+  activityTypes: readonly ReplayTimelineCategory[] | undefined,
 ): Promise<
   Pick<ReplayViewData, "activity" | "relatedIssues" | "relatedTraces">
 > {
   const [activity, relatedIssues, relatedTraces] = await Promise.all([
-    fetchReplayActivity(org, replay),
+    fetchReplayActivity(org, replay, activityTypes),
     fetchRelatedReplayIssues(org, replay),
     fetchRelatedReplayTraces(org, replay),
   ]);
@@ -322,7 +356,15 @@ export const viewCommand = buildCommand({
       "  <id>                     - auto-detect org from config or DSN\n" +
       "  <org>/<id>               - explicit organization\n" +
       "  <org>/<project>/<id>     - explicit org/project context\n" +
-      "  <replay-url>             - parse org and replay ID from a Sentry URL",
+      "  <replay-url>             - parse org and replay ID from a Sentry URL\n\n" +
+      "The output shows the first events of the recording. With --activity, it lists\n" +
+      "every notable event. Attach types to list every event of those types instead:\n" +
+      "  navigation  Page loads and navigations\n" +
+      "  click       Clicks and taps, including dead, rage, and slow clicks\n" +
+      "  input       Inputs and key presses\n" +
+      "  console     Console logs (only warnings and errors are notable)\n" +
+      "  network     Requests (only failed ones are notable)\n" +
+      "  other       User feedback, hydration errors, and custom breadcrumbs",
     examples: [
       {
         description:
@@ -346,6 +388,14 @@ export const viewCommand = buildCommand({
         run: "replay view my-org/frontend/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       },
       {
+        description: "List everything notable that the user did",
+        run: "replay view my-org/346789a703f6454384f1de473b8b9fcc --activity",
+      },
+      {
+        description: "List every click and request",
+        run: "replay view my-org/346789a703f6454384f1de473b8b9fcc --activity=click,network",
+      },
+      {
         description: "Open a replay in the browser",
         run: "replay view my-org/346789a703f6454384f1de473b8b9fcc --web",
       },
@@ -354,8 +404,12 @@ export const viewCommand = buildCommand({
   output: {
     human: formatReplayDetails,
     jsonTransform: (data: ReplayViewData, fields?: string[]) => {
-      const { replay, ...outputFields } = data;
+      const { replay, activityTypes, ...outputFields } = data;
       const result = { ...replay, ...outputFields };
+      // Without --activity, `activity` has always been an array.
+      if (!activityTypes) {
+        result.activity ??= [];
+      }
       return fields && fields.length > 0
         ? filterFields(result, fields)
         : result;
@@ -370,12 +424,25 @@ export const viewCommand = buildCommand({
         brief: "Open in browser",
         default: false,
       },
+      activity: {
+        kind: "parsed",
+        parse: choiceListParser(REPLAY_TIMELINE_CATEGORIES, parseActivityTypes),
+        brief:
+          "List all notable activity, not only the first events. Attach types with = to list every event of those: --activity=click,network",
+        placeholder: "types",
+        optional: true,
+        inlineOnly: true,
+      },
       fresh: FRESH_FLAG,
     },
     aliases: { ...FRESH_ALIASES, w: "web" },
   },
   async *func(this: SentryContext, flags: ViewFlags, target: ReplayArguments) {
     applyFreshFlag(flags);
+    const activityTypes =
+      typeof flags.activity === "string"
+        ? parseActivityTypes(flags.activity)
+        : flags.activity;
 
     const resolved = await target.resolved;
     const { replayId } = resolved;
@@ -413,10 +480,15 @@ export const viewCommand = buildCommand({
       return;
     }
 
-    const enrichment = await enrichReplayView(resolved.org, replay);
+    const enrichment = await enrichReplayView(
+      resolved.org,
+      replay,
+      activityTypes,
+    );
     const data: ReplayViewData = {
       org: resolved.org,
       replay,
+      activityTypes,
       ...enrichment,
     };
 

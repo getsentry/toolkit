@@ -16,8 +16,7 @@ import {
   string,
 } from "valibot";
 import type { SentryIssue } from "../../types/index.js";
-import { ValidationError } from "../errors.js";
-import { parseFieldsList } from "../formatters/json.js";
+import { parseChoiceList } from "../arg-parsing.js";
 import { getOrgSdkConfig, unwrapValidatedResult } from "./infrastructure.js";
 
 /**
@@ -43,16 +42,12 @@ export type IssueRelationType = (typeof ISSUE_RELATION_TYPES)[number];
 export function parseIssueRelationTypes(
   input: string,
 ): readonly IssueRelationType[] {
-  const types = parseFieldsList(input.toLowerCase()).map((value) => {
-    const type = ISSUE_RELATION_TYPES.find((known) => known === value);
-    if (!type) {
-      throw new ValidationError(
-        `Invalid relation type "${value}". Must be one of: ${ISSUE_RELATION_TYPES.join(", ")}`,
-        "related",
-      );
-    }
-    return type;
-  });
+  const types = parseChoiceList(
+    input,
+    ISSUE_RELATION_TYPES,
+    "relation type",
+    "related",
+  );
   return types.length > 0 ? types : ISSUE_RELATION_TYPES;
 }
 

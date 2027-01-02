@@ -12,7 +12,7 @@ import {
   ReplayTimelineBuilder,
   type ReplayTimelineCategory,
   type ReplayTimelineEvent,
-} from "../../internal/replay-timeline";
+} from "@sentry/toolkit-core/replay-timeline";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { resolveRegionUrlForOrganization } from "../../internal/tool-helpers/resolve-region-url";

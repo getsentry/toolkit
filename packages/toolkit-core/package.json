@@ -59,6 +59,10 @@
       "types": "./src/region-cache.ts",
       "default": "./src/region-cache.ts"
     },
+    "./replay-timeline": {
+      "types": "./src/replay-timeline.ts",
+      "default": "./src/replay-timeline.ts"
+    },
     "./resource-identity": {
       "types": "./src/resource-identity.ts",
       "default": "./src/resource-identity.ts"
