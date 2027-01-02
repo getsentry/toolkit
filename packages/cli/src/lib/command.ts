@@ -55,7 +55,7 @@ import {
   isSqliteDriverMissing,
   MissingSqliteDriverError,
 } from "./db/sqlite.js";
-import { getEnv } from "./env.js";
+import { getEnv, markDryRun } from "./env.js";
 import { AuthError, CliError, OutputError } from "./errors.js";
 import { warning } from "./formatters/colors.js";
 import { parseFieldsList } from "./formatters/json.js";
@@ -904,6 +904,10 @@ export function buildCommand<
       if (env?.["SENTRY_OUTPUT_FORMAT"] === "json") {
         cleanFlags["json"] = true;
       }
+    }
+
+    if (cleanFlags["dry-run"] === true) {
+      markDryRun();
     }
 
     // Suppress prompts when parsed command flags require unattended or

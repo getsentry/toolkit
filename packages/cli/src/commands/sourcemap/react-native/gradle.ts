@@ -31,7 +31,6 @@ import { CommandOutput } from "../../../lib/formatters/output.js";
 import { logger } from "../../../lib/logger.js";
 import { releaseForDist } from "../../../lib/release-version.js";
 import { resolveOrgAndProject } from "../../../lib/resolve-target.js";
-import { saveRepositoryLink } from "../../../lib/repository-link.js";
 import {
   NO_WAIT_FLAG,
   resolveUploadWait,
@@ -223,8 +222,6 @@ export const gradleCommand = buildCommand({
     if (!resolved) {
       throw new ContextError("Organization and project", usageHint());
     }
-    // Not awaited: linking runs alongside the upload and never rejects.
-    void saveRepositoryLink(this.cwd, resolved);
     const { org, project } = resolved;
 
     log.info("Processing React Native sourcemaps for Sentry upload.");

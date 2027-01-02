@@ -9,6 +9,7 @@ import {
   linkProjectRepository,
   listOrganizationRepos,
   listProjectRepositories,
+  unlinkProjectRepository,
 } from "@sentry/api";
 import {
   array,
@@ -304,6 +305,57 @@ export async function linkProjectToRepository(
   unwrapResult(result, "Failed to link the repository to the project");
 }
 
+/**
+ * Remove the link between a project and a repository. The repository stays
+ * in the organization.
+ *
+ * @param orgSlug - Organization slug or ID
+ * @param project - Project slug or ID
+ * @param repositoryId - Sentry repository ID
+ * @throws {ApiError} When the request fails, such as with a 409 while the
+ *   link has code mappings or Seer settings
+ */
+export async function unlinkProjectFromRepository(
+  orgSlug: string,
+  project: string,
+  repositoryId: string,
+): Promise<void> {
+  const result = await unlinkProjectRepository({
+    ...getOrgSdkConfig(),
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: project,
+      repo_id: Number(repositoryId),
+    },
+  });
+  unwrapResult(result, "Failed to unlink the repository from the project");
+}
+
+/**
+ * List the repositories linked to a project.
+ *
+ * Reads one page of links, which is enough: a project has few of them.
+ *
+ * @param orgSlug - Organization slug or ID
+ * @param project - Project slug or ID
+ * @param signal - Aborts the request
+ */
+export async function listRepositoryLinks(
+  orgSlug: string,
+  project: string,
+  signal?: AbortSignal,
+): Promise<ListProjectRepositoriesResponse> {
+  const result = await listProjectRepositories({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug, project_id_or_slug: project },
+    ...(signal && { signal }),
+  });
+  return unwrapResult<ListProjectRepositoriesResponse>(
+    result,
+    "Failed to list the repositories of the project",
+  );
+}
+
 /** How strong a link that the CLI made is. */
 const CLI_LINK_PRIORITY = 300;
 
@@ -325,8 +377,6 @@ const LINK_PRIORITY: Record<string, number> = {
  * Whether a project is linked to a repository by a person or by the CLI,
  * rather than by one of Sentry's guesses.
  *
- * Reads one page of links, which is enough: a project has few of them.
- *
  * @param orgSlug - Organization slug or ID
  * @param project - Project slug or ID
  * @param signal - Aborts the request
@@ -336,15 +386,7 @@ export async function hasTrustedRepositoryLink(
   project: string,
   signal?: AbortSignal,
 ): Promise<boolean> {
-  const result = await listProjectRepositories({
-    ...getOrgSdkConfig(),
-    path: { organization_id_or_slug: orgSlug, project_id_or_slug: project },
-    ...(signal && { signal }),
-  });
-  const links = unwrapResult<ListProjectRepositoriesResponse>(
-    result,
-    "Failed to list the repositories of the project",
-  );
+  const links = await listRepositoryLinks(orgSlug, project, signal);
   return links.some(
     ({ source }) => (LINK_PRIORITY[source] ?? 0) >= CLI_LINK_PRIORITY,
   );

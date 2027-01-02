@@ -61,18 +61,18 @@ test("Accept: text/markdown rewrites pages to their .md files", () => {
   }
 });
 
-test("Accept: text/markdown follows moved pages with a redirect", () => {
+test("moved pages redirect browsers and Markdown requests", () => {
   const routes = packagedRoutes();
   for (const path of ["/commands/proguard", "/commands/proguard/"]) {
-    assert.deepEqual(route(routes, path, "text/markdown"), {
-      path,
-      headers: {
-        Vary: "Accept",
-        Location: "/commands/debug-file/#sentry-debug-file-proguard-upload-path",
-      },
-      status: 308,
-    });
-    assert.deepEqual(route(routes, path, BROWSER_ACCEPT), { path, headers: { Vary: "Accept" } });
+    for (const accept of ["text/markdown", BROWSER_ACCEPT]) {
+      assert.deepEqual(route(routes, path, accept), {
+        path,
+        headers: {
+          Location: "/commands/debug-file/#sentry-debug-file-proguard-upload-orgproject-path",
+        },
+        status: 308,
+      });
+    }
     // Vercel applies the .md rewrite ahead of the redirect, so it must not match.
     assert.equal(
       routes.some((r) => r.dest?.endsWith(".md") && new RegExp(r.src).test(path)),

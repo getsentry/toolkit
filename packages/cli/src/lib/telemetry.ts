@@ -1260,9 +1260,10 @@ export function withTracingSpan<T>(
  *
  * Use this for grouping logical operations (e.g., "clearAuth" which runs
  * multiple queries). Individual SQL queries are automatically traced when
- * using a database wrapped with `createTracedDatabase`.
+ * using a database wrapped with `createTracedDatabase`, so don't wrap a
+ * single lookup: it doubles the spans and says nothing new.
  *
- * @param operation - Name of the operation (e.g., "getAuthToken", "setDefaults")
+ * @param operation - Name of the operation (e.g., "setAuthToken", "clearAuth")
  * @param fn - The function that performs the database operation
  * @returns The result of the function
  */

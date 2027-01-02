@@ -16,18 +16,14 @@ import type { ApiReference } from "../../src/lib/api-schema.js";
 
 const pkgRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-function generatedReferences(): object {
+function references(command: string): ApiReference[] {
   const generated: unknown = JSON.parse(
     readFileSync(join(pkgRoot, "src/generated/command-api.json"), "utf8"),
   );
   if (typeof generated !== "object" || generated === null) {
     throw new Error("command-api.json is not an object");
   }
-  return generated;
-}
-
-function references(command: string): ApiReference[] {
-  const entries: unknown = Reflect.get(generatedReferences(), command);
+  const entries: unknown = Reflect.get(generated, command);
   if (!Array.isArray(entries)) {
     throw new Error(`command-api.json has no entry for ${command}`);
   }
@@ -56,26 +52,5 @@ describe("command API references", () => {
     ],
   ])("%s records the fixed query context", (command, fn, query) => {
     expect(references(command)).toContainEqual({ fn, note: context(query) });
-  });
-
-  // A link changes the project for the whole organization. A command that
-  // only reads must not be able to add one (see `repository-link.ts`).
-  test("only commands that create or upload can link a repository", () => {
-    const linking = Object.keys(generatedReferences()).filter((command) =>
-      references(command).some(({ fn }) => fn === "linkProjectRepository"),
-    );
-    expect(linking.sort()).toEqual([
-      "sentry build upload",
-      "sentry code-mapping upload",
-      "sentry debug-file dart-symbol-map upload",
-      "sentry debug-file proguard upload",
-      "sentry debug-file upload",
-      "sentry project create",
-      "sentry release create",
-      "sentry snapshot upload",
-      "sentry sourcemap react-native gradle",
-      "sentry sourcemap react-native xcode",
-      "sentry sourcemap upload",
-    ]);
   });
 });

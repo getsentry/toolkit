@@ -56,7 +56,6 @@ import {
 } from "../../../lib/react-native/xcode-env.js";
 import { poll } from "../../../lib/polling.js";
 import { resolveOrgAndProject } from "../../../lib/resolve-target.js";
-import { saveRepositoryLink } from "../../../lib/repository-link.js";
 import {
   NO_WAIT_FLAG,
   resolveUploadWait,
@@ -345,8 +344,6 @@ async function uploadPair(
   if (!resolved) {
     throw new ContextError("Organization and project", usageHint());
   }
-  // Not awaited: linking runs alongside the upload and never rejects.
-  void saveRepositoryLink(ctx.cwd, resolved);
   const { org, project } = resolved;
 
   // The RN Metro/Sentry plugin injects the debug id into the bundle + sourcemap

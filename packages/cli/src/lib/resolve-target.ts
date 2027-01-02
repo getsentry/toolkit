@@ -85,6 +85,7 @@ import {
   withAuthGuard,
 } from "./errors.js";
 import { mapBounded } from "./fan-out.js";
+import { saveRepositoryLink } from "./repository-link.js";
 import { fuzzyMatch } from "./fuzzy.js";
 import { getWorkTreePrefix, inferRepositoryName } from "./git.js";
 import { canShowSelectPrompt, selectWithFilter } from "./select-prompt.js";
@@ -148,8 +149,6 @@ export type ResolvedTarget = {
   packagePath?: string | undefined;
   /** Full project data when already fetched (avoids redundant getProject re-fetch) */
   projectData?: SentryProject;
-  /** Set by {@link resolveOrgAndProject} when a DSN in the code named the project */
-  fromDsn?: true;
 };
 
 /**
@@ -1733,6 +1732,11 @@ export async function resolveAllTargets(
         detection.all.length > 0 ? await resolveDetectedDsns(detection) : null;
       if (resolved && resolved.targets.length > 0) {
         span.setAttribute("resolve.method", "dsn");
+        const [target, ...others] = resolved.targets;
+        if (target && others.length === 0) {
+          // Not awaited: linking runs alongside the command and never rejects.
+          void saveRepositoryLink(cwd, target);
+        }
         return resolved;
       }
 
@@ -1939,7 +1943,9 @@ export async function resolveOrgAndProject(
         const dsnResult = await resolveFromDsn(cwd);
         if (dsnResult) {
           span.setAttribute("resolve.method", "dsn");
-          return withTelemetryContext({ ...dsnResult, fromDsn: true });
+          // Not awaited: linking runs alongside the command and never rejects.
+          void saveRepositoryLink(cwd, dsnResult);
+          return withTelemetryContext(dsnResult);
         }
       } catch {
         // Fall through to the saved defaults
